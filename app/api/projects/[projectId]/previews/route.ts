@@ -4,7 +4,7 @@ import { audit } from "@/lib/audit";
 import { PROJECT_ACTIONS, hasPermission, satisfies } from "@/lib/authz";
 import { requireHostFor } from "@/lib/host-guard";
 import { getDb, nowIso } from "@/lib/db";
-import { githubToken } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { environmentsBlocker } from "@/lib/environments";
 import { previewSettingsSchema } from "@/lib/validation";
 import { previewsView, removeAllPreviews } from "@/services/previews";
@@ -78,7 +78,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
   if (settings.domainId && !(await db.selectFrom("domains").select("id").where("id", "=", settings.domainId).executeTakeFirst())) {
     return NextResponse.json({ error: "Dominio non trovato" }, { status: 404 });
   }
-  if (settings.enabled && !(await githubToken())) {
+  if (settings.enabled && !(await githubTokenForProject(project))) {
     return NextResponse.json({ error: "Collega GitHub al pannello: le anteprime leggono le pull request con il suo token." }, { status: 409 });
   }
 

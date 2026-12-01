@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requireProject } from "@/lib/auth-guard";
 import { getDb } from "@/lib/db";
-import { githubFetch, githubToken, parseRepoSlug } from "@/lib/github";
+import { githubFetch, parseRepoSlug } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { commitsQuerySchema } from "@/lib/validation";
 
 type Params = { params: Promise<{ projectId: string }> };
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     );
   }
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   if (!token) {
     return unavailable(
       "no-token",

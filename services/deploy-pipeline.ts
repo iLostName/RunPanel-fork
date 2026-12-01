@@ -444,20 +444,20 @@ async function runDeploy(
           project.slug,
           project.source_branch,
           project.pinned_sha,
-          { repoUrl: project.source_url, onLog: appendLog }
+          { repoUrl: project.source_url, onLog: appendLog, accountId: project.github_account_id }
         );
         commitSha = commit.sha;
         await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });
         appendLog(`Commit: ${commit.sha.slice(0, 7)} - ${commit.message}`);
       } else if (repoExists(project.slug)) {
         appendLog(`Pulling latest from ${project.source_branch}...`);
-        const commit = await gitPull(project.slug, project.source_branch);
+        const commit = await gitPull(project.slug, project.source_branch, project.github_account_id);
         commitSha = commit.sha;
         await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });
         appendLog(`Commit: ${commit.sha.slice(0, 7)} - ${commit.message}`);
       } else {
         appendLog(`Cloning ${stripRemoteCredentials(project.source_url)}...`);
-        await gitClone(project.source_url, project.source_branch, project.slug);
+        await gitClone(project.source_url, project.source_branch, project.slug, project.github_account_id);
         const commit = await getLatestCommit(project.slug);
         commitSha = commit.sha;
         await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });

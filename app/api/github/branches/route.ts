@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
-import { githubToken, githubFetch } from "@/lib/github";
+import { githubFetch } from "@/lib/github";
+import { accountToken, githubTokenFor } from "@/services/github-accounts";
 
 const PER_PAGE = 100;
 const MAX_PAGES = 3;
@@ -8,11 +9,17 @@ const MAX_PAGES = 3;
 /** `owner/name`, the only shape the GitHub branches endpoint accepts. */
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
 
+/**
+ * A repository's branches, through `?account=<id>` when the caller knows which
+ * account reaches it — the wizard's list and a project's settings do — and
+ * otherwise through the one a project would pick by itself.
+ */
 export async function GET(request: NextRequest) {
   const denied = await requirePermission("github");
   if (isDenied(denied)) return denied;
 
   const repo = request.nextUrl.searchParams.get("repo") ?? "";
+  const account = request.nextUrl.searchParams.get("account");
 
   // Validated rather than interpolated: this value reaches a URL path, and a
   // caller-supplied `../` would otherwise walk to a different API endpoint.
@@ -20,7 +27,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Serve il parametro repo nella forma owner/nome", branches: [] }, { status: 400 });
   }
 
-  const token = await githubToken();
+  const token = account ? ((await accountToken(account)) ?? (await githubTokenFor({ repo }))) : await githubTokenFor({ repo });
   if (!token) {
     return NextResponse.json({ connected: false, branches: [] });
   }

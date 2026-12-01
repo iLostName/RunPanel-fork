@@ -139,7 +139,9 @@ async function produce(now: Date): Promise<PanelUpdateCheck> {
   }
 
   try {
-    const token = await getGitHubToken();
+    // The panel's own repository has no project to choose an account: the
+    // one whose login owns it, else the default.
+    const token = await getGitHubToken({ remote: checkout.remote });
     const auth = await gitAuth(token, checkout.remote);
     await fetchRemote(checkout, auth.args, auth.env);
   } catch (err) {

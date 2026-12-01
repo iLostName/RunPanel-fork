@@ -35,8 +35,20 @@ Quello che viene installato è un normale progetto Compose. Ogni valore che il f
 
 ## Sorgenti
 
-- **GitHub**: collega un token nella pagina **GitHub** e scegli il repository da un elenco, con i branch letti dall'API. In alternativa incolla un URL `https://` pubblico. In un cluster il token è condiviso da tutti i server.
+- **GitHub**: collega uno o più account nella pagina **GitHub** e scegli il repository da un elenco, con i branch letti dall'API. In alternativa incolla un URL `https://`: se è privato, il pannello trova da solo l'account che lo vede. In un cluster gli account sono condivisi da tutti i server. Vedi [Più account GitHub](#più-account-github).
 - **Upload ZIP**: per il codice che non sta su GitHub. Limiti: 100 MB di archivio, 1 GB decompresso, 50.000 voci. Le voci con traversal e i link vengono rifiutati, una singola cartella principale viene tolta, e i file nuovi sostituiscono i vecchi solo a estrazione riuscita. Durante un deploy l'upload è rifiutato. Caricare non avvia un deploy.
+
+### Più account GitHub
+
+La pagina **GitHub** tiene tutti gli account che servono: il tuo, quello di lavoro, quello di un'organizzazione. Ognuno si collega con un suo token (**Aggiungi account**): GitHub crea il token per chi è collegato su github.com in quel momento, quindi per il secondo account entra prima con quello. Il pannello chiede a GitHub di chi è il token prima di salvarlo, e mostra per ognuno nome, avatar, scope e quanti progetti lo usano. Un token nuovo per un account già collegato prende il posto del vecchio (**Aggiorna il token**): è così che si rinnova uno in scadenza.
+
+Ogni progetto passa da **un** account per clone, branch, commit, webhook, controllo periodico e anteprime:
+
+1. quello scelto in **Impostazioni › Sorgente › Account GitHub**;
+2. altrimenti (**Automatico**) quello il cui nome è il proprietario del repository: `acme/shop` passa dall'account `acme`;
+3. altrimenti l'account **predefinito** (il primo collegato, o quello scelto con **Rendi predefinito**).
+
+Un progetto creato dall'elenco del wizard ricorda l'account che gli ha mostrato il repository; uno con l'indirizzo incollato a mano prende l'account che riesce a leggerlo. Per un repository di un'organizzazione di cui fanno parte più account, scegli l'account a mano. Scollegare un account rimette in automatico i progetti che lo usavano. Il token salvato prima che esistessero più account diventa da solo l'account predefinito la prima volta che apri la pagina GitHub; se GitHub non lo accetta più, la pagina propone di toglierlo.
 
 ## Runtime e preset
 

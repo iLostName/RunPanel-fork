@@ -174,6 +174,13 @@ export interface ProjectsTable {
   environment: EnvironmentKind | null;
   /** JSON — see `PreviewSettings` in lib/previews.ts; NULL means every default (off). Migration 054. */
   preview_settings: string | null;
+  /**
+   * The GitHub account (`github_accounts.id`) this project clones, lists
+   * branches and registers webhooks through. NULL is automatic: the account
+   * whose login owns the repository, else the default. A removed account
+   * reads as NULL. Migration 056.
+   */
+  github_account_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -226,6 +233,26 @@ export interface ProjectMaintenanceTable {
   planned_since: string | null;
   /** The secret link's token, compared by nginx as a cookie. */
   bypass_token: string;
+  updated_at: string;
+}
+
+/**
+ * A connected GitHub account — see migration 056 and
+ * `services/github-accounts.ts`.
+ */
+export interface GithubAccountsTable {
+  /** GitHub's numeric user id, as decimal text. */
+  id: string;
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+  /** AES-256-GCM ciphertext */
+  token: string;
+  /** X-OAuth-Scopes as GitHub reported it, comma-separated; NULL for a fine-grained token. */
+  scopes: string | null;
+  /** 0 | 1 */
+  is_default: number;
+  created_at: string;
   updated_at: string;
 }
 
@@ -952,7 +979,7 @@ export interface ClusterLinkTokensTable {
 
 /** A user, member or folder deleted here, kept so a stale copy elsewhere cannot resurrect it. */
 export interface ClusterTombstonesTable {
-  /** `'user'` | `'member'` | `'folder'` */
+  /** `'user'` | `'member'` | `'folder'` | `'github_account'` */
   kind: string;
   id: string;
   deleted_at: string;
@@ -1187,6 +1214,7 @@ export interface Database {
   login_challenges: LoginChallengesTable;
   user_github: UserGithubTable;
   github_login_states: GithubLoginStatesTable;
+  github_accounts: GithubAccountsTable;
   audit_log: AuditLogTable;
   rate_limits: RateLimitsTable;
   cluster_members: ClusterMembersTable;

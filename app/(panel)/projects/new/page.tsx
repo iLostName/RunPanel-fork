@@ -60,7 +60,7 @@ export default function NewProjectPage() {
     try {
       let body: unknown;
       if (picked.kind === "github") {
-        body = { source: "github", url: picked.url, branch: picked.branch || undefined };
+        body = { source: "github", url: picked.url, branch: picked.branch || undefined, account: picked.accountId };
       } else {
         const listing = await listZipRoot(await picked.file.arrayBuffer(), DETECT_FILES);
         body = { source: "files", files: listing.files.slice(0, 5000), contents: listing.contents };
@@ -74,7 +74,16 @@ export default function NewProjectPage() {
       if (!res.ok) settle({ status: "error", message: data.error ?? `Il server ha risposto ${res.status}` });
       else if (data.supported === false) settle({ status: "unsupported", reason: data.reason });
       else if (data.error) settle({ status: "error", message: data.error });
-      else settle({ status: "ok", detection: data.detection });
+      else {
+        // A URL typed by hand: the account that could read it is the one the
+        // project goes through, so a private repository of a second account
+        // clones at the first deploy.
+        const found = data.account as { id: string; login: string } | null | undefined;
+        if (run === detectRun.current && picked.kind === "github" && !picked.accountId && found?.id) {
+          setSource((prev) => (prev && prev.kind === "github" && !prev.accountId ? { ...prev, accountId: found.id, accountLogin: found.login } : prev));
+        }
+        settle({ status: "ok", detection: data.detection });
+      }
     } catch (err) {
       settle({ status: "error", message: err instanceof Error ? err.message : "Lettura non riuscita" });
     }

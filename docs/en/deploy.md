@@ -37,8 +37,20 @@ What gets installed is an ordinary Compose project. Every value the file substit
 
 ## Sources
 
-- **GitHub**: connect a token on the **GitHub** page and pick the repository from a list, with branches read from the API. Or paste a public `https://` URL. In a cluster the token is shared by every server.
+- **GitHub**: connect one or more accounts on the **GitHub** page and pick the repository from a list, with branches read from the API. Or paste an `https://` URL: when it is private, the panel finds the account that can see it. In a cluster the accounts are shared by every server. See [More than one GitHub account](#more-than-one-github-account).
 - **ZIP upload**: for code that is not on GitHub. Limits: 100 MB archive, 1 GB unpacked, 50,000 entries. Traversal entries and links are refused, a single top-level folder is unwrapped, and the new files replace the old only once extraction succeeds. Uploads are refused during a deploy. Uploading does not start a deploy.
+
+### More than one GitHub account
+
+The **GitHub** page keeps every account you need: yours, a work one, an organisation's. Each is connected with its own token (**Aggiungi account**, add account): GitHub makes the token for whoever is signed in on github.com at that moment, so sign in with the second account there first. The panel asks GitHub whose token it is before saving it, and shows each account's name, avatar, scopes and how many projects use it. A new token for an account already connected replaces the old one (**Aggiorna il token**, renew the token): that is how one about to expire is renewed.
+
+Each project goes through **one** account for clones, branches, commits, webhooks, polling and previews:
+
+1. the one chosen in **Impostazioni › Sorgente › Account GitHub** (settings, source);
+2. otherwise (**Automatico**, automatic) the one whose name owns the repository: `acme/shop` goes through the account `acme`;
+3. otherwise the **default** account (the first connected, or the one picked with **Rendi predefinito**, make default).
+
+A project created from the wizard's list remembers the account that listed its repository; one with an address pasted by hand gets the account that can read it. For a repository of an organisation several accounts belong to, choose the account by hand. Disconnecting an account puts its projects back on automatic. The token saved before there could be several accounts becomes the default account by itself the first time the GitHub page is opened; if GitHub no longer accepts it, the page offers to remove it.
 
 ## Runtimes and presets
 

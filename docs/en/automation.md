@@ -15,7 +15,7 @@ Picking one turns the other off, because two active transports would deploy the 
 
 Every project has its own webhook URL and secret. Signatures are verified with HMAC-SHA256; every delivery, accepted or refused, goes into the history with the reason.
 
-With the **GitHub token** connected, turning auto-deploy on **registers the webhook by itself** on the repository (`push` event, `application/json`). Turning it off disables it without deleting it. A webhook created by hand with the same URL is recognised and corrected, not duplicated. To manage webhooks the token needs the `repo` or `write:repo_hook` scope (classic token) or the *Webhooks: Read and write* permission (fine-grained token); an organisation's repository may need it authorised. Without a token, URL and secret are there to copy for a manual setup.
+With a **GitHub account** connected (the project's, see [More than one GitHub account](deploy.md#more-than-one-github-account)), turning auto-deploy on **registers the webhook by itself** on the repository (`push` event, `application/json`). Turning it off disables it without deleting it. A webhook created by hand with the same URL is recognised and corrected, not duplicated. To manage webhooks the token needs the `repo` or `write:repo_hook` scope (classic token) or the *Webhooks: Read and write* permission (fine-grained token); an organisation's repository may need it authorised. Without a token, URL and secret are there to copy for a manual setup.
 
 The section says what is wrong: missing token, unrecognised repository, an address GitHub cannot reach, a mismatched webhook, a refused last delivery. It shows the last 10 deliveries received and the last 10 seen by GitHub; history is kept for 30 days. **Invia ping** asks GitHub for a real delivery, which goes through DNS, firewall, TLS and signature. If the project is stuck in "deploying", every push answers "queued" and nothing happens: the **Sblocca** (unlock) button frees it.
 
@@ -27,7 +27,7 @@ The address the panel writes to GitHub is **Indirizzo pubblico** (public address
 
 It needs the GitHub token connected and a repository on `github.com`: without a token it does not run and the section shows it in red.
 
-The interval is set under **Impostazioni › Pannello** (owner only), from 30 seconds to 30 minutes, 5 minutes by default. A branch that has not moved costs a `304 Not Modified` response, which GitHub does not count against the hourly limit. A deploy starts at most one interval plus about fifteen seconds after the push. With several servers each server polls its own projects at its own interval, all with the same shared token.
+The interval is set under **Impostazioni › Pannello** (owner only), from 30 seconds to 30 minutes, 5 minutes by default. A branch that has not moved costs a `304 Not Modified` response, which GitHub does not count against the hourly limit. A deploy starts at most one interval plus about fifteen seconds after the push. Each project asks GitHub through its own account. With several servers each server polls its own projects at its own interval, and the accounts are the same on all of them.
 
 The first round after turning it on **records** the current commit without deploying it: what arrives next is deployed. Each new commit gets one attempt: if its deploy fails, it is not retried until another commit arrives. Deploys started this way show in the history with the `poll` trigger. If the last check is older than three intervals, the section turns amber.
 

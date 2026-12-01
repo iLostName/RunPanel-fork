@@ -1,12 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Input, Label, TextField } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/hooks/useMe";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
+import { useResource } from "@/lib/hooks/useResource";
+import { pickAccount, pickReasonText, repoOwner, type GithubAccountSummary } from "@/lib/github-accounts";
+import { SelectField } from "@/components/ui/SelectField";
 import { uploadProjectZip } from "@/lib/upload";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/Segmented";
@@ -42,6 +45,22 @@ export function SourceSection({
   const canGithub = useCan("github");
   const { values } = form;
   const isGithub = values.sourceType === "github";
+
+  // The accounts, to choose which one the repository is reached through. Only
+  // asked for with the permission that guards them, and only for GitHub.
+  const { data: accountData } = useResource<{ accounts?: GithubAccountSummary[] }>(
+    isGithub && canGithub ? api("/api/github/accounts?adopt=0") : null
+  );
+  const accounts = useMemo(() => accountData?.accounts ?? [], [accountData]);
+  const automatic = useMemo(
+    () =>
+      pickAccount(
+        accounts.map((a) => ({ id: a.id, login: a.login, is_default: a.isDefault ? 1 : 0, created_at: a.createdAt, updated_at: a.updatedAt })),
+        { owner: repoOwner(values.sourceUrl) }
+      ),
+    [accounts, values.sourceUrl]
+  );
+  const chosenGone = values.githubAccountId !== "" && accounts.length > 0 && !accounts.some((a) => a.id === values.githubAccountId);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -103,6 +122,29 @@ export function SourceSection({
                 </Link>
               </FieldHint>
             </div>
+            {canGithub && accounts.length > 0 && (
+              <div className="max-w-sm">
+                <SelectField
+                  label="Account GitHub"
+                  value={chosenGone ? "" : values.githubAccountId}
+                  onChange={(next) => form.set("githubAccountId", next)}
+                  options={[
+                    {
+                      value: "",
+                      label: automatic.account ? `Automatico (@${automatic.account.login})` : "Automatico",
+                    },
+                    ...accounts.map((a) => ({ value: a.id, label: `@${a.login}${a.name ? ` · ${a.name}` : ""}` })),
+                  ]}
+                />
+                <FieldHint>
+                  {chosenGone
+                    ? "L'account scelto non è più collegato: il progetto usa quello automatico."
+                    : values.githubAccountId
+                      ? "Clone, branch e webhook passano da questo account."
+                      : `${pickReasonText(automatic.reason, automatic.account?.login ?? null)}. Scegline uno se il repository è di un'organizzazione o di un altro account.`}
+                </FieldHint>
+              </div>
+            )}
             <div className="max-w-sm">
               <TextField value={values.branch} onChange={(v) => form.set("branch", v)} isDisabled={!canHost}>
                 <Label>Branch</Label>

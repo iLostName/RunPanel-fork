@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db";
 import type { DeployTrigger, ProjectsTable } from "@/lib/db/schema";
-import { githubToken } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { panelBaseUrl, webhookUrl, type PanelBaseUrl } from "@/lib/panel-url";
 import type { Check } from "./diagnostics";
 import {
@@ -100,7 +100,7 @@ export async function webhookStatus(
 ): Promise<WebhookStatus> {
   const autoDeploy = Boolean(project.auto_deploy);
   const repo = repoFor(project);
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   const base = await panelBaseUrl(request);
   const trigger: DeployTrigger = project.deploy_trigger === "poll" ? "poll" : "webhook";
   const pollSeconds = await pollIntervalSeconds();

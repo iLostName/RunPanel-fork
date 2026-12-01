@@ -174,7 +174,7 @@ export function ReviewStep({
 
   const isGithub = source.kind === "github";
   const choices: NewProjectChoices = {
-    source: isGithub ? { kind: "github", url: source.url, branch } : { kind: "zip" },
+    source: isGithub ? { kind: "github", url: source.url, branch, accountId: source.accountId } : { kind: "zip" },
     runtime,
     presetId,
     web,
@@ -196,7 +196,9 @@ export function ReviewStep({
   }
 
   const sourceLabel =
-    source.kind === "github" ? `${source.repo?.full_name ?? source.url}${branch ? ` · ${branch}` : ""}` : source.file.name;
+    source.kind === "github"
+      ? `${source.repo?.full_name ?? source.url}${branch ? ` · ${branch}` : ""}${source.accountLogin ? ` · @${source.accountLogin}` : ""}`
+      : source.file.name;
 
   return (
     <div className="max-w-2xl space-y-4">

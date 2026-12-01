@@ -1,8 +1,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { getSetting } from "@/lib/settings";
-import { decrypt } from "@/lib/crypto";
 import { sanitizedProcessEnv } from "@/lib/env";
+import { githubTokenFor } from "./github-accounts";
 import { authConfigEntries, configArgs, gitAuthPlan, gitConfigEnv } from "@/lib/git-remote";
 
 const exec = promisify(execFile);
@@ -18,13 +17,20 @@ const exec = promisify(execFile);
  * alias and that one may not.
  */
 
-/** Load GitHub token from settings (if configured) */
-export async function getGitHubToken(): Promise<string | null> {
+/**
+ * The GitHub token for a remote: through the account a project chose, else
+ * the one whose login owns the repository, else the default — see
+ * `services/github-accounts.ts`. Null when none is connected or none can be
+ * read, and the clone goes anonymous.
+ *
+ * `gitAuth` below still sends it to github.com only, whatever this returns.
+ */
+export async function getGitHubToken(want: { accountId?: string | null; remote?: string | null } = {}): Promise<string | null> {
   try {
-    const stored = await getSetting("github_token");
-    if (stored) return decrypt(stored);
-  } catch { /* not configured, or the secret changed — clone will go anonymous */ }
-  return null;
+    return await githubTokenFor({ accountId: want.accountId ?? null, repo: want.remote ?? null });
+  } catch {
+    return null;
+  }
 }
 
 /**

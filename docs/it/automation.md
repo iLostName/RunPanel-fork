@@ -15,7 +15,7 @@ Sceglierne uno disattiva l'altro, perché due trasporti attivi distribuirebbero 
 
 Ogni progetto ha un URL webhook e un segreto propri. Le firme sono verificate con HMAC-SHA256; ogni consegna, accettata o rifiutata, finisce nello storico con il motivo.
 
-Con il **token GitHub** collegato, accendere il deploy automatico **registra il webhook da solo** sul repository (evento `push`, `application/json`). Spegnerlo lo disattiva senza cancellarlo. Un webhook creato a mano con lo stesso URL viene riconosciuto e corretto, non duplicato. Per gestire i webhook il token deve avere lo scope `repo` o `write:repo_hook` (token classico) o il permesso *Webhooks: Read and write* (token fine-grained); un repository di un'organizzazione può richiedere di autorizzarlo. Senza token, URL e segreto sono lì da copiare per configurarlo a mano.
+Con un **account GitHub** collegato (quello del progetto, vedi [Più account GitHub](deploy.md#più-account-github)), accendere il deploy automatico **registra il webhook da solo** sul repository (evento `push`, `application/json`). Spegnerlo lo disattiva senza cancellarlo. Un webhook creato a mano con lo stesso URL viene riconosciuto e corretto, non duplicato. Per gestire i webhook il token deve avere lo scope `repo` o `write:repo_hook` (token classico) o il permesso *Webhooks: Read and write* (token fine-grained); un repository di un'organizzazione può richiedere di autorizzarlo. Senza token, URL e segreto sono lì da copiare per configurarlo a mano.
 
 La sezione dice cosa non va: token assente, repository non riconosciuto, indirizzo che GitHub non raggiunge, webhook disallineato, ultima consegna rifiutata. Mostra le ultime 10 consegne ricevute e le ultime 10 viste da GitHub; lo storico dura 30 giorni. **Invia ping** chiede a GitHub una consegna vera, che passa da DNS, firewall, TLS e firma. Se il progetto è rimasto bloccato in "deploy in corso", ogni push risponde "in coda" e non succede niente: il pulsante **Sblocca** lo libera.
 
@@ -27,7 +27,7 @@ L'indirizzo che il pannello scrive su GitHub è **Indirizzo pubblico** in **Impo
 
 Richiede il token GitHub collegato e un repository su `github.com`: senza token il controllo non parte e la sezione lo segnala in rosso.
 
-L'intervallo si imposta in **Impostazioni › Pannello** (solo il proprietario), da 30 secondi a 30 minuti, predefinito 5 minuti. Un branch fermo costa una risposta `304 Not Modified`, che GitHub non conta nel limite orario. Il ritardo massimo di un deploy è un intervallo più una quindicina di secondi. Con più server ogni server controlla i propri progetti con il proprio intervallo, e tutti usano lo stesso token condiviso.
+L'intervallo si imposta in **Impostazioni › Pannello** (solo il proprietario), da 30 secondi a 30 minuti, predefinito 5 minuti. Un branch fermo costa una risposta `304 Not Modified`, che GitHub non conta nel limite orario. Il ritardo massimo di un deploy è un intervallo più una quindicina di secondi. Ogni progetto chiede a GitHub con il proprio account. Con più server ogni server controlla i propri progetti con il proprio intervallo, e gli account sono gli stessi su tutti.
 
 Il primo giro dopo l'attivazione **registra** il commit attuale senza distribuirlo: si distribuisce quello che arriva dopo. Ogni commit nuovo ha un solo tentativo: se il deploy fallisce, non viene ritentato finché non arriva un altro commit. I deploy così avviati compaiono nello storico con trigger `poll`. Se l'ultimo controllo è più vecchio di tre intervalli, la sezione diventa gialla.
 

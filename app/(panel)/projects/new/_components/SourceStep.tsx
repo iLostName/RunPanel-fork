@@ -52,20 +52,33 @@ export function SourceStep({
   const [search, setSearch] = useState("");
   const [manual, setManual] = useState(initial?.kind === "github" && !initial.repo);
   const [connectOpen, setConnectOpen] = useState(false);
+  // "" is every account.
+  const [accountFilter, setAccountFilter] = useState("");
 
   const {
     data: repoData,
     loading: reposLoading,
     error: reposError,
     refresh: refreshRepos,
-  } = useResource<{ connected?: boolean; repos?: GhRepo[] }>(hasGithub ? api("/api/github/repos") : null);
+  } = useResource<{ connected?: boolean; repos?: GhRepo[]; accounts?: { id: string; login: string }[]; errors?: { account: string | null; error: string }[] }>(
+    hasGithub ? api("/api/github/repos") : null
+  );
   const connected = repoData?.connected ?? false;
   const repos = repoData?.repos ?? [];
+  const accounts = repoData?.accounts ?? [];
+  // Which account a repository comes from only matters once there are two.
+  const manyAccounts = accounts.length > 1;
   const needle = search.trim().toLowerCase();
-  const filtered = needle ? repos.filter((r) => r.full_name.toLowerCase().includes(needle)) : repos;
+  const filtered = repos.filter(
+    (r) => (!needle || r.full_name.toLowerCase().includes(needle)) && (!accountFilter || r.account?.id === accountFilter)
+  );
 
   const { data: branchData, loading: branchesLoading } = useResource<{ branches?: { name: string }[] }>(
-    repo ? api(`/api/github/branches?repo=${encodeURIComponent(repo.full_name)}`) : null
+    repo
+      ? api(
+          `/api/github/branches?repo=${encodeURIComponent(repo.full_name)}${repo.account?.id ? `&account=${encodeURIComponent(repo.account.id)}` : ""}`
+        )
+      : null
   );
   const branches = branchData?.branches ?? [];
 
@@ -105,7 +118,19 @@ export function SourceStep({
   const ready = kind === "github" ? url.trim().length > 0 : file !== null;
 
   function next() {
-    if (kind === "github") onContinue({ kind: "github", url: url.trim(), branch: branch.trim(), repo }, connected);
+    if (kind === "github") {
+      onContinue(
+        {
+          kind: "github",
+          url: url.trim(),
+          branch: branch.trim(),
+          repo,
+          accountId: repo?.account?.id || null,
+          accountLogin: repo?.account?.login || null,
+        },
+        connected
+      );
+    }
     else if (file) onContinue({ kind: "zip", file }, connected);
   }
 
@@ -160,6 +185,11 @@ export function SourceStep({
                 {repo.description && <p className="text-muted truncate text-xs">{repo.description}</p>}
               </div>
               {repo.private && <Icon icon="solar:lock-linear" width={14} className="text-muted shrink-0" aria-label="privato" />}
+              {manyAccounts && repo.account?.login && (
+                <span className="text-muted text-meta shrink-0 font-mono" title="L'account GitHub che il progetto userà">
+                  @{repo.account.login}
+                </span>
+              )}
               <Button variant="ghost" size="sm" className="shrink-0" onPress={() => setRepo(null)}>
                 Cambia
               </Button>
@@ -170,14 +200,30 @@ export function SourceStep({
                 <span className="text-muted text-sm font-medium">
                   I tuoi repository{repos.length > 0 ? ` (${filtered.length})` : ""}
                 </span>
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Cerca…"
-                  aria-label="Cerca repository"
-                  className="max-w-[200px] min-w-0"
-                />
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {manyAccounts && (
+                    <SelectField
+                      ariaLabel="Account GitHub"
+                      value={accountFilter}
+                      onChange={setAccountFilter}
+                      options={[{ value: "", label: "Tutti gli account" }, ...accounts.map((a) => ({ value: a.id, label: `@${a.login}` }))]}
+                      className="w-auto min-w-[160px]"
+                    />
+                  )}
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Cerca…"
+                    aria-label="Cerca repository"
+                    className="max-w-[200px] min-w-0"
+                  />
+                </div>
               </div>
+              {(repoData?.errors ?? []).length > 0 && (
+                <p className="text-warning mb-2 text-xs" role="status">
+                  {(repoData?.errors ?? []).map((e) => (e.account ? `@${e.account}: ${e.error}` : e.error)).join(" · ")}
+                </p>
+              )}
               {reposLoading ? (
                 <p className="text-muted px-3 py-6 text-center text-sm">Carico i repository…</p>
               ) : filtered.length === 0 ? (
@@ -198,6 +244,9 @@ export function SourceStep({
                           {r.description && <span className="text-muted block truncate text-xs">{r.description}</span>}
                         </span>
                         {r.private && <Icon icon="solar:lock-linear" width={13} className="text-muted shrink-0" aria-label="privato" />}
+                        {manyAccounts && r.account?.login && (
+                          <span className="text-muted text-meta shrink-0 font-mono max-sm:hidden">@{r.account.login}</span>
+                        )}
                         {r.language && <span className="text-muted text-meta shrink-0 font-mono">{r.language}</span>}
                         <span className="text-muted text-meta shrink-0 tabular-nums">{formatRelative(r.updated_at)}</span>
                       </button>
@@ -205,9 +254,15 @@ export function SourceStep({
                   ))}
                 </ul>
               )}
-              <Button variant="ghost" size="sm" className="mt-2" onPress={() => setManual((v) => !v)}>
-                {manual ? "Nascondi" : "Oppure incolla un indirizzo"}
-              </Button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button variant="ghost" size="sm" onPress={() => setManual((v) => !v)}>
+                  {manual ? "Nascondi" : "Oppure incolla un indirizzo"}
+                </Button>
+                <Button variant="ghost" size="sm" onPress={() => setConnectOpen(true)}>
+                  <Icon icon="solar:user-plus-linear" width={16} aria-hidden />
+                  Aggiungi un account GitHub
+                </Button>
+              </div>
             </div>
           ) : reposError && !repoData ? (
             // A failed list (rate limit, network) is not "no account": nobody
@@ -315,6 +370,7 @@ export function SourceStep({
       <GithubConnectDialog
         isOpen={connectOpen}
         onOpenChange={setConnectOpen}
+        another={connected}
         onConnected={() => {
           setConnectOpen(false);
           void refreshRepos();

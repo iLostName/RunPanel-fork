@@ -3,6 +3,7 @@ import { isDenied, requireMember } from "@/lib/auth-guard";
 import { nowIso } from "@/lib/db";
 import { directoryHash } from "@/services/cluster/directory";
 import { foldersHash } from "@/services/cluster/folders";
+import { githubAccountsHash } from "@/services/cluster/github-accounts";
 import { clusterState, recordMemberSeen } from "@/services/cluster/state";
 import { panelRelease } from "@/services/panel-update/release";
 
@@ -25,6 +26,7 @@ export async function GET() {
       time: nowIso(),
       directoryHash: await directoryHash(),
       foldersHash: await foldersHash(),
+      githubAccountsHash: await githubAccountsHash(),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

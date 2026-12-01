@@ -33,6 +33,7 @@ import { applyProxySoon, canApply, proxyProbe } from "@/services/proxy";
 import { plannedSummary } from "@/services/maintenance";
 import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
+import { githubAccountExists } from "@/services/github-accounts";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -177,7 +178,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
     }
 
-    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron } =
+    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId } =
       parsed.data;
 
     // What code runs, and how, is where `manage` would reach the machine —
@@ -213,6 +214,16 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (sourceUrl !== undefined && !hasPermission(denied.principal, "github")) {
       return NextResponse.json({ error: "Per cambiare il repository serve il permesso GitHub" }, { status: 403 });
     }
+    // Choosing the account is choosing whose token the clone carries: the same
+    // permission, and only an account that is connected here.
+    if (githubAccountId !== undefined) {
+      if (!hasPermission(denied.principal, "github")) {
+        return NextResponse.json({ error: "Per scegliere l'account GitHub serve il permesso GitHub" }, { status: 403 });
+      }
+      if (githubAccountId !== null && !(await githubAccountExists(githubAccountId))) {
+        return NextResponse.json({ error: "Account GitHub non trovato: collegalo dalla pagina GitHub" }, { status: 404 });
+      }
+    }
 
     // A folder this account cannot see answers like one that does not exist.
     if (
@@ -228,6 +239,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (appName !== undefined) updates.app_name = appName || null;
     if (sourceType !== undefined) updates.source_type = sourceType;
     if (sourceUrl !== undefined) updates.source_url = sourceUrl;
+    if (githubAccountId !== undefined) updates.github_account_id = githubAccountId;
     if (sourceBranch !== undefined) {
       updates.source_branch = sourceBranch;
       /*
@@ -435,7 +447,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     */
     let webhookWarning: string | null = null;
 
-    if (autoDeploy !== undefined || deployTrigger !== undefined) {
+    // Another GitHub account may be the one that can register the hook the
+    // previous one could not: asked again with it.
+    const accountChanged = githubAccountId !== undefined && githubAccountId !== project.github_account_id;
+    if (autoDeploy !== undefined || deployTrigger !== undefined || accountChanged) {
       const row = await db
         .selectFrom("projects")
         .selectAll()

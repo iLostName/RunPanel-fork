@@ -8,6 +8,7 @@ import { FormDialog } from "@/components/ui/FormDialog";
 import { FieldHint } from "@/components/ui/Hint";
 import { Technical } from "@/components/ui/Technical";
 import { useNodeApi } from "@/lib/hooks/useNode";
+import type { GithubAccountSummary } from "@/lib/github-accounts";
 
 /**
  * GitHub's "new token" page with the one scope the panel needs already ticked.
@@ -19,51 +20,80 @@ import { useNodeApi } from "@/lib/hooks/useNode";
 const NEW_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=RunPanel";
 
 /**
- * Connect GitHub without leaving the page that needed it.
+ * Connect a GitHub account without leaving the page that needed it — the
+ * first one, another one, or the same one again with a new token
+ * (`POST /api/github/accounts`, which asks GitHub whose token it is).
  *
- * The wizard used to send people to the GitHub page and back, losing what they
- * had chosen. The token is stored exactly as the GitHub page stores it
- * (`PUT /api/settings`, encrypted at rest).
+ * GitHub makes a token for whoever is signed in on github.com, so the steps
+ * say so when an account is already connected: a second account means
+ * switching account there first.
  */
 export function GithubConnectDialog({
   isOpen,
   onOpenChange,
   onConnected,
+  another = false,
+  renew = null,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onConnected: () => void;
+  onConnected: (account: GithubAccountSummary) => void;
+  /** An account is already connected: this adds another one. */
+  another?: boolean;
+  /** The login whose token is being renewed. */
+  renew?: string | null;
 }) {
   const api = useNodeApi();
   const [token, setToken] = useState("");
 
   async function save() {
-    const res = await fetch(api("/api/settings"), {
-      method: "PUT",
+    const res = await fetch(api("/api/github/accounts"), {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ github_token: token.trim() }),
+      body: JSON.stringify({ token: token.trim() }),
     });
+    const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
       toast.error(body.error ?? "Collegamento non riuscito");
       return false;
     }
-    toast.success("GitHub collegato");
+    const account = body.account as GithubAccountSummary;
+    toast.success(body.replaced ? `Token di @${account.login} aggiornato` : `@${account.login} collegato`);
     setToken("");
-    onConnected();
+    onConnected(account);
   }
+
+  const title = renew ? `Nuovo token per @${renew}` : another ? "Aggiungi un account GitHub" : "Collega GitHub";
 
   return (
     <FormDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      title="Collega GitHub"
-      description="Serve per scegliere i repository da un elenco, usare quelli privati e aggiornare l'app a ogni push."
-      submitLabel="Collega"
+      title={title}
+      description={
+        renew
+          ? "Il nuovo token prende il posto del vecchio: i progetti continuano a usare questo account."
+          : "Serve per scegliere i repository da un elenco, usare quelli privati e aggiornare l'app a ogni push."
+      }
+      submitLabel={renew ? "Aggiorna" : "Collega"}
       isSubmitDisabled={!token.trim()}
       onSubmit={save}
     >
       <ol className="text-foreground space-y-2 text-sm">
+        {(another || renew) && (
+          <li className="flex gap-2">
+            <span className="text-muted font-mono">0.</span>
+            <span>
+              {renew ? (
+                <>
+                  Su github.com entra come <strong>@{renew}</strong>.
+                </>
+              ) : (
+                <>Su github.com entra con l&apos;altro account: GitHub crea il token per chi è collegato lì.</>
+              )}
+            </span>
+          </li>
+        )}
         <li className="flex gap-2">
           <span className="text-muted font-mono">1.</span>
           <span>
@@ -81,7 +111,7 @@ export function GithubConnectDialog({
         </li>
         <li className="flex gap-2">
           <span className="text-muted font-mono">3.</span>
-          <span>Incollalo qui sotto.</span>
+          <span>Incollalo qui sotto: il pannello chiede a GitHub di chi è.</span>
         </li>
       </ol>
 

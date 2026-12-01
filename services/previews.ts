@@ -1,7 +1,8 @@
 import { getDb, nowIso } from "@/lib/db";
 import type { ProjectPreviewsTable, ProjectsTable, PreviewStopReason } from "@/lib/db/schema";
 import { generateId } from "@/lib/utils";
-import { githubRequest, githubToken, parseRepoSlug } from "@/lib/github";
+import { githubRequest, parseRepoSlug } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { labelFrom } from "@/lib/proxy-names";
 import { environmentKindOf, environmentSlug } from "@/lib/environments";
 import {
@@ -350,7 +351,7 @@ export async function previewsView(production: ProjectsTable): Promise<PreviewsV
   for (const sample of samples) if (!latest.has(sample.subject_id)) latest.set(sample.subject_id, { cpu: sample.cpu, mem: sample.mem });
   const measured = running.map((p) => latest.get(p.id)).filter((s): s is { cpu: number | null; mem: number | null } => s !== undefined);
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(production);
   const problem =
     production.source_type !== "github" || !parseRepoSlug(production.source_url)
       ? "Le anteprime servono un repository GitHub come sorgente."
@@ -519,7 +520,7 @@ export async function writeCommitStatus(
     const db = await getDb();
     const record = await db.selectFrom("project_previews").selectAll().where("id", "=", recordId).executeTakeFirst();
     const slug = parseRepoSlug(production.source_url);
-    const token = await githubToken();
+    const token = await githubTokenForProject(production);
     if (!record || !slug || !token) return;
     const host = record.project_id
       ? await db

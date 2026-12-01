@@ -399,12 +399,12 @@ Everything lives in `.env` (see `.env.example` for the annotated version) and is
 - Several accounts with permissions per project, service, folder and resource, checked by the server on every route and every stream; a test fails when a new route does not declare what it protects ([Users and permissions](docs/en/users.md))
 - `proxy.ts` refuses `/api` requests without a session before they reach a handler, in addition to each handler's own check; the exceptions are listed in [Architecture](docs/en/architecture.md)
 - Calls between linked servers carry an HMAC-SHA256 over method, path, body, user and time, keyed with a cluster secret encrypted at rest; each signature is accepted once, within five minutes ([More than one server](docs/en/multi-server.md))
-- Project variables, service credentials, registry and backup credentials (Telegram sessions included, which never reach the browser), the GitHub token, notification channel secrets and the SMTP password encrypted at rest (AES-256-GCM)
+- Project variables, service credentials, registry and backup credentials (Telegram sessions included, which never reach the browser), the GitHub accounts' tokens, notification channel secrets and the SMTP password encrypted at rest (AES-256-GCM)
 - Backup archives can be encrypted whole with a backup password (scrypt and chunked AES-256-GCM that catches a truncated, reordered or altered file), so a copy in a bucket or on a lost disk exposes nothing; a dependency-free script decrypts one without the panel ([Backups](docs/en/backups.md#encryption-with-a-password))
 - No `RUNPANEL_*` variable reaches deployed projects: the encryption key, the store's credentials and the setup token stay with the panel
 - Webhook signatures verified with HMAC-SHA256 and a constant-time compare
 - File operations resolve symlinks and are confined to the project; ZIP uploads are unpacked in-process, refusing traversal entries and links, capped by both archive and decompressed size
-- Repository URLs must be public `https://`, and the GitHub token is only ever attached to requests to GitHub
+- Repository URLs must be public `https://`, and a GitHub token is only ever attached to requests to GitHub
 - External commands always go through an argv array, never a shell string
 - Any published port can be restricted to named networks, in front of a listener that is moved to loopback so there is no way around it
 - Subdomains: the nginx blocks are written from names validated twice, by the route and by the renderer; certbot runs as the panel's user; root is reached only for `nginx -t` and `nginx -s reload`, through systemd path units that never read what the panel writes; a Cloudflare token is encrypted at rest and reaches certbot's hook only through the environment of each run ([Domains](docs/en/domains.md))

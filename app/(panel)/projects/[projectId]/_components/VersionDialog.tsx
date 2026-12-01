@@ -56,7 +56,11 @@ export function VersionDialog({
   // stays idle. Without it, opening any project page would spend a GitHub API
   // call on a list nobody asked to see.
   const { data: branchData } = useResource<{ branches: { name: string }[] }>(
-    isOpen && project.repo ? api(`/api/github/branches?repo=${encodeURIComponent(project.repo)}`) : null
+    isOpen && project.repo
+      ? api(
+          `/api/github/branches?repo=${encodeURIComponent(project.repo)}${project.github_account_id ? `&account=${encodeURIComponent(project.github_account_id)}` : ""}`
+        )
+      : null
   );
   const branches = branchData?.branches ?? [];
 

@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { client, createReporter, startServer, SETUP_TOKEN } from "../harness.mjs";
 
 /**
@@ -8,15 +9,46 @@ import { client, createReporter, startServer, SETUP_TOKEN } from "../harness.mjs
  * Server A is the suite's own; server B is started here and linked from its
  * first-run page. Then everything the feature promises, end to end: the same
  * account signs in on both, A manages B's projects through the proxy
- * (including the live stream), accounts and the GitHub token edited on either
- * side show up on the other, a diagnosis agrees with itself, a role change
+ * (including the live stream), accounts, the GitHub token and the connected
+ * GitHub accounts edited on either side show up on the other — the accounts
+ * checked against a GitHub that lives in this file — a diagnosis agrees with
+ * itself, a role change
  * takes B's own sign-in away, a secret rotation keeps them talking, and a
  * revocation leaves B on its own.
  *
  * No Docker: nothing is deployed, only created and listed. The schedulers are
  * off in the harness, so each sync is driven with `POST /api/cluster/sync`.
  */
-export const meta = { name: "cluster", needsDocker: false, drivers: ["sqlite"] };
+/** A GitHub that knows one token, for a connected account to travel between the servers. */
+const GITHUB_TOKEN = `ghp_${"c".repeat(36)}`;
+const fakeGithub = { server: null, url: null };
+
+async function startFakeGithub() {
+  if (fakeGithub.server) return;
+  fakeGithub.server = createServer((req, res) => {
+    const known = req.headers.authorization === `Bearer ${GITHUB_TOKEN}`;
+    if (req.method === "GET" && req.url === "/user" && known) {
+      res.writeHead(200, { "content-type": "application/json", "x-oauth-scopes": "repo" });
+      return res.end(JSON.stringify({ id: 4242, login: "cluster-bot", name: null }));
+    }
+    res.writeHead(known ? 404 : 401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ message: known ? "Not Found" : "Bad credentials" }));
+  });
+  await new Promise((resolve) => fakeGithub.server.listen(0, "127.0.0.1", resolve));
+  fakeGithub.url = `http://127.0.0.1:${fakeGithub.server.address().port}`;
+}
+
+const githubEnv = () => ({ RUNPANEL_TEST_GITHUB_URL: fakeGithub.url, RUNPANEL_ALLOW_TEST_OVERRIDES: "1" });
+
+export const meta = {
+  name: "cluster",
+  needsDocker: false,
+  drivers: ["sqlite"],
+  async env() {
+    await startFakeGithub();
+    return githubEnv();
+  },
+};
 
 const PASSWORD = "cluster-suite-pw";
 const OWNER = "owner@cluster.test";
@@ -43,7 +75,8 @@ export async function run({ base, repoRoot }) {
   res = await a.call("/api/cluster");
   r.check("issuing a token created the cluster with A in it", res.body.solo === false && res.body.members.length === 1 && res.body.members[0].self === true, JSON.stringify(res.body));
 
-  const serverB = await startServer();
+  await startFakeGithub();
+  const serverB = await startServer({ env: githubEnv() });
   const b = client(serverB.base);
   try {
     res = await b.call("/api/auth/check");
@@ -333,6 +366,22 @@ export async function run({ base, repoRoot }) {
     res = await b.call("/api/settings");
     r.check("the GitHub token is present on B", res.body.github_token === "configured", JSON.stringify(res.body.github_token));
 
+    // --- connected GitHub accounts ------------------------------------------------------
+    res = await a.call("/api/github/accounts", { method: "POST", body: JSON.stringify({ token: GITHUB_TOKEN }) });
+    r.check("A connects a GitHub account", res.status === 201 && res.body.account?.id === "4242", `${res.status} ${JSON.stringify(res.body)}`);
+    await a.call("/api/cluster/sync", { method: "POST" });
+    res = await b.call("/api/github/accounts");
+    r.check(
+      "the account reaches B, as the default, with nothing left to adopt",
+      res.status === 200 && res.body.accounts?.length === 1 && res.body.accounts[0].id === "4242" && res.body.accounts[0].isDefault === true && res.body.legacy === null,
+      `${res.status} ${JSON.stringify(res.body)}`
+    );
+    res = await b.call("/api/github/accounts/4242", { method: "DELETE" });
+    r.check("B disconnects it", res.status === 200, `${res.status} ${JSON.stringify(res.body)}`);
+    await b.call("/api/cluster/sync", { method: "POST" });
+    res = await a.call("/api/github/accounts");
+    r.check("and it is gone from A too", res.body.accounts?.length === 0, JSON.stringify(res.body));
+
     // --- diagnosis -------------------------------------------------------------------
     res = await a.call(`/api/cluster/members/${memberB.id}/diagnose`, { method: "POST" });
     r.check(
@@ -397,6 +446,7 @@ export async function run({ base, repoRoot }) {
       ["GET", "cluster/ping"],
       ["POST", "cluster/directory"],
       ["POST", "cluster/folders/sync"],
+      ["POST", "cluster/github-accounts/sync"],
       ["POST", "cluster/secret"],
       ["POST", "cluster/leave"],
     ]) {

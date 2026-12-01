@@ -2,7 +2,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { getDb, nowIso } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
-import { githubFetch, githubToken, parseRepoSlug } from "@/lib/github";
+import { githubFetch, parseRepoSlug } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { isCommitSha } from "@/lib/git-ref";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { connectionOrigin } from "@/lib/service-env";
@@ -48,7 +49,7 @@ async function commitFacts(staging: ProjectsTable, sha: string, message: string 
     }
   }
   const slug = parseRepoSlug(staging.source_url);
-  const token = await githubToken();
+  const token = await githubTokenForProject(staging);
   if (!slug || !token) return facts;
   try {
     const res = await githubFetch(`/repos/${slug.full}/commits/${sha}`, token);

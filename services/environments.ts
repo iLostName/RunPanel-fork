@@ -2,7 +2,8 @@ import { getDb, nowIso } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
 import { encrypt } from "@/lib/crypto";
 import { generateId } from "@/lib/utils";
-import { githubFetch, githubToken, parseRepoSlug } from "@/lib/github";
+import { githubFetch, parseRepoSlug } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { upstreamPort } from "@/lib/access-columns";
 import { hostnameFor, isInstantHostname, normalizeSubdomain } from "@/lib/proxy-names";
 import { serviceEnvKey } from "@/lib/service-env";
@@ -162,9 +163,9 @@ export interface StagingOffer {
   databases: { id: string; name: string; envKey: string }[];
 }
 
-async function repositoryBranches(sourceUrl: string | null): Promise<string[] | null> {
-  const slug = parseRepoSlug(sourceUrl);
-  const token = await githubToken();
+async function repositoryBranches(production: Pick<ProjectsTable, "source_url" | "github_account_id">): Promise<string[] | null> {
+  const slug = parseRepoSlug(production.source_url);
+  const token = await githubTokenForProject(production);
   if (!slug || !token) return null;
   try {
     const res = await githubFetch(`/repos/${slug.full}/branches?per_page=100`, token);
@@ -179,7 +180,7 @@ export async function stagingOffer(production: ProjectsTable, canManageDomains: 
   const db = await getDb();
   const existing = (await environmentsOf(production.id)).find((row) => environmentKindOf(row) === "staging");
   const blocker = environmentsBlocker(production) ?? (existing ? `Lo staging esiste già: «${existing.name}».` : null);
-  const branches = blocker ? null : await repositoryBranches(production.source_url);
+  const branches = blocker ? null : await repositoryBranches(production);
 
   let address: StagingOffer["address"] = null;
   let addressNote: string | null = null;

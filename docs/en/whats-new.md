@@ -45,6 +45,10 @@ Three steps, and the project is created only at the end: source (GitHub, or a ZI
 - **Scheduled tasks** (Impostazioni › Automazioni): a command with a schedule, run in the project ("every night at 3, clear the cache"), with history, output and outcome of every run, "Esegui ora" (run now), a time limit and an alert when it fails. It never runs twice at once nor during a deploy.
 - **Log**: search, errors only, pause, download. The panel keeps each app's log on disk, rotated, and it can be searched after a restart too.
 
+## More than one GitHub account
+
+The **GitHub** page connects several accounts (personal, work, an organisation's): the wizard lists the repositories of all of them, and each project goes through the one chosen in **Impostazioni › Sorgente**, or automatically through the one that owns the repository, or the default one. The token that was already there becomes the default account, with nothing to do. See [More than one GitHub account](deploy.md#more-than-one-github-account).
+
 ## Staging and pull request previews
 
 - **Staging** (**Altro › Crea staging**): a copy of production on another branch (`staging` or `develop`), created in one step with its own port, address and resources. It inherits production's variables under its own — never those reading production's databases — and follows production's permissions. The project page shows the environments as a switch at the top.

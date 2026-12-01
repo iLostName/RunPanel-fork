@@ -36,6 +36,8 @@ export interface Project {
   app_name: string | null;
   source_type: string;
   source_url: string | null;
+  /** The GitHub account it goes through; null is automatic (migration 056). */
+  github_account_id?: string | null;
   source_branch: string;
   runtime_type: string;
   status: string;

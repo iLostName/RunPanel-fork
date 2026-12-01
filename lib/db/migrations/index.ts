@@ -47,6 +47,7 @@ import * as sharedVariables from "./051-shared-variables";
 import * as environments from "./053-environments";
 import * as previews from "./054-previews";
 import * as maintenance from "./055-maintenance";
+import * as githubAccounts from "./056-github-accounts";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -104,6 +105,7 @@ export const migrations: Record<string, Migration> = {
   "053-environments": environments,
   "054-previews": previews,
   "055-maintenance": maintenance,
+  "056-github-accounts": githubAccounts,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

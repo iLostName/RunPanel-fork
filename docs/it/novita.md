@@ -45,6 +45,10 @@ Tre passi, e il progetto viene creato solo alla fine: sorgente (GitHub o ZIP tra
 - **Attività pianificate** (Impostazioni › Automazioni): un comando con un orario, eseguito nel progetto («ogni notte alle 3 svuota la cache»), con storico, output ed esito di ogni esecuzione, «Esegui ora», un limite di tempo e un avviso se fallisce. Non parte mai due volte insieme né durante un deploy.
 - **Log**: ricerca, solo errori, pausa, download. Il pannello conserva il log di ogni app su disco, a rotazione, e lo si cerca anche dopo un riavvio.
 
+## Più account GitHub
+
+La pagina **GitHub** collega più account (personale, di lavoro, di un'organizzazione): il wizard elenca i repository di tutti, e ogni progetto passa da quello scelto in **Impostazioni › Sorgente**, oppure in automatico da quello che possiede il repository, o dal predefinito. Il token che c'era già diventa l'account predefinito, senza fare niente. Vedi [Più account GitHub](deploy.md#più-account-github).
+
 ## Staging e anteprime delle pull request
 
 - **Staging** (**Altro › Crea staging**): una copia della produzione su un altro branch (`staging` o `develop`), creata in un passo con la sua porta, il suo indirizzo e le sue risorse. Eredita le variabili della produzione sotto le sue — mai quelle che leggono i database della produzione — e segue i permessi della produzione. La pagina del progetto mostra gli ambienti come un selettore in alto.

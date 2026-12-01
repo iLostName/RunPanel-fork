@@ -308,7 +308,8 @@ async function execute(base: Runner, opts: StartOptions): Promise<void> {
 
     // --- Fetch --------------------------------------------------------------
     step("Scaricamento");
-    const token = await getGitHubToken();
+    // The panel's own repository: the account whose login owns it, else the default.
+    const token = await getGitHubToken({ remote: checkout.remote });
     const auth = await gitAuth(token, checkout.remote);
     await fetchRemote(checkout, auth.args, auth.env);
 

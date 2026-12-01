@@ -1,8 +1,9 @@
-import { directorySchema, folderSetSchema } from "@/lib/cluster-schema";
+import { directorySchema, folderSetSchema, githubAccountSetSchema } from "@/lib/cluster-schema";
 import type { ClusterMembersTable } from "@/lib/db/schema";
 import { MemberUnreachableError, pingMember, signedFetch } from "./client";
 import { applySnapshot, directoryHash, localSnapshot } from "./directory";
 import { applyFolderSet, foldersHash, localFolderSet } from "./folders";
+import { applyGithubAccountSet, githubAccountsHash, localGithubAccountSet } from "./github-accounts";
 import { clusterState, listMembers, recordMemberSeen } from "./state";
 
 /**
@@ -58,7 +59,32 @@ async function syncFolders(member: Pick<ClusterMembersTable, "id" | "url">, remo
   }
 }
 
-/** Push our snapshot and our folders to one member and apply what it sends back. */
+/**
+ * Exchange the connected GitHub accounts, when they differ, with a member that
+ * has them — the same rules as the folders above: a failure is logged and
+ * the next pass tries again.
+ */
+async function syncGithubAccounts(member: Pick<ClusterMembersTable, "id" | "url">, remoteHash: string | undefined): Promise<void> {
+  if (!remoteHash) return;
+  try {
+    const set = await localGithubAccountSet();
+    if ((await githubAccountsHash(set)) === remoteHash) return;
+    const res = await signedFetch(member, "/api/cluster/github-accounts/sync", {
+      method: "POST",
+      body: JSON.stringify(set),
+      contentType: "application/json",
+      headersTimeoutMs: 15_000,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} allo scambio degli account GitHub`);
+    const parsed = githubAccountSetSchema.safeParse(await res.json());
+    if (!parsed.success) throw new Error("Account GitHub ricevuti non validi");
+    await applyGithubAccountSet(parsed.data);
+  } catch (err) {
+    console.warn(`[cluster] GitHub account exchange with ${member.id} failed:`, err instanceof Error ? err.message : err);
+  }
+}
+
+/** Push our snapshot, our folders and our GitHub accounts to one member and apply what it sends back. */
 export async function syncWithMember(member: Pick<ClusterMembersTable, "id" | "url" | "role">): Promise<MemberSyncResult> {
   const state = await clusterState();
   if (!state) return { memberId: member.id, ok: false, error: "Nessun cluster" };
@@ -74,6 +100,7 @@ export async function syncWithMember(member: Pick<ClusterMembersTable, "id" | "u
       return { memberId: member.id, ok: false, error: "Fa parte di un altro cluster" };
     }
     await syncFolders(member, ping.foldersHash);
+    await syncGithubAccounts(member, ping.githubAccountsHash);
 
     const snapshot = await localSnapshot();
     if ((await directoryHash(snapshot)) === ping.directoryHash) return { memberId: member.id, ok: true };

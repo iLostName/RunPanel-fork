@@ -64,6 +64,8 @@ export interface FormValues {
   sourceType: "github" | "upload";
   sourceUrl: string;
   branch: string;
+  /** The GitHub account it goes through; "" is automatic. */
+  githubAccountId: string;
   port: string;
   runtimeType: string;
   contract: DeployContract;
@@ -75,6 +77,7 @@ function valuesOf(project: Project): FormValues {
     sourceType: project.source_type === "github" ? "github" : "upload",
     sourceUrl: project.source_url ?? "",
     branch: project.source_branch,
+    githubAccountId: project.github_account_id ?? "",
     port: project.port?.toString() ?? "",
     runtimeType: project.runtime_type,
     contract: parseContractJson(project.builder_config),
@@ -85,7 +88,7 @@ function valuesOf(project: Project): FormValues {
 function partsOf(v: FormValues): Partial<Record<SettingsSectionId, unknown>> {
   return {
     general: v.name,
-    source: [v.sourceType, v.sourceUrl, v.branch],
+    source: [v.sourceType, v.sourceUrl, v.branch, v.githubAccountId],
     build: [
       v.runtimeType,
       v.contract.commands,
@@ -162,6 +165,8 @@ export function useDeployForm(project: Project, onSaved: (project: Project) => v
     const url = values.sourceType === "github" ? values.sourceUrl.trim() || null : null;
     if (url !== (saved.sourceType === "github" ? saved.sourceUrl.trim() || null : null)) body.sourceUrl = url;
     if (values.branch.trim() !== saved.branch) body.sourceBranch = values.branch.trim();
+    // Its own permission (github), so it is sent only when it changed, like the rest.
+    if (values.githubAccountId !== saved.githubAccountId) body.githubAccountId = values.githubAccountId || null;
     const port = values.port.trim() ? Number.parseInt(values.port, 10) : null;
     if (values.port !== saved.port) body.port = port;
     if (values.runtimeType !== saved.runtimeType) body.runtimeType = values.runtimeType;

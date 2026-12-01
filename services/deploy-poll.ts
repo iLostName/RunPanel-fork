@@ -1,6 +1,7 @@
 import { getDb, nowIso } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
-import { githubRequest, githubToken, parseRepoSlug, type RepoSlug } from "@/lib/github";
+import { githubRequest, parseRepoSlug, type RepoSlug } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { getSetting } from "@/lib/settings";
 import { DEFAULT_POLL_INTERVAL, POLL_INTERVAL_SETTING } from "@/lib/polling";
 import { parsePreviewSettings } from "@/lib/previews";
@@ -148,13 +149,6 @@ export async function pollTick(now = new Date()): Promise<PollTickResult> {
     const [projects, withPreviews] = await Promise.all([pollableProjects(), previewProjects()]);
     if (projects.length === 0 && withPreviews.length === 0) return result;
 
-    const token = await githubToken();
-    if (!token) {
-      // Nothing to be done about it here, and saying so every minute would bury
-      // the log. The settings tab reports it where someone can act on it.
-      return result;
-    }
-
     const intervalMs = (await pollIntervalSeconds()) * 1000;
 
     if (withPreviews.length > 0 && !isPanelClosing()) {
@@ -165,6 +159,12 @@ export async function pollTick(now = new Date()): Promise<PollTickResult> {
         const last = previewsCheckedAt.get(project.id) ?? 0;
         if (now.getTime() - last < intervalMs - TICK_MS / 2) continue;
         previewsCheckedAt.set(project.id, now.getTime());
+        // Each project through its own account (services/github-accounts.ts).
+        // None at all is nothing to be done about here, and saying so every
+        // minute would bury the log: the settings tab reports it where someone
+        // can act on it.
+        const token = await githubTokenForProject(project);
+        if (!token) continue;
         await pollPreviews(project, token).catch((err) => console.error(`[poll] Anteprime di ${project.slug}:`, err));
       }
     }
@@ -173,6 +173,8 @@ export async function pollTick(now = new Date()): Promise<PollTickResult> {
       result.considered++;
       if (!isDue(project, now, intervalMs)) continue;
 
+      const token = await githubTokenForProject(project);
+      if (!token) continue;
       const outcome = await checkProject(project, token, now);
       if (outcome === "failed") result.failed++;
       else {
@@ -310,7 +312,7 @@ export async function primePollBaseline(project: ProjectsTable): Promise<void> {
   const slug = parseRepoSlug(project.source_url);
   if (!slug) return;
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   if (!token) return;
 
   const head = await headSha(slug, project.source_branch, token, project.id);

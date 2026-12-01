@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isDenied, requireOwner } from "@/lib/auth-guard";
 import { getDb } from "@/lib/db";
-import { githubToken } from "@/lib/github";
+import { defaultGithubToken } from "@/services/github-accounts";
 import { onboardingItems, policyCoversVolumes, type OnboardingFacts } from "@/lib/onboarding";
 import { autostartProbeCache } from "@/services/autostart/probe";
 import { isConfigured, readConfig } from "@/services/notify";
@@ -29,7 +29,7 @@ export async function GET() {
   };
 
   const [github, project, domain, backup, autostart, notifications] = await Promise.all([
-    settle(async () => Boolean(await githubToken())),
+    settle(async () => Boolean(await defaultGithubToken())),
     settle(async () =>
       Boolean(await db.selectFrom("projects").select("id").where("status", "=", "running").limit(1).executeTakeFirst())
     ),

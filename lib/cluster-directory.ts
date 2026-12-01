@@ -362,3 +362,95 @@ export function mergeFolders(localRaw: FolderSet, remoteRaw: FolderSet): FolderM
     result: normalizeFolderSet({ folders: merged.result, tombstones }),
   };
 }
+
+// --- GitHub accounts ------------------------------------------------------------
+//
+// The connected GitHub accounts (services/github-accounts.ts) are one row per
+// GitHub user on every member, keyed by GitHub's own numeric id: a project of
+// any server clones through any of them, so every server needs every token.
+// Merged by the rules at the top of this file — the latest edit wins, and a
+// tombstone loses to an edit made after it, which is what adding an account
+// again after removing it is.
+//
+// They travel apart from `DirectorySnapshot` for the reason folders do: a
+// member on an older release would refuse a snapshot carrying them. Such a
+// member is skipped, and keeps cloning with the default account's token, which
+// the legacy shared setting `github_token` still carries.
+//
+// `token` is the plaintext, as `SharedSetting.value` is: each member encrypts it
+// at rest with its own key.
+
+export interface DirectoryGithubAccount {
+  id: string;
+  login: string;
+  name: string | null;
+  avatar_url: string | null;
+  token: string;
+  scopes: string | null;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GithubAccountTombstone {
+  id: string;
+  deleted_at: string;
+}
+
+export interface GithubAccountSet {
+  accounts: DirectoryGithubAccount[];
+  tombstones: GithubAccountTombstone[];
+}
+
+export interface GithubAccountMergePlan {
+  upsert: DirectoryGithubAccount[];
+  remove: string[];
+  /** The union of both sides' tombstones: what to store. */
+  tombstones: GithubAccountTombstone[];
+  /** The accounts as they stand after the plan is applied. */
+  result: GithubAccountSet;
+}
+
+function normalizeGithubAccountSet(s: GithubAccountSet): GithubAccountSet {
+  const tombstones = new Map<string, GithubAccountTombstone>();
+  for (const t of s.tombstones) {
+    const prev = tombstones.get(t.id);
+    if (!prev || prev.deleted_at < t.deleted_at) tombstones.set(t.id, { id: t.id, deleted_at: t.deleted_at });
+  }
+  return {
+    accounts: s.accounts
+      .map((a) => ({
+        id: a.id,
+        login: a.login,
+        name: a.name ?? null,
+        avatar_url: a.avatar_url ?? null,
+        token: a.token,
+        scopes: a.scopes ?? null,
+        is_default: a.is_default ? 1 : 0,
+        created_at: a.created_at,
+        updated_at: a.updated_at,
+      }))
+      .sort(byId),
+    tombstones: [...tombstones.values()].sort(byId),
+  };
+}
+
+/** A stable string for hashing, like `canonicalDirectory`. */
+export function canonicalGithubAccounts(s: GithubAccountSet): string {
+  return stableStringify(normalizeGithubAccountSet(s));
+}
+
+/** What `local` must do to converge with `remote`. Pure: nothing is applied here. */
+export function mergeGithubAccounts(localRaw: GithubAccountSet, remoteRaw: GithubAccountSet): GithubAccountMergePlan {
+  const local = normalizeGithubAccountSet(localRaw);
+  const remote = normalizeGithubAccountSet(remoteRaw);
+  const { tombstones } = normalizeGithubAccountSet({ accounts: [], tombstones: [...local.tombstones, ...remote.tombstones] });
+  const deletedAt = new Map(tombstones.map((t) => [`github_account:${t.id}`, t.deleted_at]));
+  const merged = mergeRecords("github_account", local.accounts, remote.accounts, deletedAt);
+  return {
+    upsert: merged.upsert,
+    remove: merged.remove,
+    tombstones,
+    result: normalizeGithubAccountSet({ accounts: merged.result, tombstones }),
+  };
+}

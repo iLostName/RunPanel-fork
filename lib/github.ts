@@ -1,24 +1,17 @@
-import { getSetting } from "@/lib/settings";
-import { decrypt } from "@/lib/crypto";
-
-const API = "https://api.github.com";
+import { githubEndpoints } from "./github-oauth";
 
 /**
- * The stored GitHub token, decrypted, or null when no account is connected.
- *
- * A decryption failure means the panel secret changed under a token encrypted
- * with the old one. That is indistinguishable from "not connected" as far as
- * callers are concerned — both mean there is no usable token — so it is
- * reported the same way rather than as a 500.
+ * Which token a request goes with is no longer this file's business: there can
+ * be several accounts, and `services/github-accounts.ts` picks one per
+ * repository (`githubTokenForProject`, `githubTokenFor`, `defaultGithubToken`).
  */
-export async function githubToken(): Promise<string | null> {
-  const stored = await getSetting("github_token");
-  if (!stored) return null;
-  try {
-    return decrypt(stored);
-  } catch {
-    return null;
-  }
+
+/**
+ * api.github.com, or the test suite's stand-in for it — the same override,
+ * fenced the same way, as signing in with GitHub (lib/github-oauth.ts).
+ */
+function apiBase(): string {
+  return githubEndpoints(process.env).api;
 }
 
 export interface GithubRequestInit {
@@ -30,6 +23,8 @@ export interface GithubRequestInit {
    * charge against the hourly rate limit.
    */
   headers?: Record<string, string>;
+  /** To give up on a GitHub that does not answer, e.g. `AbortSignal.timeout(15_000)`. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -45,9 +40,9 @@ export function githubRequest(
   token: string,
   init: GithubRequestInit = {}
 ): Promise<Response> {
-  const { method = "GET", body, headers } = init;
+  const { method = "GET", body, headers, signal } = init;
 
-  return fetch(`${API}${path}`, {
+  return fetch(`${apiBase()}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -58,6 +53,7 @@ export function githubRequest(
       ...headers,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal ? { signal } : {}),
     cache: "no-store",
   });
 }

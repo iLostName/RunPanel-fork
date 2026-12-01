@@ -1,6 +1,6 @@
 import { getDb, nowIso } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
-import { githubToken } from "@/lib/github";
+import { githubTokenForProject } from "@/services/github-accounts";
 import { panelBaseUrl } from "@/lib/panel-url";
 import {
   disableHook,
@@ -59,7 +59,7 @@ export async function connectWebhook(
   const repo = repoFor(project);
   if (!repo.ok) return no(repo.reason, repo.message);
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   if (!token) {
     return no(
       "no-token",
@@ -114,7 +114,7 @@ export async function pingWebhook(project: ProjectsTable): Promise<ManageResult>
   const repo = repoFor(project);
   if (!repo.ok) return no(repo.reason, repo.message);
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   if (!token) return no("no-token", "Serve un token GitHub collegato per inviare un ping.");
 
   let hookId = project.github_hook_id;
@@ -145,7 +145,7 @@ export async function disconnectWebhook(project: ProjectsTable): Promise<ManageR
   const repo = repoFor(project);
   if (!repo.ok) return no(repo.reason, repo.message);
 
-  const token = await githubToken();
+  const token = await githubTokenForProject(project);
   if (!token) return no("no-token", "Serve un token GitHub collegato per disattivare il webhook.");
 
   let hookId = project.github_hook_id;
@@ -187,7 +187,7 @@ export async function syncAutoDeploy(
   // No account connected is not a warning worth raising here: the operator
   // never asked the panel to manage anything on GitHub, and the settings tab
   // already says so under "Nessun token GitHub".
-  if (!(await githubToken())) return null;
+  if (!(await githubTokenForProject(project))) return null;
 
   // The hook stays while previews are on, auto-deploy or not: a push with
   // auto-deploy off is filed as ignored, a pull request makes its preview.

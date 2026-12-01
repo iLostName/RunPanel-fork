@@ -145,6 +145,28 @@ export const folderSetSchema = z
   })
   .strict();
 
+/** The connected GitHub accounts, exchanged apart from the directory (see lib/cluster-directory.ts). */
+export const githubAccountSetSchema = z
+  .object({
+    accounts: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[1-9][0-9]{0,19}$/),
+          login: z.string().min(1).max(39),
+          name: z.string().max(120).nullable(),
+          avatar_url: z.string().max(500).nullable(),
+          token: z.string().min(1).max(255),
+          scopes: z.string().max(1000).nullable(),
+          is_default: z.number().int().min(0).max(1),
+          created_at: isoSchema,
+          updated_at: isoSchema,
+        })
+      )
+      .max(100),
+    tombstones: z.array(z.object({ id: z.string().regex(/^[1-9][0-9]{0,19}$/), deleted_at: isoSchema })).max(10000),
+  })
+  .strict();
+
 /** What a fresh install gets back from `POST /api/cluster/join`. */
 export const joinResponseSchema = z.object({
   clusterId: idSchema,
@@ -163,5 +185,7 @@ export const pingResponseSchema = z.object({
   directoryHash: z.string().regex(/^[0-9a-f]{64}$/),
   /** Absent on a release older than shared folders: such a member is left out of the folder exchange. */
   foldersHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  /** Absent on a release older than several GitHub accounts: such a member is left out of their exchange. */
+  githubAccountsHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 export type PingResponse = z.infer<typeof pingResponseSchema>;

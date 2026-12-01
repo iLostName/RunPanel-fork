@@ -16,10 +16,16 @@ export interface CommitInfo {
 }
 
 
+/**
+ * `accountId` is the project's `github_account_id`: which of the connected
+ * GitHub accounts the clone goes through (null: automatic, by the repository's
+ * owner). Every function here that talks to the remote takes it.
+ */
 export async function gitClone(
   repoUrl: string,
   branch: string,
-  projectSlug: string
+  projectSlug: string,
+  accountId: string | null = null
 ): Promise<void> {
   const destDir = path.join(config.reposDir, projectSlug);
 
@@ -27,8 +33,8 @@ export async function gitClone(
     fs.rmSync(destDir, { recursive: true, force: true });
   }
 
-  const token = await getGitHubToken();
   const url = stripRemoteCredentials(repoUrl);
+  const token = await getGitHubToken({ accountId, remote: url });
   const auth = await gitAuth(token, url);
 
   await exec("git", [...auth.args, "clone", "--depth", "1", "--branch", branch, url, destDir], {
@@ -59,13 +65,14 @@ async function cleanOrigin(repoDir: string): Promise<string> {
 
 export async function gitPull(
   projectSlug: string,
-  branch: string
+  branch: string,
+  accountId: string | null = null
 ): Promise<CommitInfo> {
   const repoDir = path.join(config.reposDir, projectSlug);
-  const token = await getGitHubToken();
 
   // Kept so the fetch below can decide whether the token may go along.
   const originUrl = await cleanOrigin(repoDir);
+  const token = await getGitHubToken({ accountId, remote: originUrl });
   const auth = await gitAuth(token, originUrl);
 
   // Explicit refspec, and `--depth 1` again.
@@ -138,6 +145,8 @@ export interface CheckoutOptions {
   repoUrl?: string | null;
   /** The fallback below can take tens of seconds: whoever is watching should know. */
   onLog?: (line: string) => void;
+  /** The project's GitHub account — see `gitClone`. */
+  accountId?: string | null;
 }
 
 /**
@@ -184,12 +193,12 @@ export async function gitCheckoutCommit(
       throw new Error("Nessun repository sul disco: collega un repository GitHub e fai un deploy.");
     }
     log(`Cloning ${stripRemoteCredentials(opts.repoUrl)}...`);
-    await gitClone(opts.repoUrl, branch, projectSlug);
+    await gitClone(opts.repoUrl, branch, projectSlug, opts.accountId ?? null);
   }
 
   const repoDir = path.join(config.reposDir, projectSlug);
-  const token = await getGitHubToken();
   const originUrl = await cleanOrigin(repoDir);
+  const token = await getGitHubToken({ accountId: opts.accountId ?? null, remote: originUrl });
   const auth = await gitAuth(token, originUrl);
 
   /**

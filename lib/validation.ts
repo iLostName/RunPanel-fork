@@ -323,6 +323,12 @@ export const updateProjectSchema = z.object({
   access: accessSchema.optional(),
   /** Where the Overview files it. See `folderIdSchema`. */
   folderId: folderIdSchema.optional(),
+  /**
+   * Which connected GitHub account the repository is reached through
+   * (`github_accounts.id`, GitHub's numeric user id), or null for automatic.
+   * Existence is checked in the route, where the store is.
+   */
+  githubAccountId: z.string().regex(/^[1-9][0-9]{0,19}$/, "Account GitHub non valido").nullable().optional(),
 });
 
 /**

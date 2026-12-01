@@ -15,7 +15,8 @@ export type WizardRuntime = "node" | "static" | "docker" | "compose" | "custom";
 export type WizardDatabase = "postgresql" | "mysql" | "redis" | "mongodb";
 
 export interface NewProjectChoices {
-  source: { kind: "github"; url: string; branch: string } | { kind: "zip" };
+  /** `accountId`: the GitHub account to go through, null or absent for automatic. */
+  source: { kind: "github"; url: string; branch: string; accountId?: string | null } | { kind: "zip" };
   runtime: WizardRuntime;
   presetId: string | null;
   /** False for bots and workers: no port, no health check, no address. */
@@ -74,6 +75,9 @@ export function configureBody(choices: NewProjectChoices): Record<string, unknow
     body.sourceType = "github";
     body.sourceUrl = choices.source.url.trim();
     body.sourceBranch = choices.source.branch.trim() || "main";
+    // The account whose list the repository came from, or the one that could
+    // read it: a private repository of a second account clones through it.
+    if (choices.source.accountId) body.githubAccountId = choices.source.accountId;
     if (choices.autoDeploy) {
       body.autoDeploy = true;
       // Tried first; the wizard falls back to polling when the panel cannot

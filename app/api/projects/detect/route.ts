@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { hasPermission } from "@/lib/authz";
-import { githubToken, parseRepoSlug } from "@/lib/github";
+import { parseRepoSlug } from "@/lib/github";
+import { githubEndpoints } from "@/lib/github-oauth";
+import { resolveGithub, usableAccounts } from "@/services/github-accounts";
 import { isBranchName } from "@/lib/git-ref";
 import { DETECT_FILES, detectApp, type DetectInput } from "@/lib/app-detect";
 
@@ -26,6 +28,8 @@ const bodySchema = z.discriminatedUnion("source", [
     source: z.literal("github"),
     url: z.string().min(1).max(500),
     branch: z.string().max(255).optional(),
+    /** The account whose list the repository was picked from, when it was. */
+    account: z.string().max(40).nullable().optional(),
   }),
   z.object({
     source: z.literal("files"),
@@ -33,6 +37,28 @@ const bodySchema = z.discriminatedUnion("source", [
     contents: z.record(z.string(), z.string().max(MAX_FILE_BYTES)).optional(),
   }),
 ]);
+
+interface Candidate {
+  token: string | null;
+  account: { id: string; login: string } | null;
+}
+
+/**
+ * The tokens to try a repository with, in order: the account it was picked
+ * from, or the one a project would pick by itself; then every other connected
+ * account. A private repository answers 404 to an account that cannot see it,
+ * so a URL typed by hand finds its account here, and the wizard records it.
+ */
+async function candidates(url: string, account: string | null): Promise<Candidate[]> {
+  const first = await resolveGithub({ accountId: account, repo: url });
+  if (!first.token) return [{ token: null, account: null }];
+  const list: Candidate[] = [{ token: first.token, account: first.accountId ? { id: first.accountId, login: first.login ?? "" } : null }];
+  for (const other of await usableAccounts()) {
+    if (other.token === first.token) continue;
+    list.push({ token: other.token, account: other.id ? { id: other.id, login: other.login } : null });
+  }
+  return list;
+}
 
 function githubHeaders(token: string | null): Record<string, string> {
   return {
@@ -79,17 +105,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Nome del branch non valido" }, { status: 400 });
   }
 
-  // The panel's token reads private repositories, so only for whoever may use it.
-  const token = hasPermission(denied.principal, "github") ? await githubToken() : null;
-  const headers = githubHeaders(token);
+  // The panel's tokens read private repositories, so only for whoever may use them.
+  const tries: Candidate[] = hasPermission(denied.principal, "github")
+    ? await candidates(parsed.data.url, parsed.data.account ?? null)
+    : [{ token: null, account: null }];
   const ref = branch ? `?ref=${encodeURIComponent(branch)}` : "";
+  // api.github.com, or the test suite's stand-in for it (lib/github-oauth.ts).
+  const apiBase = githubEndpoints(process.env).api;
 
-  let listing: Response;
-  try {
-    listing = await fetch(`https://api.github.com/repos/${slug.full}/contents${ref}`, { headers, cache: "no-store" });
-  } catch {
-    return NextResponse.json({ supported: true, error: "GitHub non risponde: riprova tra poco." });
+  let listing: Response | null = null;
+  let used: Candidate = tries[0];
+  for (const candidate of tries) {
+    try {
+      listing = await fetch(`${apiBase}/repos/${slug.full}/contents${ref}`, {
+        headers: githubHeaders(candidate.token),
+        cache: "no-store",
+      });
+    } catch {
+      return NextResponse.json({ supported: true, error: "GitHub non risponde: riprova tra poco." });
+    }
+    used = candidate;
+    if (listing.status !== 404) break;
   }
+  if (!listing) return NextResponse.json({ supported: true, error: "GitHub non risponde: riprova tra poco." });
+  const token = used.token;
+  const headers = githubHeaders(token);
   if (listing.status === 404) {
     return NextResponse.json({
       supported: true,
@@ -117,7 +157,7 @@ export async function POST(request: NextRequest) {
   await Promise.all(
     DETECT_FILES.filter((name) => files.includes(name)).map(async (name) => {
       try {
-        const res = await fetch(`https://api.github.com/repos/${slug.full}/contents/${name}${ref}`, {
+        const res = await fetch(`${apiBase}/repos/${slug.full}/contents/${name}${ref}`, {
           headers: { ...headers, Accept: "application/vnd.github.raw+json" },
           cache: "no-store",
         });
@@ -130,5 +170,6 @@ export async function POST(request: NextRequest) {
     })
   );
 
-  return NextResponse.json({ supported: true, repo: slug.full, detection: detectApp({ files, contents }) });
+  // `account`: the one that could read it, for the project to go through.
+  return NextResponse.json({ supported: true, repo: slug.full, account: used.account, detection: detectApp({ files, contents }) });
 }

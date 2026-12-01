@@ -399,12 +399,12 @@ Tutto sta in `.env` (vedi `.env.example` per la versione commentata) ed è contr
 - Più account con permessi per progetto, servizio, cartella e risorsa, controllati dal server su ogni route e su ogni stream; un test fallisce se una route nuova non dichiara cosa protegge ([Utenti e permessi](docs/it/users.md))
 - `proxy.ts` rifiuta le richieste `/api` senza sessione prima che arrivino a un handler, in aggiunta al controllo di ciascun handler; le eccezioni sono elencate in [Architettura](docs/it/architecture.md)
 - Le chiamate tra server collegati portano un HMAC-SHA256 su metodo, percorso, corpo, utente e orario, con un segreto di cluster cifrato a riposo; ogni firma vale una volta sola, entro cinque minuti ([Più server](docs/it/multi-server.md))
-- Variabili dei progetti, credenziali dei servizi, dei registry e dei backup (sessioni Telegram comprese, che non arrivano mai al browser), token GitHub, segreti dei canali di notifica e password SMTP cifrati a riposo (AES-256-GCM)
+- Variabili dei progetti, credenziali dei servizi, dei registry e dei backup (sessioni Telegram comprese, che non arrivano mai al browser), token degli account GitHub, segreti dei canali di notifica e password SMTP cifrati a riposo (AES-256-GCM)
 - Gli archivi di backup si possono cifrare per intero con una password dei backup (scrypt e AES-256-GCM a blocchi, che si accorge di un file troncato, riordinato o modificato), così una copia in un bucket o su un disco perso non espone niente; uno script senza dipendenze li decifra anche senza il pannello ([Backup](docs/it/backups.md#cifratura-con-una-password))
 - Nessuna variabile `RUNPANEL_*` raggiunge i progetti distribuiti: chiave di cifratura, credenziali dello store e token di setup restano del pannello
 - Firme dei webhook verificate con HMAC-SHA256 e confronto a tempo costante
 - Le operazioni sui file risolvono i symlink e restano confinate al progetto; gli upload ZIP sono spacchettati in-process, rifiutando voci con traversal e link, con un limite sia sull'archivio sia sul decompresso
-- Gli URL dei repository devono essere `https://` pubblici, e il token GitHub è allegato soltanto alle richieste verso GitHub
+- Gli URL dei repository devono essere `https://` pubblici, e un token GitHub è allegato soltanto alle richieste verso GitHub
 - I comandi esterni passano sempre da un array di argomenti, mai da una stringa di shell
 - Qualunque porta pubblicata può essere limitata a reti indicate, davanti a un ascoltatore spostato su loopback perché non ci sia modo di aggirarla
 - Sottodomini: i blocchi nginx nascono da nomi validati due volte, dalla route e dal renderer; certbot gira con l'utente del pannello; a root si arriva solo per `nginx -t` e `nginx -s reload`, tramite path unit systemd che non leggono mai ciò che scrive il pannello; un token Cloudflare è cifrato a riposo e arriva all'hook di certbot solo nell'ambiente di ogni esecuzione ([Domini](docs/it/domains.md))

@@ -22,7 +22,7 @@ const INTERNAL = [
   /^backups\/uploads\/\[uploadId\]\/chunk$/,
   /^mcp$/,
   /^api-tokens$/,
-  /^cluster\/(join|directory|leave|ping|secret|folders\/sync)$/,
+  /^cluster\/(join|directory|leave|ping|secret|folders\/sync|github-accounts\/sync)$/,
   // Another panel asking for the public status of some projects: signed, never a user's.
   /^cluster\/status-page$/,
   // Another server keeping its backups here: signed member to member, never a user's.
