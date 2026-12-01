@@ -43,6 +43,20 @@ export const pathUnit = (action: RequestAction) => `runpanel-nginx-${action}.pat
 export const CHECK_PATH = "/.well-known/runpanel-check";
 /** certbot's hook for a domain on Cloudflare, rewritten by the panel before every run. */
 export const CLOUDFLARE_HOOK_PATH = `${CERTBOT_DIR}/cloudflare-hook.mjs`;
+/**
+ * Where a project's block keeps its maintenance page: an error page only
+ * (`internal`), so the path itself is a 404 to anyone who asks for it. Under
+ * it, during a planned maintenance, sits the secret link.
+ */
+export const MAINTENANCE_PATH = "/.well-known/runpanel-maintenance";
+/** The cookie the secret link sets and a planned maintenance lets through. */
+export const BYPASS_COOKIE = "runpanel_maintenance";
+/** A week: long enough for a day of work on the site, short enough to forget. */
+export const BYPASS_MAX_AGE = 7 * 24 * 60 * 60;
+/** What the page tells browsers and crawlers: ask again in two minutes. */
+export const MAINTENANCE_RETRY_AFTER = 120;
+/** The page's own check looks for it: `MAINTENANCE_HEADER` in lib/maintenance-page.ts, which the suite compares. */
+export const MAINTENANCE_HEADER = "X-RunPanel-Maintenance";
 /** How the token reaches the hook: certbot's environment, never a file or its renewal settings. */
 export const CLOUDFLARE_TOKEN_ENV = "RUNPANEL_CLOUDFLARE_TOKEN";
 
@@ -97,6 +111,8 @@ const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0
 /** The canonical text `lib/ip-access.ts` stores: an address, a slash, a width. */
 const CIDR = /^[0-9a-f.:]+\/\d{1,3}$/;
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+/** The secret of a planned maintenance's link: 128 bits at least, and nothing nginx would read as syntax. */
+const BYPASS_TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
 const USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 /** Who a password-protected name asks for: no colon, no line break, nothing htpasswd would split on. */
 const AUTH_USER = /^[A-Za-z0-9._@-]{1,64}$/;
@@ -155,6 +171,21 @@ export interface SiteInput {
    * Absent or null: the name serves the app.
    */
   redirect?: { hostname: string; https: boolean } | null;
+  /**
+   * The project's maintenance page, served from `maintenanceFileName` beside
+   * the block whenever nginx cannot get an answer from the app. Absent or
+   * null: nginx's own error page, as before.
+   *
+   * `planned`: every visitor gets the page, the app answering or not, except
+   * whoever opened the secret link — its cookie carries `bypassToken`.
+   */
+  maintenance?: SiteMaintenance | null;
+}
+
+export interface SiteMaintenance {
+  planned: boolean;
+  /** Required while `planned`. */
+  bypassToken: string | null;
 }
 
 /**
@@ -180,6 +211,13 @@ function assertSite(input: SiteInput): void {
     if (!HOSTNAME.test(input.redirect.hostname)) throw new Error(`Nome non valido per nginx: ${input.redirect.hostname}`);
     if (input.redirect.hostname === input.hostname) throw new Error(`${input.hostname} non può rimandare a se stesso`);
   }
+  const maintenance = input.maintenance;
+  if (maintenance) {
+    if (maintenance.bypassToken !== null && !BYPASS_TOKEN.test(maintenance.bypassToken)) {
+      throw new Error("Link della manutenzione non valido");
+    }
+    if (maintenance.planned && maintenance.bypassToken === null) throw new Error("Manca il link della manutenzione");
+  }
   if (input.certificate) {
     for (const file of [input.certificate.fullchain, input.certificate.privkey]) {
       if (!SAFE_PATH.test(file) || !file.startsWith(`${LETSENCRYPT_DIR}/`)) {
@@ -189,7 +227,8 @@ function assertSite(input: SiteInput): void {
   }
 }
 
-function proxyLocation(input: SiteInput): string[] {
+/** Who may come in through the name: the allow list, then the password. */
+function guardLines(input: SiteInput): string[] {
   const rules =
     input.allow === null
       ? []
@@ -202,18 +241,70 @@ function proxyLocation(input: SiteInput): string[] {
         ];
   // With the allow list both must pass: nginx's default is `satisfy all`.
   const auth = input.auth
-    ? [
-        `        auth_basic "${input.hostname}";`,
-        `        auth_basic_user_file ${htpasswdPath(input.hostname)};`,
-        // The password is nginx's business: the app never sees it.
-        '        proxy_set_header Authorization "";',
-      ]
+    ? [`        auth_basic "${input.hostname}";`, `        auth_basic_user_file ${htpasswdPath(input.hostname)};`]
     : [];
+  return [...rules, ...auth];
+}
+
+/**
+ * The page in place of an app that does not answer, and the secret link of a
+ * planned maintenance.
+ *
+ * The page's location repeats the name's allow list and password. An outage
+ * reaches it after `location /` already checked both, so they pass again; a
+ * planned maintenance reaches it from the `return 503` of the rewrite phase,
+ * which runs before any check, and without them the page of a restricted
+ * project would be one request away from anyone. An error page that a check
+ * refuses answers with that check's 403 or 401, and the browser asks for the
+ * password as it always did.
+ *
+ * The link only sets the cookie and goes home: what it opens is still behind
+ * the allow list and the password of `location /`.
+ */
+function maintenanceLocations(input: SiteInput, maintenance: SiteMaintenance, guard: string[]): string[] {
+  const page = [
+    "",
+    `    location = ${MAINTENANCE_PATH} {`,
+    "        internal;",
+    ...guard,
+    `        alias ${SITES_DIR}/${maintenanceFileName(input.hostname)};`,
+    '        default_type "text/html";',
+    // Never kept by a browser or a CDN: it is wrong the moment the app is back.
+    '        add_header Cache-Control "no-store" always;',
+    `        add_header Retry-After "${MAINTENANCE_RETRY_AFTER}" always;`,
+    `        add_header ${MAINTENANCE_HEADER} "1" always;`,
+    "    }",
+  ];
+  if (!maintenance.planned || maintenance.bypassToken === null) return page;
+  const secure = input.certificate ? "; Secure" : "";
+  return [
+    ...page,
+    "",
+    `    location = ${MAINTENANCE_PATH}/${maintenance.bypassToken} {`,
+    `        add_header Set-Cookie "${BYPASS_COOKIE}=${maintenance.bypassToken}; Path=/; Max-Age=${BYPASS_MAX_AGE}; HttpOnly; SameSite=Lax${secure}" always;`,
+    '        add_header Cache-Control "no-store" always;',
+    "        return 302 /;",
+    "    }",
+  ];
+}
+
+function proxyLocation(input: SiteInput): string[] {
+  const guard = guardLines(input);
+  const maintenance = input.maintenance ?? null;
+  // A planned maintenance: everyone gets the page, except the secret link's
+  // cookie. `if` with nothing but `return` inside is the use nginx documents
+  // as safe.
+  const closed =
+    maintenance?.planned && maintenance.bypassToken !== null
+      ? [`        if ($cookie_${BYPASS_COOKIE} != "${maintenance.bypassToken}") {`, "            return 503;", "        }"]
+      : [];
 
   return [
     "    location / {",
-    ...rules,
-    ...auth,
+    ...closed,
+    ...guard,
+    // The password is nginx's business: the app never sees it.
+    ...(input.auth ? ['        proxy_set_header Authorization "";'] : []),
     `        proxy_pass http://127.0.0.1:${input.upstreamPort};`,
     "        proxy_http_version 1.1;",
     "        proxy_set_header Host $host;",
@@ -228,7 +319,12 @@ function proxyLocation(input: SiteInput): string[] {
     "        proxy_send_timeout 300s;",
     // nginx's default is 1 MB, which turns the first upload into a 413.
     "        client_max_body_size 100m;",
+    // Only nginx's own errors — refused, timed out, cut short, or the `return
+    // 503` above: without `proxy_intercept_errors` an error page the app
+    // sends itself goes through untouched. As 503, so search engines wait.
+    ...(maintenance ? [`        error_page 502 503 504 =503 ${MAINTENANCE_PATH};`] : []),
     "    }",
+    ...(maintenance ? maintenanceLocations(input, maintenance, guard) : []),
   ];
 }
 
@@ -548,6 +644,16 @@ export function htpasswdFileName(hostname: string): string {
 
 function htpasswdPath(hostname: string): string {
   return `${SITES_DIR}/${htpasswdFileName(hostname)}`;
+}
+
+/**
+ * The maintenance page beside the block, swapped with it: one name's page can
+ * never belong to another name's block. Read by nginx's workers, so
+ * world-readable like the blocks — it holds nothing the visitors don't see.
+ */
+export function maintenanceFileName(hostname: string): string {
+  if (!HOSTNAME.test(hostname)) throw new Error(`Nome non valido per nginx: ${hostname}`);
+  return `${hostname}.maintenance.html`;
 }
 
 /** Read by nginx's workers on every request, so world-readable like the blocks: it holds only the hash. */

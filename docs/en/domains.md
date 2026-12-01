@@ -105,6 +105,25 @@ A Docker project with [deploys without downtime](deploy.md#deploys-without-downt
 
 After a restart of the panel in the middle of a deploy, the containers are settled first and nginx is applied again from the store, which by then names the port of the one container left.
 
+## Maintenance page
+
+When the app does not answer — stopped, crashed, restarting during a deploy, or stuck — whoever opens one of its addresses sees a maintenance page instead of nginx's "502 Bad Gateway". It is on by default for every project with an address, with a ready-made look and words; it is changed from **Impostazioni › Manutenzione**, with a live preview on desktop and phone, light and dark.
+
+- **Look**: eight themes, the three colours (background, text, main colour) and a dark version for visitors whose device is set to dark, five backgrounds (animated aurora, gradient, solid, dots, grid), four typefaces, ten animated illustrations or none, a logo, and the content on a raised card. The panel warns when a text reads badly on its background.
+- **Words**: title, message, up to three buttons (a web address, an email or a phone number: the panel builds the link, and the public status page is one click away when it lists the project) and a line at the bottom. Left empty, the ready-made ones apply; the language is Italian, English, or automatic, which follows the visitor's browser.
+- **When the site is back**: the page checks by itself, every 10–60 seconds with some random spread, whether the app answers again, and then reloads. The check pauses while the tab is out of sight.
+- **For experts**: extra CSS over the template, or a whole HTML page of your own, served exactly as written (starting from the current template).
+
+The page is a single file — style, illustration, logo and script inside — written next to each name's block and swapped with it, because a site that does not answer cannot serve anything else. It loads no fonts, images or scripts from anywhere, and says nothing about the project you did not write: not its name in the panel, not its port, not its server.
+
+**How nginx serves it.** Each name's `location /` has `error_page 502 503 504 =503`: only nginx's own errors — connection refused, timed out, answer cut short — become the page. The error pages the app sends itself go through as they were. The answer is `503` with `Retry-After: 120` and `Cache-Control: no-store`, so search engines read the outage as temporary and keep the site in their results, and no browser or CDN caches it. A `POST` or a `PUT` gets the page too, instead of an error. The page lives in an internal `location`: opening its path from outside gives `404`.
+
+**Maintenance mode.** **Metti in manutenzione** closes the site to every visitor even with the app running — for a migration, a data update — with an optional note and an expected end, which the page shows in the visitor's time zone with the time left. The app is not stopped. To see the real site meanwhile there is a **secret link** for each address: whoever opens it gets a cookie (`HttpOnly`, one week) that nginx compares and lets through; **Nuovo link** invalidates the ones given out before. The address's IP list and password stay in force during the maintenance: someone outside the list gets `403` and never sees the page, and the password is asked first. Starting and ending it takes the permission to start and stop the project, and the secret link is shown to whoever has it; the page's look is changed by whoever manages the settings. While it is on, the project's title shows **In manutenzione**. Every change reaches nginx before the answer (checked with `nginx -t`), and the activity log records the start, the end and new links.
+
+Switched off, visitors of a stopped app see nginx's error again; maintenance mode still shows the page. Staging, previews and duplicated projects start with the look and words of the project they come from, never with its maintenance in progress. The page is part of the project's configuration backups.
+
+The page only exists on the addresses nginx serves: whoever opens the app straight on its port (`http://IP:port`) sees the browser's error, as before.
+
 ## The panel itself over HTTPS
 
 The panel can open on a name of yours, with the padlock — `https://panel.example.com` instead of `http://203.0.113.7:3000` — through the same nginx and certbot. Owner only, from **Impostazioni › Pannello › Metti il pannello su HTTPS**:

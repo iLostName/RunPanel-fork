@@ -145,6 +145,23 @@ export const ProjectHeader = memo(function ProjectHeader({
                 Fermo su <span className="font-mono">{project.pinned_sha.slice(0, 7)}</span>
               </span>
             )}
+            {/* The site is closed to its visitors on purpose: said up here, or a
+                maintenance started on Friday is still on on Monday. */}
+            {project.maintenance && (
+              <button
+                type="button"
+                onClick={() => onGoTo("settings", "maintenance")}
+                title={
+                  project.maintenance.until
+                    ? `Rientro previsto: ${new Date(project.maintenance.until).toLocaleString()}`
+                    : "I visitori vedono la pagina di manutenzione"
+                }
+                className="border-warning/35 text-warning text-meta hover:bg-warning/10 inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5 transition-colors"
+              >
+                <Icon icon="solar:sledgehammer-linear" width={12} aria-hidden />
+                In manutenzione
+              </button>
+            )}
             {oneTime.length > 0 && (
               <span
                 title={oneTimePhases.map(phaseLabel).join(", ")}

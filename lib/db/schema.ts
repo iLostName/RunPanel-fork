@@ -211,6 +211,24 @@ export interface ProjectPreviewsTable {
   updated_at: string;
 }
 
+/**
+ * A project's maintenance page, and a planned maintenance when one is on —
+ * see migration 055. No row is every default.
+ */
+export interface ProjectMaintenanceTable {
+  project_id: string;
+  /** JSON — `MaintenanceDesign` in lib/maintenance-page.ts; NULL is every default. */
+  design: string | null;
+  /** 0 | 1 — every visitor gets the page, the app answering or not. */
+  planned: number;
+  planned_note: string | null;
+  planned_until: string | null;
+  planned_since: string | null;
+  /** The secret link's token, compared by nginx as a cookie. */
+  bypass_token: string;
+  updated_at: string;
+}
+
 /** The variables every preview of a project receives over what it inherits. */
 export interface PreviewEnvVarsTable {
   id: string;
@@ -1183,6 +1201,7 @@ export interface Database {
   env_group_vars: EnvGroupVarsTable;
   project_env_groups: ProjectEnvGroupsTable;
   project_previews: ProjectPreviewsTable;
+  project_maintenance: ProjectMaintenanceTable;
   preview_env_vars: PreviewEnvVarsTable;
   one_time_commands: OneTimeCommandsTable;
   services: ServicesTable;

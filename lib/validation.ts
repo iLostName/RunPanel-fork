@@ -53,6 +53,32 @@ import {
   entryKey,
 } from "./status-page";
 import { NOTIFY_EVENTS, NOTIFY_FILTERS } from "./notify-events";
+import {
+  BACKGROUNDS as MAINTENANCE_BACKGROUNDS,
+  CSS_MAX as MAINTENANCE_CSS_MAX,
+  FONTS as MAINTENANCE_FONTS,
+  FOOTER_MAX as MAINTENANCE_FOOTER_MAX,
+  HTML_MAX as MAINTENANCE_HTML_MAX,
+  ICON_IDS as MAINTENANCE_ICON_IDS,
+  LANGUAGES as MAINTENANCE_LANGUAGES,
+  LINKS_MAX as MAINTENANCE_LINKS_MAX,
+  LINK_LABEL_MAX as MAINTENANCE_LINK_LABEL_MAX,
+  LOGO_MAX as MAINTENANCE_LOGO_MAX,
+  MESSAGE_MAX as MAINTENANCE_MESSAGE_MAX,
+  MODES as MAINTENANCE_MODES,
+  NOTE_MAX as MAINTENANCE_NOTE_MAX,
+  RETRY_MAX as MAINTENANCE_RETRY_MAX,
+  RETRY_MIN as MAINTENANCE_RETRY_MIN,
+  TITLE_MAX as MAINTENANCE_TITLE_MAX,
+  isValidLogo,
+  normalizeHex,
+  safeLinkUrl,
+  type MaintenanceBackground,
+  type MaintenanceFont,
+  type MaintenanceIcon,
+  type MaintenanceLanguage,
+  type MaintenanceMode,
+} from "./maintenance-page";
 import { PUSH_DEVICE_NAME_MAX, isPushAuthSecret, isPushPublicKey } from "./push-rules";
 
 
@@ -2071,3 +2097,79 @@ export const pushDeviceUpdateSchema = z
 
 /** A browser asking which device it is, by the endpoint only it and the panel know. */
 export const pushSyncSchema = z.object({ endpoint: pushEndpointSchema }).strict();
+
+// --- Maintenance page (lib/maintenance-page.ts) ---------------------------------------
+
+const maintenanceColorSchema = z
+  .string()
+  .refine((value) => normalizeHex(value) !== null, "Colore non valido: usa il formato #rrggbb")
+  .transform((value) => normalizeHex(value) as string);
+
+const maintenancePaletteSchema = z
+  .object({ background: maintenanceColorSchema, text: maintenanceColorSchema, accent: maintenanceColorSchema })
+  .strict();
+
+const maintenanceLinkSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1, "Ogni pulsante ha bisogno del suo testo")
+      .max(MAINTENANCE_LINK_LABEL_MAX, `Il testo di un pulsante può avere al massimo ${MAINTENANCE_LINK_LABEL_MAX} caratteri`),
+    url: z
+      .string()
+      .trim()
+      .refine((value) => safeLinkUrl(value) !== null, "Link non valido: usa un indirizzo https://, un'email (mailto:) o un telefono (tel:)"),
+  })
+  .strict();
+
+/** The whole design, as the settings' save bar sends it. */
+export const maintenanceDesignSchema = z
+  .object({
+    enabled: z.boolean(),
+    mode: z.enum(MAINTENANCE_MODES as [MaintenanceMode, ...MaintenanceMode[]]),
+    preset: z.string().regex(/^[a-z0-9-]{1,32}$/, "Tema non valido"),
+    palette: maintenancePaletteSchema,
+    darkPalette: maintenancePaletteSchema.nullable(),
+    background: z.enum(MAINTENANCE_BACKGROUNDS.map((b) => b.id) as [MaintenanceBackground, ...MaintenanceBackground[]]),
+    font: z.enum(MAINTENANCE_FONTS.map((f) => f.id) as [MaintenanceFont, ...MaintenanceFont[]]),
+    icon: z.enum(MAINTENANCE_ICON_IDS as [MaintenanceIcon, ...MaintenanceIcon[]]),
+    logo: z
+      .string()
+      .max(MAINTENANCE_LOGO_MAX, "Il logo è troppo pesante: usane uno più piccolo (fino a circa 150 KB)")
+      .refine(isValidLogo, "Il logo deve essere un'immagine PNG, JPEG, WebP, GIF o SVG")
+      .nullable(),
+    card: z.boolean(),
+    title: z.string().max(MAINTENANCE_TITLE_MAX, `Il titolo può avere al massimo ${MAINTENANCE_TITLE_MAX} caratteri`),
+    message: z.string().max(MAINTENANCE_MESSAGE_MAX, `Il messaggio può avere al massimo ${MAINTENANCE_MESSAGE_MAX} caratteri`),
+    links: z.array(maintenanceLinkSchema).max(MAINTENANCE_LINKS_MAX, `Al massimo ${MAINTENANCE_LINKS_MAX} pulsanti`),
+    footer: z.string().max(MAINTENANCE_FOOTER_MAX, `Il piè di pagina può avere al massimo ${MAINTENANCE_FOOTER_MAX} caratteri`),
+    autoRetry: z.boolean(),
+    retrySeconds: z
+      .number()
+      .int()
+      .min(MAINTENANCE_RETRY_MIN, `Il controllo non può essere più fitto di ${MAINTENANCE_RETRY_MIN} secondi`)
+      .max(MAINTENANCE_RETRY_MAX, `Il controllo non può essere più rado di ${MAINTENANCE_RETRY_MAX} secondi`),
+    language: z.enum(MAINTENANCE_LANGUAGES as [MaintenanceLanguage, ...MaintenanceLanguage[]]),
+    customCss: z.string().max(MAINTENANCE_CSS_MAX, `Il CSS aggiuntivo può avere al massimo ${MAINTENANCE_CSS_MAX} caratteri`),
+    customHtml: z.string().max(MAINTENANCE_HTML_MAX, `La pagina personalizzata può avere al massimo ${MAINTENANCE_HTML_MAX} caratteri`),
+  })
+  .strict()
+  .superRefine((design, ctx) => {
+    if (design.mode === "html" && !design.customHtml.trim()) {
+      ctx.addIssue({ code: "custom", path: ["customHtml"], message: "Incolla l'HTML della pagina, o torna al modello" });
+    }
+  });
+
+/** Start, change or end a planned maintenance. */
+export const maintenancePlannedSchema = z
+  .object({
+    on: z.boolean(),
+    note: z.string().max(MAINTENANCE_NOTE_MAX, `La nota può avere al massimo ${MAINTENANCE_NOTE_MAX} caratteri`).optional(),
+    until: z
+      .string()
+      .refine((value) => !Number.isNaN(Date.parse(value)), "Data di rientro non valida")
+      .nullable()
+      .optional(),
+  })
+  .strict();

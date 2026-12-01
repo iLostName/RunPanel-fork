@@ -18,6 +18,7 @@ import type { PendingSave, RegisterPendingSave } from "./pending-saves";
 import { BuildSection } from "./settings/BuildSection";
 import { DangerSection } from "./settings/DangerSection";
 import { AdvancedSection, AutomationsSection, GeneralSection } from "./settings/MoreSections";
+import { MaintenanceSection } from "./settings/MaintenanceSection";
 import { NetworkSection } from "./settings/NetworkSection";
 import { ResourcesSection } from "./settings/ResourcesSection";
 import { SourceSection } from "./settings/SourceSection";
@@ -30,6 +31,7 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: string }[] = [
   { id: "source", label: "Sorgente", icon: "solar:code-linear" },
   { id: "build", label: "Build e avvio", icon: "solar:play-circle-linear" },
   { id: "addresses", label: "Indirizzi", icon: "solar:global-linear" },
+  { id: "maintenance", label: "Manutenzione", icon: "solar:sledgehammer-linear" },
   { id: "network", label: "Rete", icon: "solar:routing-linear" },
   { id: "resources", label: "Risorse", icon: "solar:cpu-bolt-linear" },
   { id: "automations", label: "Automazioni", icon: "solar:calendar-linear" },
@@ -45,6 +47,7 @@ const SECTION_IDS = SECTIONS.map((s) => s.id);
 /** Which menu entry a section that saves on its own (see pending-saves.ts) belongs to. */
 const PENDING_SECTION: Record<string, SettingsSectionId> = {
   backup: "backup",
+  maintenance: "maintenance",
   "one-time": "build",
   previews: "previews",
   "preview-env": "previews",
@@ -189,6 +192,15 @@ export function SettingsTab({
         </div>
         <div {...show("addresses")}>
           <DomainSection projectId={project.id} />
+        </div>
+        <div {...show("maintenance")}>
+          <MaintenanceSection
+            project={project}
+            active={section === "maintenance"}
+            registerPending={registerPending}
+            onGoToSection={setSection}
+            onPlannedChange={(maintenance) => onProjectChange((prev) => ({ ...prev, maintenance }))}
+          />
         </div>
         <div {...show("network")}>
           <NetworkSection form={form} project={project} onProjectChange={onProjectChange} />

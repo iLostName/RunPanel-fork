@@ -40,6 +40,7 @@ import {
   certificatePaths,
   conflictingNames,
   htpasswdFileName,
+  maintenanceFileName,
   panelHstsMaxAge,
   renderCloudflareHook,
   renderHtpasswd,
@@ -54,6 +55,7 @@ import {
   type SiteInput,
 } from "./render";
 import { cloudflareToken, cloudflareZones, linkDomains, type CloudflareZone } from "./cloudflare";
+import { loadAllMaintenance, sitePageFor, type SitePage } from "@/services/maintenance";
 
 export { publicAddresses, serverAddresses } from "./dns";
 
@@ -402,7 +404,8 @@ function siteFor(
   row: HostRow,
   withoutCertificate: boolean,
   claimed: Map<number, string | null>,
-  redirect: SiteInput["redirect"] = null
+  redirect: SiteInput["redirect"] = null,
+  page: SitePage | null = null
 ): SiteInput | string {
   if (!row.port) return "Il progetto non ha una porta: non c'è niente da servire.";
   const access = readAccess(row);
@@ -427,6 +430,8 @@ function siteFor(
     cloudflare: row.cloudflare === 1,
     auth: row.auth_user && row.auth_hash && !redirect ? { user: row.auth_user, hash: row.auth_hash } : null,
     redirect,
+    // A twin only sends its visitors on: the page is the other name's business.
+    maintenance: page && !redirect ? { planned: page.planned, bypassToken: page.bypassToken } : null,
   };
 }
 
@@ -495,7 +500,13 @@ function panelSiteFor(found: ProxyProbe, panel: PanelSite, withoutCertificate: b
 const PANEL_TAKEN = "È l'indirizzo HTTPS del pannello: scegline un altro per il progetto.";
 
 async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
-  const [allRows, claimed, panel] = await Promise.all([loadHosts(), claimedPorts(), loadPanelSite()]);
+  const [allRows, claimed, panel, maintenance] = await Promise.all([loadHosts(), claimedPorts(), loadPanelSite(), loadAllMaintenance()]);
+  // One page per project, rendered once whatever the number of its names and of attempts below.
+  const pages = new Map<string, SitePage | null>();
+  const pageOf = (projectId: string): SitePage | null => {
+    if (!pages.has(projectId)) pages.set(projectId, sitePageFor(maintenance.get(projectId)));
+    return pages.get(projectId) ?? null;
+  };
   const panelName = panel?.row.hostname ?? null;
   if (!panel) globalRef.__runpanelPanelHstsTried = null;
   // A project's name that is also the panel's — a restored backup, two
@@ -548,7 +559,8 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
         }
         redirect = { hostname: target.hostname, https: targetSite.certificate !== null };
       }
-      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect);
+      const page = pageOf(row.project_id);
+      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page);
       if (typeof site === "string") {
         left.set(row.hostname, site);
         continue;
@@ -556,6 +568,7 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
       written.set(row.id, site);
       files.set(siteFileName(row.hostname), renderSite(site));
       if (site.auth) files.set(htpasswdFileName(row.hostname), renderHtpasswd(site.auth));
+      if (site.maintenance && page) files.set(maintenanceFileName(row.hostname), page.html);
     }
 
     const swap = stage(files);

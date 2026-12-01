@@ -30,6 +30,7 @@ import { restartScheduleColumns } from "@/services/restart-scheduler";
 import { sealContract } from "@/services/build-env";
 import { syncAutoDeploy } from "@/services/webhook-manage";
 import { applyProxySoon, canApply, proxyProbe } from "@/services/proxy";
+import { plannedSummary } from "@/services/maintenance";
 import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
 
@@ -138,6 +139,10 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // settings to say before anyone turns it on. Docker only, the one runtime
     // it is for, so no other project pays for the probe.
     zeroDowntime: { proxyReady: project.runtime_type === "docker" ? canApply(await proxyProbe()) : false },
+    // A planned maintenance in progress, for the header to say the site is
+    // closed to its visitors. The page's design has its own route: it can
+    // weigh a few hundred kilobytes, and this row is polled.
+    maintenance: await plannedSummary(projectId),
   });
 }
 

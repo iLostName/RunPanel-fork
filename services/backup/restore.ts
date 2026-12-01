@@ -20,6 +20,8 @@ import { processManager } from "../process-manager";
 import { appIsUp } from "../project-restart";
 import { projectFileRoots } from "../project-releases";
 import { sealContract } from "../build-env";
+import { restoreDesign } from "../maintenance";
+import { applyProxySoon } from "../proxy";
 import {
   busyMessage,
   isPanelClosing,
@@ -965,6 +967,8 @@ interface ProjectConfigPayload {
   envVars: { key: string; value: string }[];
   /** The shared groups it received, by name, first to last. Absent from archives made before groups existed. */
   envGroups?: string[];
+  /** The maintenance page's design, null for every default. Absent from archives made before the page existed. */
+  maintenanceDesign?: string | null;
 }
 
 async function readProjectConfig(
@@ -1082,6 +1086,19 @@ async function restoreProjectConfig(
   });
 
   emit(`  configurazione e ${payload.envVars.length} variabili ripristinate`);
+  // After the transaction, and never fatal: the page is cosmetic next to the
+  // configuration that just went back. An archive from before it says nothing,
+  // and the current page stays.
+  if (payload.maintenanceDesign !== undefined) {
+    try {
+      await restoreDesign(targetId, payload.maintenanceDesign);
+      // The page is a file beside the project's blocks: written by the next apply.
+      applyProxySoon();
+      emit("  pagina di manutenzione ripristinata");
+    } catch (err) {
+      emit(`  pagina di manutenzione non ripristinata: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   if (missingGroups.length > 0) {
     // Said, not skipped quietly: without them the next deploy has fewer variables than the archive had.
     emit(

@@ -4,6 +4,7 @@ import type { DeployTrigger, EnvironmentKind, ProjectsTable } from "@/lib/db/sch
 import { firstFreePort, portsInUse } from "@/lib/ports";
 import { generateId } from "@/lib/utils";
 import { allocateLoopbackPort } from "./access-gate";
+import { copyMaintenance } from "./maintenance";
 import { restartScheduleColumns } from "./restart-scheduler";
 
 /**
@@ -125,6 +126,12 @@ export async function insertProjectCopy(input: CopyRowInput): Promise<ProjectsTa
       updated_at: now,
     })
     .execute();
+
+  // The maintenance page's look and words, never a planned maintenance or its
+  // secret link. A copy without them still has the default page.
+  await copyMaintenance(source.id, id).catch((err) => {
+    console.warn(`[copy] Pagina di manutenzione non copiata: ${err instanceof Error ? err.message : String(err)}`);
+  });
 
   return db.selectFrom("projects").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
 }

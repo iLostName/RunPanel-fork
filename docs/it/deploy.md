@@ -31,7 +31,7 @@ Quello che viene installato è un normale progetto Compose. Ogni valore che il f
 - **Panoramica** (si apre qui): lo stato in una frase con la prossima cosa da fare (scegliere la sorgente, fare il primo deploy, correggere un deploy fallito, riavviare), l'ultimo deploy, le risorse, gli indirizzi, i database collegati e cosa manca per un progetto affidabile.
 - **Deploy**: la cronologia, il deploy in corso seguito dal vivo (con **Annulla**), e **Ripristina** sulle versioni precedenti riuscite di un repository GitHub. Un deploy fallito dice la causa in parole (porta sbagliata, memoria finita durante la build, dipendenze non installate, repository non leggibile…) con il messaggio originale in **Dettagli**.
 - **Log**, **Variabili**, **File** (con l'avviso che il deploy successivo rimette i file come nella sorgente), **Terminale** (solo Docker).
-- **Impostazioni**, con un menu laterale: Generale, Sorgente, Build e avvio, Indirizzi, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa. Una sola barra salva tutte le sezioni modificate, e il menu segna quelle con modifiche non salvate. Viene inviato solo quello che è cambiato.
+- **Impostazioni**, con un menu laterale: Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa. Una sola barra salva tutte le sezioni modificate, e il menu segna quelle con modifiche non salvate. Viene inviato solo quello che è cambiato.
 
 ## Sorgenti
 

@@ -33,7 +33,7 @@ What gets installed is an ordinary Compose project. Every value the file substit
 - **Panoramica** (overview, the default): the state in one sentence with the next thing to do (choose a source, run the first deploy, fix a failed deploy, start it again), the last deploy, resources, addresses, linked databases and what is missing for a dependable project.
 - **Deploy**: the history, the deploy in progress followed live (with **Annulla**, cancel), and **Ripristina** (restore) on earlier successful versions of a GitHub repository. A failed deploy states its cause in words (wrong port, out of memory during the build, dependencies not installed, repository not readable…) with the original message under **Dettagli**.
 - **Log**, **Variabili** (variables), **File** (with a warning that the next deploy puts the files back as the source has them), **Terminale** (Docker only).
-- **Impostazioni** (settings), with a side menu: Generale, Sorgente, Build e avvio, Indirizzi, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa. One bar saves every section with edits, and the menu marks the ones with unsaved changes. Only what changed is sent.
+- **Impostazioni** (settings), with a side menu: Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa. One bar saves every section with edits, and the menu marks the ones with unsaved changes. Only what changed is sent.
 
 ## Sources
 

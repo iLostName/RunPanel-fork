@@ -46,6 +46,7 @@ import * as livePort from "./052-live-port";
 import * as sharedVariables from "./051-shared-variables";
 import * as environments from "./053-environments";
 import * as previews from "./054-previews";
+import * as maintenance from "./055-maintenance";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -102,6 +103,7 @@ export const migrations: Record<string, Migration> = {
   "051-shared-variables": sharedVariables,
   "053-environments": environments,
   "054-previews": previews,
+  "055-maintenance": maintenance,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

@@ -110,6 +110,11 @@ export interface Project {
    */
   environment_of?: string | null;
   environment?: "staging" | "preview" | null;
+  /**
+   * A planned maintenance in progress: every visitor of its names sees the
+   * maintenance page. Null when there is none; absent from older servers.
+   */
+  maintenance?: { until: string | null; since: string | null } | null;
 }
 
 /** One member of a project's family — `GET /api/projects/{id}/environments`. */
@@ -261,6 +266,7 @@ export type SettingsSectionId =
   | "source"
   | "build"
   | "addresses"
+  | "maintenance"
   | "network"
   | "resources"
   | "automations"

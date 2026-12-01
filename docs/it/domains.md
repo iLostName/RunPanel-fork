@@ -105,6 +105,25 @@ Un progetto Docker con il [deploy senza interruzioni](deploy.md#deploy-senza-int
 
 Dopo un riavvio del pannello a metà deploy, prima si sistemano i container e poi nginx viene riapplicato dallo store, che a quel punto indica la porta dell'unico container rimasto.
 
+## Pagina di manutenzione
+
+Quando l'app non risponde — ferma, in errore, che si riavvia durante un deploy, o bloccata — chi apre uno dei suoi indirizzi vede una pagina di manutenzione invece del «502 Bad Gateway» di nginx. È accesa di serie per ogni progetto con un indirizzo, con un aspetto e dei testi già pronti; si cambia da **Impostazioni › Manutenzione**, con un'anteprima dal vivo su computer e telefono, chiara e scura.
+
+- **Aspetto**: otto temi, i tre colori (sfondo, testo, colore principale) e una versione scura per chi ha il dispositivo sul tema scuro, cinque sfondi (aurora animata, sfumato, tinta unita, puntini, griglia), quattro caratteri, dieci illustrazioni animate o nessuna, un logo e il contenuto su una scheda in rilievo. Il pannello avvisa quando un testo si legge male sul suo sfondo.
+- **Testi**: titolo, messaggio, fino a tre pulsanti (un indirizzo web, un'email o un telefono: il link lo compone il pannello, e la pagina di stato pubblica si aggiunge con un clic quando elenca il progetto) e una riga in fondo. Lasciati vuoti valgono quelli pronti; la lingua è italiano, inglese o automatica, che sceglie in base al browser di chi visita.
+- **Quando il sito torna**: la pagina controlla da sola, ogni 10–60 secondi con un po' di scarto casuale, se l'app risponde di nuovo, e allora si ricarica. Il controllo si ferma mentre la scheda non è in vista.
+- **Per esperti**: CSS aggiuntivo sopra il modello, oppure una pagina HTML tutta tua, servita esattamente come la scrivi (si parte dal modello attuale).
+
+La pagina è un unico file — stile, illustrazione, logo e script dentro — scritto accanto al blocco di ogni nome e cambiato insieme a lui, perché un sito che non risponde non può servire nient'altro. Non carica caratteri, immagini o script da nessuna parte e non dice niente del progetto che tu non abbia scritto: non il nome nel pannello, non la porta, non il server.
+
+**Come la serve nginx.** Nel `location /` di ogni nome c'è `error_page 502 503 504 =503`: solo gli errori di nginx stesso — connessione rifiutata, tempo scaduto, risposta interrotta — diventano la pagina. Le pagine di errore che manda l'app passano com'erano. La risposta è `503` con `Retry-After: 120` e `Cache-Control: no-store`, così i motori di ricerca capiscono che è temporanea e non tolgono il sito dai risultati, e nessun browser o CDN la tiene in cache. Vale anche per un `POST` o un `PUT`, che ricevono la pagina invece di un errore. La pagina sta in una `location` interna: aprirne il percorso dall'esterno dà `404`.
+
+**Modalità manutenzione.** **Metti in manutenzione** chiude il sito a tutti i visitatori anche con l'app accesa — per una migrazione, un aggiornamento dei dati — con una nota facoltativa e un rientro previsto, che la pagina mostra nel fuso di chi la visita con il tempo che manca. L'app non viene fermata. Per vedere il sito vero nel frattempo c'è un **link segreto** per ogni indirizzo: chi lo apre riceve un cookie (`HttpOnly`, una settimana) che nginx confronta e lascia passare; **Nuovo link** invalida quelli dati prima. La lista di IP e la password dell'indirizzo restano valide anche durante la manutenzione: chi non è nella lista riceve `403` e la pagina non la vede, e la password viene chiesta prima. Avviarla e terminarla richiede il permesso di avviare e fermare il progetto, il link segreto lo vede chi ha quel permesso; l'aspetto della pagina lo cambia chi gestisce le impostazioni. Finché è attiva, il titolo del progetto mostra **In manutenzione**. Ogni modifica arriva su nginx prima della risposta (verificata con `nginx -t`), e il registro attività segna l'inizio, la fine e i cambi di link.
+
+Spenta, chi visita un'app ferma torna a vedere l'errore di nginx; la modalità manutenzione mostra comunque la pagina. Lo staging, le anteprime e i progetti duplicati partono con l'aspetto e i testi del progetto da cui nascono, mai con la sua manutenzione in corso. La pagina va nei backup della configurazione del progetto.
+
+La pagina esiste solo sugli indirizzi serviti da nginx: chi apre l'app direttamente dalla sua porta (`http://IP:porta`) vede l'errore del browser, come prima.
+
 ## Il pannello stesso in HTTPS
 
 Il pannello può aprirsi da un tuo nome, con il lucchetto — `https://pannello.esempio.it` invece di `http://203.0.113.7:3000` — con gli stessi nginx e certbot. Solo il proprietario, da **Impostazioni › Pannello › Metti il pannello su HTTPS**:
