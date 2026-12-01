@@ -80,6 +80,7 @@ import {
   type MaintenanceMode,
 } from "./maintenance-page";
 import { PUSH_DEVICE_NAME_MAX, isPushAuthSecret, isPushPublicKey } from "./push-rules";
+import { NOTE_BODY_MAX, NOTE_KINDS, NOTE_REPLY_MAX, NOTE_STATUSES } from "./project-notes";
 
 
 
@@ -2179,3 +2180,39 @@ export const maintenancePlannedSchema = z
       .optional(),
   })
   .strict();
+
+// --- project notes (lib/project-notes.ts) ------------------------------------------
+
+const noteBodySchema = z
+  .string()
+  .trim()
+  .min(1, "Scrivi l'appunto")
+  .max(NOTE_BODY_MAX, `Un appunto può essere lungo al massimo ${NOTE_BODY_MAX} caratteri`);
+
+/** A new note, from the panel or the assistant. It always starts to do. */
+export const noteCreateSchema = z
+  .object({
+    kind: z.enum(NOTE_KINDS),
+    body: noteBodySchema,
+    urgent: z.boolean().optional(),
+  })
+  .strict();
+
+/**
+ * A change to a note. `reply` is the last word on it — what was done, or what
+ * is missing — and null or empty clears it.
+ */
+export const noteUpdateSchema = z
+  .object({
+    kind: z.enum(NOTE_KINDS).optional(),
+    body: noteBodySchema.optional(),
+    urgent: z.boolean().optional(),
+    status: z.enum(NOTE_STATUSES).optional(),
+    reply: z
+      .string()
+      .max(NOTE_REPLY_MAX, `Una risposta può essere lunga al massimo ${NOTE_REPLY_MAX} caratteri`)
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine((change) => Object.values(change).some((v) => v !== undefined), "Niente da cambiare");

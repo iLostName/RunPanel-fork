@@ -48,6 +48,7 @@ import * as environments from "./053-environments";
 import * as previews from "./054-previews";
 import * as maintenance from "./055-maintenance";
 import * as githubAccounts from "./056-github-accounts";
+import * as projectNotes from "./057-project-notes";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -106,6 +107,7 @@ export const migrations: Record<string, Migration> = {
   "054-previews": previews,
   "055-maintenance": maintenance,
   "056-github-accounts": githubAccounts,
+  "057-project-notes": projectNotes,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

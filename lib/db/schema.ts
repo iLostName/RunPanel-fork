@@ -256,6 +256,29 @@ export interface GithubAccountsTable {
   updated_at: string;
 }
 
+/** A note on a project, for its people and for an AI assistant — see migration 057. */
+export interface ProjectNotesTable {
+  id: string;
+  /** Always the production project: an environment shows its production's notes. */
+  project_id: string;
+  /** `'fix'` | `'feature'` | `'note'` — see `NOTE_KINDS` in lib/project-notes.ts */
+  kind: string;
+  /** `'open'` | `'doing'` | `'question'` | `'done'` — see `NOTE_STATUSES` */
+  status: string;
+  body: string;
+  /** 0 | 1 */
+  urgent: number;
+  reply: string | null;
+  /** The email of whoever wrote the reply. */
+  reply_by: string | null;
+  reply_at: string | null;
+  /** The email of whoever wrote the note. */
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  done_at: string | null;
+}
+
 /** The variables every preview of a project receives over what it inherits. */
 export interface PreviewEnvVarsTable {
   id: string;
@@ -1230,6 +1253,7 @@ export interface Database {
   project_env_groups: ProjectEnvGroupsTable;
   project_previews: ProjectPreviewsTable;
   project_maintenance: ProjectMaintenanceTable;
+  project_notes: ProjectNotesTable;
   preview_env_vars: PreviewEnvVarsTable;
   one_time_commands: OneTimeCommandsTable;
   services: ServicesTable;

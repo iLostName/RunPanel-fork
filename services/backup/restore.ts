@@ -21,6 +21,7 @@ import { appIsUp } from "../project-restart";
 import { projectFileRoots } from "../project-releases";
 import { sealContract } from "../build-env";
 import { restoreDesign } from "../maintenance";
+import { restoreNotes } from "../project-notes";
 import { applyProxySoon } from "../proxy";
 import {
   busyMessage,
@@ -969,6 +970,8 @@ interface ProjectConfigPayload {
   envGroups?: string[];
   /** The maintenance page's design, null for every default. Absent from archives made before the page existed. */
   maintenanceDesign?: string | null;
+  /** The project's notes, rows of `project_notes`. Absent from archives made before notes existed. */
+  notes?: unknown[];
 }
 
 async function readProjectConfig(
@@ -1097,6 +1100,17 @@ async function restoreProjectConfig(
       emit("  pagina di manutenzione ripristinata");
     } catch (err) {
       emit(`  pagina di manutenzione non ripristinata: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  // Notes the project no longer has come back; the ones it has stay as they
+  // are — a note is a record of work, not configuration to roll back. Never
+  // fatal, like the page above.
+  if (Array.isArray(payload.notes) && payload.notes.length > 0) {
+    try {
+      const restored = await restoreNotes(targetId, payload.notes);
+      if (restored > 0) emit(`  ${restored} ${restored === 1 ? "appunto ripristinato" : "appunti ripristinati"}`);
+    } catch (err) {
+      emit(`  appunti non ripristinati: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (missingGroups.length > 0) {

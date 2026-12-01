@@ -27,6 +27,10 @@ export interface TabItem<T extends string> {
   label: string;
   /** Iconify name. Keep it a literal at the call site — the icon bundler greps for these. */
   icon: string;
+  /** A number after the label — what waits in the tab. Nothing is shown for 0. */
+  count?: number;
+  /** `warning` when what waits needs someone. */
+  countTone?: "neutral" | "warning";
 }
 
 export function Tabs<T extends string>({
@@ -71,6 +75,16 @@ export function Tabs<T extends string>({
                 icon is what ties it to the rest of the language. */}
             <Icon icon={tab.icon} width={15} aria-hidden className={cn(active && "text-accent")} />
             {tab.label}
+            {tab.count ? (
+              <span
+                className={cn(
+                  "text-meta min-w-5 rounded-full px-1.5 text-center leading-5 font-medium tabular-nums",
+                  tab.countTone === "warning" ? "bg-warning/15 text-warning" : "bg-default text-muted"
+                )}
+              >
+                {tab.count}
+              </span>
+            ) : null}
           </button>
         );
       })}

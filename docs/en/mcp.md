@@ -40,10 +40,43 @@ A token stops working at once when it is revoked or expires, when its account is
 | `deploy_project` | Deploy or rebuild, also of a given commit |
 | `control_project`, `control_service` | Start, stop, restart |
 | `set_project_env` | Add, change or remove single variables, keeping the rest |
+| `list_notes`, `update_note`, `add_note` | The projects' [notes](#notes): read them, say where each stands, add new ones |
 | `list_endpoints` | The catalog of the whole API: method, path, query and body |
 | `api_get`, `api_request` | Any endpoint, to read or to write |
 
 With `list_endpoints` + `api_get` / `api_request` Claude reaches the whole panel: backups, domains, users, updates, Docker, notifications. Every tool takes `server` to act on another server of the [cluster](multi-server.md).
+
+## Notes
+
+Every project has a **Notes** tab ("Appunti"): things to fix, to add or to keep in mind, written the way you would tell whoever has to do them — from a phone too, while trying the site. The first line is the title; **Urgent** puts a note on top. Whoever manages the project writes them; whoever only sees it reads them. Staging and previews show production's.
+
+An assistant connected over MCP reads them and does them in the code. In Claude Code, opened in the project's folder:
+
+```text
+/mcp__runpanel__appunti
+```
+
+(`runpanel` is the name given to the server with `claude mcp add`: with another name, the command changes accordingly.) That is the MCP server's `appunti` prompt: it tells the assistant to find the project from the repository's address (`git remote get-url origin`), to take the notes in order (first the ones left half done, then the ones to do, urgent first) and, for each, to mark it **In progress**, do it and close it as **Done** with a reply saying what changed. A note that cannot be done as written goes to **Needs an answer** with the question: answer by editing its text and it is back to do. The assistant does not commit, push or deploy unless you ask. You can pass the project's name (`/mcp__runpanel__appunti Shop`), or ask in words: "read the notes of Shop on RunPanel and do them".
+
+The tab refreshes by itself while the assistant works, and a reply carries the name of the token that wrote it (for example *Claude Code (anna@example.com)*). With a read-only token the assistant can read the notes but not update them, and reports in the chat instead. Notes are instructions for whoever works on the code: writing one needs the right to manage the project, and the assistant asks before anything destructive or outside the project. They are part of the project's backups.
+
+Over the API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/name` (every project, or the one of a repository), and `POST`, `PATCH`, `DELETE` on a single note.
+
+## Notes
+
+Every project has an **Appunti** (notes) tab: things to fix (**Da sistemare**), to add (**Da aggiungere**) or to keep in mind (**Nota**), written the way you would tell whoever has to do them — from a phone too, while trying the site. The first line is the title; **Urgente** (urgent) puts a note on top. Whoever manages the project writes them; whoever only sees it reads them. Staging and previews show production's.
+
+An assistant connected over MCP reads them and does them in the code. In Claude Code, opened in the project's folder:
+
+```text
+/mcp__runpanel__appunti
+```
+
+That is the MCP server's `appunti` prompt: it tells the assistant to find the project from the repository's address (`git remote get-url origin`), to take the notes in order (first the ones left half done, then the ones to do, urgent first) and, for each, to mark it **In corso** (in progress), do it and close it as **Fatto** (done) with a reply saying what changed. A note that cannot be done as written goes to **Serve una risposta** (needs an answer) with the question: answer by editing its text and it is back to do. The assistant does not commit, push or deploy unless you ask. You can pass the project's name (`/mcp__runpanel__appunti Shop`), or ask in words: "read the notes of Shop on RunPanel and do them".
+
+The tab refreshes by itself while the assistant works, and a reply carries the name of the token that wrote it (for example *Claude Code (anna@example.com)*). With a read-only token the assistant can read the notes but not update them, and reports in the chat instead. Notes are instructions for whoever works on the code: writing one needs the right to manage the project, and the assistant asks before anything destructive or outside the project. They are part of the project's backups.
+
+Over the API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/name` (every project, or the one of a repository), and `POST`, `PATCH`, `DELETE` on a single note.
 
 ## API reference
 

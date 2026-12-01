@@ -30,6 +30,7 @@ import { TerminalTab } from "./_components/TerminalTab";
 import { SettingsTab } from "./_components/SettingsTab";
 import { VersionDialog } from "./_components/VersionDialog";
 import { FilesTab } from "./_components/FilesTab";
+import { NotesTab } from "./_components/NotesTab";
 import type { Deployment, EnvironmentsResponse, ProcessInfo, Project, SettingsSectionId, TabId } from "./_components/types";
 import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { locateMember } from "@/lib/locate-member";
@@ -40,11 +41,12 @@ import { projectControlText } from "@/lib/status";
  * state, and hands each tab exactly what it needs.
  *
  * Tabs, in order: Panoramica (the default: how it is and what to do next),
- * Deploy, Log, Variabili, File, Terminale (containers only), Impostazioni.
+ * Deploy, Log, Variabili, Appunti (what to fix and add, for an AI assistant
+ * too), File, Terminale (containers only), Impostazioni.
  */
 
 const MAX_LOG_LINES = 2000;
-const TAB_IDS: TabId[] = ["overview", "deployments", "logs", "env", "files", "terminal", "settings"];
+const TAB_IDS: TabId[] = ["overview", "deployments", "logs", "env", "notes", "files", "terminal", "settings"];
 
 /** Monotonic ids so log rows keep a stable key when the buffer is trimmed. */
 let lineSeq = 0;
@@ -406,6 +408,14 @@ export default function ProjectDetailPage() {
       { id: "deployments" as TabId, label: "Deploy", icon: "solar:history-linear" },
       { id: "logs" as TabId, label: "Log", icon: "solar:document-text-linear" },
       { id: "env" as TabId, label: "Variabili", icon: "solar:key-linear" },
+      // Read by everyone who sees the project; the API decides who may write.
+      {
+        id: "notes" as TabId,
+        label: "Appunti",
+        icon: "solar:notes-linear",
+        count: project.notes?.pending ?? 0,
+        countTone: (project.notes?.question ?? 0) > 0 ? ("warning" as const) : ("neutral" as const),
+      },
       // Files are part of managing the project; below that the API refuses them.
       ...(canManage ? [{ id: "files" as TabId, label: "File", icon: "solar:folder-with-files-linear" }] : []),
       ...(project.runtime_type === "docker" && (project.permission?.terminal ?? true)
@@ -512,6 +522,8 @@ export default function ProjectDetailPage() {
           onDirtyChange={setEnvDirty}
         />
       )}
+
+      {shownTab === "notes" && <NotesTab projectId={projectId} projectName={project.name} onChange={() => void refreshProject()} />}
 
       {shownTab === "files" && (
         <FilesTab projectId={projectId} runtimeType={project.runtime_type} onGoToOverview={() => goTo("overview")} />

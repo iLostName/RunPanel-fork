@@ -38,6 +38,8 @@ export interface Project {
   source_url: string | null;
   /** The GitHub account it goes through; null is automatic (migration 056). */
   github_account_id?: string | null;
+  /** Notes still waiting, and how many of them on an answer (the Appunti tab). */
+  notes?: { pending: number; question: number };
   source_branch: string;
   runtime_type: string;
   status: string;
@@ -260,7 +262,7 @@ export interface EnvVar {
   value: string;
 }
 
-export type TabId = "overview" | "deployments" | "logs" | "env" | "files" | "terminal" | "settings";
+export type TabId = "overview" | "deployments" | "logs" | "env" | "files" | "notes" | "terminal" | "settings";
 
 /** The settings side menu, in order. */
 export type SettingsSectionId =

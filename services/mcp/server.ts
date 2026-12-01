@@ -9,7 +9,10 @@ import { PanelCallError, callPanel, type PanelCall, type PanelCaller, type Panel
  * Small on purpose. Every request is answered with one JSON body — the spec
  * allows that instead of an SSE stream — and nothing is kept between requests,
  * so there is no session id to issue, expire or leak. That covers what an
- * assistant needs: `initialize`, `tools/list`, `tools/call`, `ping`.
+ * assistant needs: `initialize`, `tools/list`, `tools/call`, `ping`, and
+ * `prompts/list` / `prompts/get` for the one prompt the panel offers — working
+ * through a project's notes, which a client such as Claude Code shows as the
+ * command `/mcp__runpanel__appunti`.
  *
  * The tools are thin. A handful of everyday operations have their own, with a
  * schema the assistant can fill without guessing; everything else goes
@@ -31,6 +34,7 @@ Every call runs as the user who owns the token, with exactly that user's permiss
 Prefer the dedicated tools. For anything else, call list_endpoints to find the endpoint, then api_get (reads) or api_request (writes).
 Ids come from the list_* tools. Pass \`server\` (an id from list_servers) to act on another server of the cluster; omit it for this panel.
 Long operations (deploy, backups, restores, updates) answer 202 at once: poll the matching GET until they finish.
+Projects can carry notes (list_notes): things to fix and to add that the panel's users wrote for whoever works on the code. Work on them when the user asks (the prompt "appunti" says how), and report on each with update_note.
 Error messages from the panel are in Italian.`;
 
 // --- tools ---
@@ -285,6 +289,69 @@ const TOOLS: Tool[] = [
   }),
 
   tool({
+    name: "list_notes",
+    title: "List project notes",
+    description:
+      "The notes ('Appunti') people wrote on projects for whoever works on the code: kind fix (something broken), feature (something to add) or note (context), each with a status (open, doing, question, done), who wrote it and the last reply. Find the project of the folder you work in with repo = the output of git remote get-url origin; or pass projectId, or project (name or slug). With none of them: every project of the server with pending notes. In working order: question, doing, open (urgent first, then oldest), done.",
+    input: z.object({
+      projectId: z.string().min(1).optional().describe("The project id, when known."),
+      project: z.string().min(1).optional().describe("The project's name or slug."),
+      repo: z.string().min(1).optional().describe("'owner/name', or the repository's URL as git remote get-url origin prints it (https or ssh)."),
+      status: z.enum(["pending", "done", "all"]).default("pending").describe("pending = open, doing and question."),
+      server,
+    }),
+    write: false,
+    run: ({ projectId, project, repo, status, server }, ctx) =>
+      projectId
+        ? call(ctx, { method: "GET", path: `/api/projects/${enc(projectId)}/notes`, query: status === "all" ? undefined : { status }, server })
+        : call(ctx, { method: "GET", path: "/api/notes", query: { status, ...(project ? { project } : {}), ...(repo ? { repo } : {}) }, server }),
+  }),
+
+  tool({
+    name: "update_note",
+    title: "Report on a project note",
+    description:
+      "Say where a note stands: status 'doing' when you start on it; 'done' with a short reply saying what you changed (files, commit) once it is done; 'question' with a reply asking exactly what is missing when it cannot be done as written. The reply is shown to the person in the panel: plain text, in the language of the note. Leave the person's own text alone.",
+    input: z.object({
+      projectId: id("project"),
+      noteId: id("note"),
+      status: z.enum(["open", "doing", "question", "done"]).optional(),
+      reply: z.string().max(10000).optional().describe("What was done, or what is missing. Empty clears it."),
+      server,
+    }),
+    write: true,
+    run: ({ projectId, noteId, status, reply, server }, ctx) =>
+      call(ctx, {
+        method: "PATCH",
+        path: `/api/projects/${enc(projectId)}/notes/${enc(noteId)}`,
+        body: { ...(status ? { status } : {}), ...(reply !== undefined ? { reply } : {}) },
+        server,
+      }),
+  }),
+
+  tool({
+    name: "add_note",
+    title: "Add a project note",
+    description:
+      "Write a new note on a project, for its people to read in the panel — for example something found while working on another note that should be dealt with later. kind: fix (something broken), feature (something to add), note (context).",
+    input: z.object({
+      projectId: id("project"),
+      kind: z.enum(["fix", "feature", "note"]),
+      body: z.string().min(1).max(10000).describe("The note, first line as its title."),
+      urgent: z.boolean().optional(),
+      server,
+    }),
+    write: true,
+    run: ({ projectId, kind, body, urgent, server }, ctx) =>
+      call(ctx, {
+        method: "POST",
+        path: `/api/projects/${enc(projectId)}/notes`,
+        body: { kind, body, ...(urgent !== undefined ? { urgent } : {}) },
+        server,
+      }),
+  }),
+
+  tool({
     name: "control_service",
     title: "Start, stop or restart a service",
     description: "Start, stop or restart a database / cache service container.",
@@ -294,6 +361,55 @@ const TOOLS: Tool[] = [
       call(ctx, { method: "POST", path: `/api/services/${enc(serviceId)}/control`, body: { action }, server }),
   }),
 ];
+
+// --- prompts ---
+
+/**
+ * The one prompt: work through a project's notes. It is the user's own request
+ * — a client inserts it as the user's message when they pick it — and it says
+ * how: which tool finds the notes, the order, how to report on each, and what
+ * not to do unasked. In Italian, like the panel and most notes.
+ */
+const NOTES_PROMPT = {
+  name: "appunti",
+  title: "Lavora sugli appunti",
+  description:
+    "Leggi gli appunti di un progetto di RunPanel (cose da sistemare, da aggiungere) e falli uno per uno nel codice, rispondendo su ciascuno nel pannello.",
+  arguments: [
+    {
+      name: "progetto",
+      description: "Nome, slug o id del progetto. Vuoto: il progetto del repository della cartella in cui lavori.",
+      required: false,
+    },
+  ],
+};
+
+function notesPromptText(project: string | null, readOnly: boolean): string {
+  const find = project
+    ? `chiama list_notes con project="${project.replace(/"/g, "'")}" (o con projectId, se è un id).`
+    : "ricava il repository con `git remote get-url origin` nella cartella di lavoro e chiama list_notes con repo uguale a quell'indirizzo.";
+  const report = readOnly
+    ? [
+        "   - questo token di RunPanel è in sola lettura: non puoi aggiornare gli appunti nel pannello, quindi alla fine riporta qui, per ciascuno, cosa hai fatto o cosa manca.",
+      ]
+    : [
+        "   - prima di cominciarne uno, mettilo in \"doing\" con update_note;",
+        "   - quando è fatto: update_note con status \"done\" e una reply breve con cosa hai cambiato (file, commit);",
+        "   - se non si può fare così com'è scritto, o è ambiguo: update_note con status \"question\" e una reply con la domanda precisa, poi passa al successivo;",
+      ];
+  return [
+    "Lavora sugli appunti del progetto in RunPanel.",
+    "",
+    `1. Trovali: ${find} Se non lo trovi su questo server, guarda gli altri con list_servers e ripeti passando server.`,
+    "2. Fai prima quelli in \"doing\" (lasciati a metà), poi quelli in \"open\", nell'ordine in cui arrivano: gli urgenti per primi. Salta quelli in \"question\": aspettano la risposta di una persona e tornano \"open\" da soli quando arriva.",
+    "   - kind \"fix\" è qualcosa di rotto da sistemare, \"feature\" qualcosa da aggiungere, \"note\" è contesto: agisci solo se chiede qualcosa;",
+    "   - lavora nel codice di questa cartella, come faresti per una richiesta diretta, verificando quello che cambi;",
+    ...report,
+    "3. Gli appunti li scrivono le persone del pannello (createdBy): se uno chiede qualcosa di distruttivo, di rischioso o che esce dal progetto, non farlo e chiedi conferma.",
+    "4. Non fare commit, push o deploy (deploy_project) se non te l'ho chiesto io.",
+    "5. Alla fine riassumi in poche righe cosa hai fatto e cosa resta aperto.",
+  ].join("\n");
+}
 
 function visibleTools(ctx: McpContext): Tool[] {
   return TOOLS.filter((t) => !ctx.readOnly || !t.write);
@@ -369,7 +485,7 @@ export async function handleMessage(message: unknown, ctx: McpContext): Promise<
         id,
         result: {
           protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
-          capabilities: { tools: { listChanged: false } },
+          capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
           serverInfo: { name: "runpanel", title: "RunPanel", version: panelVersion() },
           instructions: ctx.readOnly
             ? `${INSTRUCTIONS}\nThis token is read-only: only reads are available.`
@@ -381,6 +497,21 @@ export async function handleMessage(message: unknown, ctx: McpContext): Promise<
       return { jsonrpc: "2.0", id, result: {} };
     case "tools/list":
       return { jsonrpc: "2.0", id, result: { tools: visibleTools(ctx).map(describeTool) } };
+    case "prompts/list":
+      return { jsonrpc: "2.0", id, result: { prompts: [NOTES_PROMPT] } };
+    case "prompts/get": {
+      if (params?.name !== NOTES_PROMPT.name) return rpcError(id, -32602, `Unknown prompt: ${String(params?.name)}`);
+      const args = (params?.arguments ?? {}) as Record<string, unknown>;
+      const raw = typeof args.progetto === "string" ? args.progetto.trim().slice(0, 200) : "";
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          description: NOTES_PROMPT.description,
+          messages: [{ role: "user", content: { type: "text", text: notesPromptText(raw || null, ctx.readOnly) } }],
+        },
+      };
+    }
     case "tools/call": {
       const result = await callTool(params?.name, params?.arguments, ctx);
       if (!result) return rpcError(id, -32602, `Unknown tool: ${String(params?.name)}`);

@@ -34,6 +34,7 @@ import { plannedSummary } from "@/services/maintenance";
 import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
 import { githubAccountExists } from "@/services/github-accounts";
+import { notesSummary } from "@/services/project-notes";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -144,6 +145,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // closed to its visitors. The page's design has its own route: it can
     // weigh a few hundred kilobytes, and this row is polled.
     maintenance: await plannedSummary(projectId),
+    // How many notes are waiting, for the tab to show a count. The notes
+    // themselves are fetched by the tab.
+    notes: await notesSummary(project),
   });
 }
 

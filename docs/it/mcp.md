@@ -40,10 +40,27 @@ Un token smette di funzionare subito se viene revocato, se scade, se l'account v
 | `deploy_project` | Deploy o rebuild, anche di un commit preciso |
 | `control_project`, `control_service` | Avvio, stop, riavvio |
 | `set_project_env` | Aggiunge, cambia o toglie singole variabili, tenendo le altre |
+| `list_notes`, `update_note`, `add_note` | Gli [appunti](#appunti) dei progetti: leggerli, dire a che punto sono, aggiungerne |
 | `list_endpoints` | Il catalogo di tutta l'API: metodo, path, query e body |
 | `api_get`, `api_request` | Qualsiasi endpoint, in lettura o in scrittura |
 
 Con `list_endpoints` + `api_get` / `api_request` Claude raggiunge tutto il pannello: backup, domini, utenti, aggiornamenti, Docker, notifiche. Ogni strumento accetta `server` per agire su un altro server del [cluster](multi-server.md).
+
+## Appunti
+
+Ogni progetto ha una scheda **Appunti**: cose da sistemare (**Da sistemare**), da aggiungere (**Da aggiungere**) o da tenere a mente (**Nota**), scritte come le diresti a chi deve farle — anche dal telefono, mentre provi il sito. La prima riga è il titolo; **Urgente** le mette in cima. Le scrive chi gestisce il progetto; chi lo vede soltanto le legge. Staging e anteprime mostrano quelle della produzione.
+
+Un assistente collegato via MCP le legge e le fa nel codice. In Claude Code, aperto nella cartella del progetto:
+
+```text
+/mcp__runpanel__appunti
+```
+
+(`runpanel` è il nome dato al server con `claude mcp add`: se ne hai scelto un altro, il comando cambia di conseguenza.) È il prompt `appunti` del server MCP: dice all'assistente di trovare il progetto dall'indirizzo del repository (`git remote get-url origin`), di prendere gli appunti in ordine (prima quelli lasciati a metà, poi quelli da fare, gli urgenti per primi) e, per ciascuno, di metterlo **In corso**, farlo e chiuderlo come **Fatto** con una risposta su cosa ha cambiato. Se un appunto non si può fare così com'è scritto, lo mette in **Serve una risposta** con la domanda: rispondi modificando il testo e l'appunto torna da fare. L'assistente non fa commit, push o deploy se non glielo chiedi. Si può passare il nome del progetto (`/mcp__runpanel__appunti Negozio`), oppure chiedere a parole: «leggi gli appunti di Negozio su RunPanel e falli».
+
+La scheda si aggiorna da sola mentre l'assistente lavora, e la risposta porta il nome del token che l'ha scritta (per esempio *Claude Code (anna@esempio.it)*). Con un token in sola lettura l'assistente può leggere gli appunti ma non aggiornarli: riporta in chat cosa ha fatto. Gli appunti sono istruzioni per chi lavora sul codice: chi li scrive deve poter gestire il progetto, e l'assistente chiede conferma prima di qualcosa di distruttivo o che esce dal progetto. Finiscono nei backup del progetto.
+
+Via API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/nome` (tutti i progetti, o quello di un repository), `POST`, `PATCH` e `DELETE` sul singolo appunto.
 
 ## Riferimento API
 
