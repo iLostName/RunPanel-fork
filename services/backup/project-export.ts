@@ -14,6 +14,7 @@ import { openContract } from "../build-env";
 import { exportedDesign } from "../maintenance";
 import { exportedNotes } from "../project-notes";
 import { exportedBadges } from "../badges/store";
+import { exportedErrorSettings } from "../errors/store";
 import { config } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
@@ -151,6 +152,9 @@ export async function exportProjectConfig(
     // The README badges' settings, never their address's secret: a restore
     // that switches them on makes a new one (services/badges/store.ts).
     badges: await exportedBadges(project.id),
+    // How the app's errors are collected (services/errors/store.ts): the
+    // settings, never the key, the DSN's number or the errors themselves.
+    errors: await exportedErrorSettings(project.id),
   };
 
   const encPath = stage(ctx, `projects/${project.slug}/config.enc.json`);

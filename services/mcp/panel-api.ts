@@ -55,6 +55,8 @@ export class PanelCallError extends Error {}
 const BLOCKED = [
   /^\/api\/auth\//,
   /^\/api\/webhooks\//,
+  // Where the SDKs of Sentry post an app's errors: for an SDK, with a project's key.
+  /^\/api\/ingest\//,
   /^\/api\/nodes\//,
   /^\/api\/upload$/,
   /^\/api\/backups\/uploads\/[^/]+\/chunk$/,

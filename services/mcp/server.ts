@@ -35,6 +35,7 @@ Prefer the dedicated tools. For anything else, call list_endpoints to find the e
 Ids come from the list_* tools. Pass \`server\` (an id from list_servers) to act on another server of the cluster; omit it for this panel.
 Long operations (deploy, backups, restores, updates) answer 202 at once: poll the matching GET until they finish.
 Projects can carry notes (list_notes): things to fix and to add that the panel's users wrote for whoever works on the code. Work on them when the user asks (the prompt "appunti" says how), and report on each with update_note.
+Apps can send their errors to the panel with the Sentry SDK (list_errors, get_error): grouped, with the stack and what happened before, already cleaned of secrets; notes with origin "error" were made from one.
 Notes with origin "deploy" are written by RunPanel itself about a failed deploy: the whole log is in get_deployment with their deploymentId, they close by themselves when a deploy of the branch works again, and those of kind "note" are fixed in the panel (variables, repository access, branch, start command, memory), not in the code.
 Error messages from the panel are in Italian.`;
 
@@ -81,6 +82,42 @@ function reply(r: PanelReply): ToolResult {
 
 async function call(ctx: McpContext, request: PanelCall): Promise<ToolResult> {
   return reply(await callPanel(ctx.caller, request));
+}
+
+/** `owner/name` out of what `git remote get-url origin` prints, or the slug itself; as `GET /api/notes` reads it. */
+function repoKey(value: string): string | null {
+  const trimmed = value.trim();
+  if (/^[\w.-]+\/[\w.-]+$/.test(trimmed)) return trimmed.replace(/\.git$/i, "").toLowerCase();
+  const match =
+    /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(trimmed) ??
+    /^(?:ssh:\/\/)?git@(?:www\.)?github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(trimmed);
+  return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
+}
+
+/**
+ * A production project of a server by its name, slug or repository, among
+ * the ones the token's user can see: what `list_notes` finds through
+ * `GET /api/notes`, for the tools whose routes are per project.
+ */
+async function findProject(
+  ctx: McpContext,
+  want: { project?: string; repo?: string; server?: string }
+): Promise<{ id: string } | { error: string }> {
+  if (!want.project && !want.repo) return { error: "Indica projectId, project (nome o slug) oppure repo" };
+  const wantRepo = want.repo ? repoKey(want.repo) : null;
+  if (want.repo && !wantRepo) return { error: "repo va scritto owner/nome, oppure come indirizzo del repository su GitHub" };
+  const res = await callPanel(ctx.caller, { method: "GET", path: "/api/projects", server: want.server });
+  if (res.status >= 400 || !Array.isArray(res.body)) return { error: `HTTP ${res.status}: elenco dei progetti non disponibile` };
+  const name = want.project?.trim().toLowerCase();
+  const rows = (res.body as Record<string, unknown>[]).filter((p) => !p.environment_of);
+  const match = rows.find((p) => {
+    if (name) return [p.id, p.slug, p.name].some((v) => typeof v === "string" && v.toLowerCase() === name);
+    const url = typeof p.source_url === "string" ? repoKey(p.source_url) : null;
+    return url !== null && url === wantRepo;
+  });
+  return match && typeof match.id === "string"
+    ? { id: match.id }
+    : { error: `Nessun progetto ${want.project ? `«${want.project}»` : `deployato da ${want.repo}`} su questo server, fra quelli che puoi vedere` };
 }
 
 const TOOLS: Tool[] = [
@@ -362,6 +399,43 @@ const TOOLS: Tool[] = [
         body: { kind, body, ...(urgent !== undefined ? { urgent } : {}) },
         server,
       }),
+  }),
+
+  tool({
+    name: "list_errors",
+    title: "List an app's errors",
+    description:
+      "The errors a project's app sent with the Sentry SDK (the 'Errori' tab), already cleaned of secrets and personal data: each with its title, where it happens (function · file), status (open, resolved, ignored, regressed = resolved and came back), environment, how many events in all and in the last 24 hours, first and last seen, and the release (commit) it was last seen in. Find the project with projectId, project (name or slug) or repo (the output of git remote get-url origin). Change a status with api_request: PATCH /api/projects/{projectId}/errors/{issueId} { action: 'resolve'|'resolve-next-deploy'|'ignore'|'reopen' }.",
+    input: z.object({
+      projectId: z.string().min(1).optional().describe("The project id, when known."),
+      project: z.string().min(1).optional().describe("The project's name or slug."),
+      repo: z.string().min(1).optional().describe("'owner/name', or the repository's URL as git remote get-url origin prints it."),
+      status: z.enum(["watch", "resolved", "ignored", "all"]).default("watch").describe("watch = open and regressed."),
+      q: z.string().max(200).optional().describe("Text to find in the title or in where."),
+      server,
+    }),
+    write: false,
+    run: async ({ projectId, project, repo, status, q, server }, ctx) => {
+      const found = projectId ? { id: projectId } : await findProject(ctx, { project, repo, server });
+      if ("error" in found) return text(found.error, true);
+      return call(ctx, { method: "GET", path: `/api/projects/${enc(found.id)}/errors`, query: { status, ...(q ? { q } : {}) }, server });
+    },
+  }),
+
+  tool({
+    name: "get_error",
+    title: "Get one of an app's errors",
+    description:
+      "One error of a project's app with its newest event (or the one asked for): the exception and its chained causes, the stack with the app's own frames marked in_app and the lines of code when the SDK sent them, the breadcrumbs before it, the request (method, URL, cleaned headers), tags, release and environment, and the deploy it appeared with. Everything was cleaned of secrets and personal data before it was stored.",
+    input: z.object({
+      projectId: id("project"),
+      issueId: id("error"),
+      event: z.string().min(1).optional().describe("An event's id, or the SDK's event_id; default the newest."),
+      server,
+    }),
+    write: false,
+    run: ({ projectId, issueId, event, server }, ctx) =>
+      call(ctx, { method: "GET", path: `/api/projects/${enc(projectId)}/errors/${enc(issueId)}`, query: event ? { event } : undefined, server }),
   }),
 
   tool({

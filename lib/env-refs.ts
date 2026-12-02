@@ -245,6 +245,10 @@ export interface EffectiveVar {
  * itself: `inherited` is that, lowest first — production's groups, then its
  * own variables (and for a preview, staging's after them). Whatever the
  * environment says wins over whatever it inherits.
+ *
+ * A layer whose source is the panel's own (`SENTRY_DSN` and its siblings,
+ * services/errors/env.ts) goes first, under everything, and is literal: its
+ * value is what it says, with no reference to expand.
  */
 export function mergeLayers(
   groups: readonly GroupLayer[],
@@ -260,7 +264,7 @@ export function mergeLayers(
       source,
       overridden: previous ? [previous.source, ...previous.overridden] : [],
       refs: [],
-      value: null,
+      value: source.kind === "panel" ? pair.value : null,
       problem: null,
     });
   };
