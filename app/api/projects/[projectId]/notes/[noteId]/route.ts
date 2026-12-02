@@ -4,7 +4,7 @@ import { withAudit } from "@/lib/audit";
 import { getDb } from "@/lib/db";
 import { noteUpdateSchema } from "@/lib/validation";
 import { deleteNote, updateNote } from "@/services/project-notes";
-import { noteAuthor } from "@/services/note-author";
+import { actorLabel } from "@/services/actor-label";
 
 type Params = { params: Promise<{ projectId: string; noteId: string }> };
 
@@ -35,7 +35,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const project = await db.selectFrom("projects").select(["id", "environment_of"]).where("id", "=", projectId).executeTakeFirst();
     if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
 
-    const result = await updateNote(project, noteId, parsed.data, await noteAuthor(denied.session));
+    const result = await updateNote(project, noteId, parsed.data, await actorLabel(denied.session));
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json(result.note);
   });

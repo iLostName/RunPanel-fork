@@ -3,13 +3,11 @@ import { isDenied, requireProject } from "@/lib/auth-guard";
 import { requireHostIfReaching } from "@/lib/host-guard";
 import { withAudit } from "@/lib/audit";
 import { PROJECT_ACTIONS, satisfies } from "@/lib/authz";
-import { getDb, nowIso } from "@/lib/db";
-import { encrypt, decrypt } from "@/lib/crypto";
-import { generateId } from "@/lib/utils";
+import { getDb } from "@/lib/db";
+import { decrypt } from "@/lib/crypto";
 import { envVarsSchema, envVarsIssueText } from "@/lib/validation";
-import { loadOwnVars } from "@/services/env-groups";
-import { checkReferences, issuesResponse } from "@/services/env-ref-access";
-import { loadSnapshot } from "@/services/project-env";
+import { actorOf } from "@/services/actor-label";
+import { saveProjectVars } from "@/services/env-writes";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -73,51 +71,17 @@ export async function PUT(request: NextRequest, { params }: Params) {
       );
     }
 
-    const db = await getDb();
-    const project = await db
-      .selectFrom("projects")
-      .select("id")
-      .where("id", "=", projectId)
-      .executeTakeFirst();
-
-    if (!project) {
-      return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
-    }
-
-    // References: written right, pointing at something that exists, and only
-    // at what this account could read itself — checked for the ones that are
-    // new, against the variables as they will be (services/env-ref-access.ts).
-    const stored = await loadOwnVars(projectId);
-    const snap = await loadSnapshot(projectId);
-    snap.own = parsed.data.vars;
-    snap.ownUnreadable = [];
-    const issues = await checkReferences({
+    // The checks on references, the write and its version: services/env-writes.ts,
+    // where a restore from the history goes through the same checks.
+    const saved = await saveProjectVars({
       principal: denied.principal,
-      values: parsed.data.vars,
-      before: stored.vars.map((v) => v.value),
-      snap,
+      actor: await actorOf(denied.session),
+      projectId,
+      vars: parsed.data.vars,
+      reason: "edit",
     });
-    if (issues.length > 0) {
-      const { status, body: out } = issuesResponse(issues);
-      return NextResponse.json(out, { status });
-    }
+    if (!saved.ok) return saved.response;
 
-    const now = nowIso();
-    const rows = parsed.data.vars.map((v) => ({
-      id: generateId(),
-      project_id: projectId,
-      key: v.key,
-      value: encrypt(v.value),
-      created_at: now,
-    }));
-
-    await db.transaction().execute(async (trx) => {
-      await trx.deleteFrom("env_vars").where("project_id", "=", projectId).execute();
-      if (rows.length > 0) {
-        await trx.insertInto("env_vars").values(rows).execute();
-      }
-    });
-
-    return NextResponse.json({ success: true, count: rows.length });
+    return NextResponse.json({ success: true, count: saved.count });
   });
 }

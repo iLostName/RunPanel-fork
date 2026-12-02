@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { serviceRefs } from "@/lib/principal";
 import { environmentKindOf, stagingBranchProblem } from "@/lib/environments";
 import { createEnvironmentSchema } from "@/lib/validation";
+import { actorOf } from "@/services/actor-label";
 import { createStaging, familyOf, stagingOffer } from "@/services/environments";
 
 type Params = { params: Promise<{ projectId: string }> };
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
   }
 
-  const outcome = await createStaging({ production, branch, address, databaseIds, request });
+  const outcome = await createStaging({ production, branch, address, databaseIds, request, actor: await actorOf(denied.session) });
   if (!outcome.ok) return NextResponse.json({ error: outcome.error, code: outcome.code }, { status: outcome.status });
 
   await audit({

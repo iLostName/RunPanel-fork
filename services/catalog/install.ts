@@ -2,7 +2,6 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { config } from "@/lib/config";
-import { encrypt } from "@/lib/crypto";
 import { getDb, nowIso } from "@/lib/db";
 import { firstFreePort } from "@/lib/ports";
 import { isReservedSlug } from "@/lib/project-slug";
@@ -26,6 +25,7 @@ import {
   type DockerInventory,
 } from "@/lib/app-catalog";
 import { enqueueDeploy } from "../deploy-queue";
+import { replaceVars } from "../env-writes";
 import { getRepoPath } from "../git-manager";
 import { PANEL_CLOSING_MESSAGE } from "../project-lock";
 import { addressProblem, claimedPorts, newHostRow, serveNewHosts } from "../proxy";
@@ -89,14 +89,19 @@ function serialised<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-export function installCatalogApp(
-  input: CatalogInstallInput,
-  ctx: { userId: string; requestHost: string | null }
-): Promise<CatalogInstallResult> {
+/** Who installs, and how the history of the new project's variables names them. */
+export interface CatalogInstallContext {
+  userId: string;
+  /** What `actorLabel` says of the session; looked up from the account when absent. */
+  author?: string | null;
+  requestHost: string | null;
+}
+
+export function installCatalogApp(input: CatalogInstallInput, ctx: CatalogInstallContext): Promise<CatalogInstallResult> {
   return serialised(() => install(input, ctx));
 }
 
-async function install(input: CatalogInstallInput, ctx: { userId: string; requestHost: string | null }): Promise<CatalogInstallResult> {
+async function install(input: CatalogInstallInput, ctx: CatalogInstallContext): Promise<CatalogInstallResult> {
   const template = getTemplate(input.templateId);
   if (!template) throw new CatalogInstallError(404, "Questa app non è nel catalogo di questo server");
 
@@ -257,11 +262,14 @@ async function install(input: CatalogInstallInput, ctx: { userId: string; reques
           updated_at: now,
         })
         .execute();
+      // Through the writer of every variable: the new project's first version.
       if (entries.length > 0) {
-        await trx
-          .insertInto("env_vars")
-          .values(entries.map((entry) => ({ id: generateId(), project_id: id, key: entry.key, value: encrypt(entry.value), created_at: now })))
-          .execute();
+        await replaceVars(
+          trx,
+          { scope: "project", projectId: id },
+          entries.map((entry) => ({ key: entry.key, value: entry.value })),
+          { actor: { userId: ctx.userId, author: ctx.author }, reason: "catalog" }
+        );
       }
       if (hostRow) await trx.insertInto("project_hosts").values(hostRow).execute();
     });

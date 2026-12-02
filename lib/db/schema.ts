@@ -403,6 +403,36 @@ export interface EnvGroupVarsTable {
   created_at: string;
 }
 
+/**
+ * One version of a list of variables — a project's own, its previews', or a
+ * shared group's (migration 070, `lib/env-history.ts`).
+ */
+export interface EnvVersionsTable {
+  id: string;
+  scope: "project" | "previews" | "group";
+  /** For `project` and `previews`; null for a group. */
+  project_id: string | null;
+  /** For `group`; null for a project. */
+  group_id: string | null;
+  /** 1, 2, 3… per list. */
+  seq: number;
+  /** No foreign key: the account may go, its versions stay. */
+  user_id: string | null;
+  /** The email, or "Token (email)" — what the list shows. */
+  author: string | null;
+  /** `edit` | `restore` | `copy` | `catalog` | `backup` | `initial` */
+  reason: string;
+  /** For a restore, the `seq` it put back. */
+  restored_from: number | null;
+  /** JSON arrays of names: never values. */
+  added: string;
+  removed: string;
+  changed: string;
+  /** The whole list after the change, encrypted for "env-history": see `lib/env-history.ts`. */
+  snapshot: string;
+  created_at: string;
+}
+
 /** A group a project receives; a higher `position` wins over a lower one. */
 export interface ProjectEnvGroupsTable {
   project_id: string;
@@ -1250,6 +1280,7 @@ export interface Database {
   env_vars: EnvVarsTable;
   env_groups: EnvGroupsTable;
   env_group_vars: EnvGroupVarsTable;
+  env_versions: EnvVersionsTable;
   project_env_groups: ProjectEnvGroupsTable;
   project_previews: ProjectPreviewsTable;
   project_maintenance: ProjectMaintenanceTable;

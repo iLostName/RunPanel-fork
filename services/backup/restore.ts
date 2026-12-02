@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { hasPermission, type Principal } from "@/lib/authz";
 import { normalizeExcludeList } from "@/lib/backup-settings";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { decrypt } from "@/lib/crypto";
 import { config } from "@/lib/config";
 import { resolveInside } from "@/lib/fs-safe";
 import { getDb, nowIso } from "@/lib/db";
@@ -22,6 +22,7 @@ import { projectFileRoots } from "../project-releases";
 import { sealContract } from "../build-env";
 import { restoreDesign } from "../maintenance";
 import { restoreNotes } from "../project-notes";
+import { replaceVars } from "../env-writes";
 import { applyProxySoon } from "../proxy";
 import {
   busyMessage,
@@ -339,7 +340,7 @@ async function execute(restoreId: string, request: RestoreRequest): Promise<void
         emit(`— elemento ${mapping.artifactId} non presente nell'archivio, lo salto`);
         continue;
       }
-      await restoreArtifact(artifact, mapping, archive, staging, emit, stopped);
+      await restoreArtifact(artifact, mapping, archive, staging, emit, stopped, request.principal.userId);
     }
 
     emit("Ripristino completato");
@@ -716,7 +717,9 @@ async function restoreArtifact(
   archive: ArchiveHandle,
   staging: string,
   emit: (line: string) => void,
-  stopped: Stopped
+  stopped: Stopped,
+  /** Who asked for the restore: the history of the variables it writes says so. */
+  userId: string
 ): Promise<void> {
   emit(`→ ${artifact.refName}`);
 
@@ -726,7 +729,7 @@ async function restoreArtifact(
     case "panel-store":
       return restorePanelStore(artifact, archive, emit);
     case "project-config":
-      return restoreProjectConfig(artifact, mapping, archive, staging, emit, stopped);
+      return restoreProjectConfig(artifact, mapping, archive, staging, emit, stopped, userId);
     case "project-volume":
       return restoreVolume(artifact, mapping, archive, staging, emit, stopped);
     case "project-repo":
@@ -1000,7 +1003,8 @@ async function restoreProjectConfig(
   archive: ArchiveHandle,
   staging: string,
   emit: (line: string) => void,
-  stopped: Stopped
+  stopped: Stopped,
+  userId: string
 ): Promise<void> {
   const payload = await readProjectConfig(artifact, archive, staging);
 
@@ -1068,24 +1072,14 @@ async function restoreProjectConfig(
       missingGroups = payload.envGroups.filter((name) => !byName.has(name));
     }
 
-    await trx.deleteFrom("env_vars").where("project_id", "=", targetId).execute();
-
-    if (payload.envVars.length > 0) {
-      await trx
-        .insertInto("env_vars")
-        .values(
-          payload.envVars.map((variable) => ({
-            id: generateId(),
-            project_id: targetId,
-            key: variable.key,
-            // Re-encrypted with this panel's key, which may not be the one that
-            // produced the archive.
-            value: encrypt(variable.value),
-            created_at: nowIso(),
-          }))
-        )
-        .execute();
-    }
+    // Re-encrypted with this panel's key, which may not be the one that
+    // produced the archive — and a version of the list, like any other write.
+    await replaceVars(
+      trx,
+      { scope: "project", projectId: targetId },
+      payload.envVars.map((variable) => ({ key: variable.key, value: variable.value })),
+      { actor: { userId }, reason: "backup" }
+    );
   });
 
   emit(`  configurazione e ${payload.envVars.length} variabili ripristinate`);

@@ -1,7 +1,5 @@
-import { getDb, nowIso } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
-import { encrypt } from "@/lib/crypto";
-import { generateId } from "@/lib/utils";
 import { githubFetch, parseRepoSlug } from "@/lib/github";
 import { githubTokenForProject } from "@/services/github-accounts";
 import { upstreamPort } from "@/lib/access-columns";
@@ -17,6 +15,8 @@ import {
   stagingName,
   type EnvironmentKind,
 } from "@/lib/environments";
+import type { Actor } from "./actor-label";
+import { replaceVars } from "./env-writes";
 import { insertProjectCopy } from "./project-copy";
 import { deleteProject } from "./project-delete";
 import { addressProblem, claimedPorts, newHostRow, serveNewHosts, upstreamConflict } from "./proxy";
@@ -265,6 +265,8 @@ export interface CreateStagingInput {
   /** Production's linked databases, by id, to read through references — the explicit choice. */
   databaseIds: string[];
   request?: Request;
+  /** Who creates it: the history of staging's variables says so. */
+  actor?: Actor;
 }
 
 export type CreateStagingOutcome =
@@ -312,19 +314,12 @@ export async function createStaging(input: CreateStagingInput): Promise<CreateSt
 
   const warnings: string[] = [];
   if (linked.length > 0) {
-    const now = nowIso();
-    await db
-      .insertInto("env_vars")
-      .values(
-        linked.map((service) => ({
-          id: generateId(),
-          project_id: staging.id,
-          key: serviceEnvKey(service),
-          value: encrypt(`\${{ db.${production.slug}.${service.name}.url }}`),
-          created_at: now,
-        }))
-      )
-      .execute();
+    await replaceVars(
+      db,
+      { scope: "project", projectId: staging.id },
+      linked.map((service) => ({ key: serviceEnvKey(service), value: `\${{ db.${production.slug}.${service.name}.url }}` })),
+      { actor: input.actor ?? { userId: null, author: null }, reason: "copy" }
+    );
   }
 
   if (input.address) {

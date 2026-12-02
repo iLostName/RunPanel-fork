@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { withAudit } from "@/lib/audit";
 import { getDb, nowIso } from "@/lib/db";
-import { encrypt } from "@/lib/crypto";
 import { generateId } from "@/lib/utils";
 import { createEnvGroupSchema, envVarsIssueText } from "@/lib/validation";
+import { actorOf, type Actor } from "@/services/actor-label";
 import { groupUsage, loadGroups, loadUsageContext } from "@/services/env-groups";
 import { checkReferences, issuesResponse } from "@/services/env-ref-access";
 import { loadSnapshot } from "@/services/project-env";
 import { hostGuardForGroup } from "@/services/env-group-guard";
+import { replaceVars } from "@/services/env-writes";
 
 /**
  * The shared variable groups of this server.
@@ -81,10 +82,10 @@ export async function POST(request: NextRequest) {
         const { status, body: out } = issuesResponse(issues);
         return NextResponse.json(out, { status });
       }
-      return NextResponse.json(await insertGroup(id, name, description, vars, denied.session.user.id), { status: 201 });
+      return NextResponse.json(await insertGroup(id, name, description, vars, await actorOf(denied.session)), { status: 201 });
     }
 
-    return NextResponse.json(await insertGroup(generateId(), name, description, [], denied.session.user.id), { status: 201 });
+    return NextResponse.json(await insertGroup(generateId(), name, description, [], await actorOf(denied.session)), { status: 201 });
   });
 }
 
@@ -93,18 +94,14 @@ async function insertGroup(
   name: string,
   description: string | null,
   vars: { key: string; value: string }[],
-  userId: string
+  actor: Actor
 ): Promise<{ id: string; name: string; description: string | null; count: number }> {
   const db = await getDb();
   const now = nowIso();
   await db.transaction().execute(async (trx) => {
-    await trx.insertInto("env_groups").values({ id, name, description, created_by: userId, created_at: now, updated_at: now }).execute();
-    if (vars.length > 0) {
-      await trx
-        .insertInto("env_group_vars")
-        .values(vars.map((v) => ({ id: generateId(), group_id: id, key: v.key, value: encrypt(v.value), created_at: now })))
-        .execute();
-    }
+    await trx.insertInto("env_groups").values({ id, name, description, created_by: actor.userId, created_at: now, updated_at: now }).execute();
+    // Its first version, with who made it: services/env-writes.ts.
+    if (vars.length > 0) await replaceVars(trx, { scope: "group", groupId: id }, vars, { actor, reason: "edit" });
   });
   return { id, name, description, count: vars.length };
 }

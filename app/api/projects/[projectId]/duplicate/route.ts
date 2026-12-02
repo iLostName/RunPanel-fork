@@ -8,8 +8,10 @@ import { hasPermission } from "@/lib/authz";
 import { requireHostFor } from "@/lib/host-guard";
 import { getDb, nowIso } from "@/lib/db";
 import { grantCreator } from "@/lib/users";
-import { generateId, slugify } from "@/lib/utils";
+import { slugify } from "@/lib/utils";
 import { isReservedSlug } from "@/lib/project-slug";
+import { actorOf } from "@/services/actor-label";
+import { copyProjectVars, forgetVars } from "@/services/env-writes";
 import { insertProjectCopy } from "@/services/project-copy";
 import { repoLocation } from "@/services/project-repo";
 import { getRepoPath } from "@/services/git-manager";
@@ -93,14 +95,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     try {
       if (includeEnv) {
-        // Ciphertext copied as it is: same panel, same key.
-        const rows = await db.selectFrom("env_vars").select(["key", "value"]).where("project_id", "=", projectId).execute();
-        if (rows.length > 0) {
-          await db
-            .insertInto("env_vars")
-            .values(rows.map((row) => ({ id: generateId(), project_id: id, key: row.key, value: row.value, created_at: now })))
-            .execute();
-        }
+        // Ciphertext copied as it is: same panel, same key. The copy's first version.
+        await copyProjectVars(projectId, id, await actorOf(denied.session));
         // The shared groups too, in the same order: without them the copy
         // would deploy with fewer variables than it shows it was copied with.
         // Whoever duplicates holds the host permission, which reads them anyway.
@@ -126,7 +122,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
     } catch (err) {
       // Nothing half-made: the copy goes away with its rows.
-      await db.deleteFrom("env_vars").where("project_id", "=", id).execute();
+      await forgetVars({ scope: "project", projectId: id });
       await db.deleteFrom("project_env_groups").where("project_id", "=", id).execute();
       await db.deleteFrom("projects").where("id", "=", id).execute();
       fs.rmSync(getRepoPath(slug), { recursive: true, force: true });

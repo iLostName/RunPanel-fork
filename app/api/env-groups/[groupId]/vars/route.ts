@@ -1,22 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { withAudit } from "@/lib/audit";
-import { getDb, nowIso } from "@/lib/db";
-import { encrypt } from "@/lib/crypto";
-import { generateId } from "@/lib/utils";
-import { findCycle, parseValue } from "@/lib/env-refs";
 import { envVarsIssueText, envVarsSchema } from "@/lib/validation";
-import { groupUsage, loadGroups } from "@/services/env-groups";
-import { checkReferences, issuesResponse } from "@/services/env-ref-access";
-import { hostGuardForGroup, readersText, usageFor } from "@/services/env-group-guard";
-import { loadSnapshot } from "@/services/project-env";
+import { actorOf } from "@/services/actor-label";
+import { saveGroupVars } from "@/services/env-writes";
 
 type Params = { params: Promise<{ groupId: string }> };
 
 /**
  * Replace every variable of a group, as the project variables are replaced.
  *
- * Refused, before anything is written:
+ * Refused, before anything is written (services/env-writes.ts, where a
+ * restore from the history goes through the same checks):
  * - a reference written wrong, to something missing, to something the writer
  *   could not read, or one that closes a loop;
  * - removing a name another group or a project still reads by reference;
@@ -41,93 +36,21 @@ export async function PUT(request: NextRequest, { params }: Params) {
     if (!parsed.success) {
       return NextResponse.json({ error: envVarsIssueText(body, parsed.error.issues), details: parsed.error.issues }, { status: 400 });
     }
-    const vars = parsed.data.vars;
 
-    const groups = await loadGroups();
-    const group = groups.find((g) => g.id === groupId);
-    if (!group) return NextResponse.json({ error: "Gruppo non trovato" }, { status: 404 });
-
-    const before = new Map(group.vars.map((v) => [v.key, v.value]));
-    const after = new Map(vars.map((v) => [v.key, v.value]));
-    const changed =
-      group.unreadable.length > 0 ||
-      before.size !== after.size ||
-      [...after].some(([key, value]) => before.get(key) !== value);
-
-    const usage = await groupUsage(group, groups);
-    if (changed) {
-      const noHost = await hostGuardForGroup(denied.principal, usage);
-      if (noHost) return noHost;
-    }
-
-    // A name somebody reads by reference cannot go: their deploy would stop on it.
-    for (const key of [...before.keys(), ...group.unreadable]) {
-      if (after.has(key)) continue;
-      const readers = usage.readers.get(key) ?? [];
-      if (readers.length > 0) {
-        return NextResponse.json(
-          {
-            error: `${key} è usata nei riferimenti ${await readersText(denied.principal, readers)}: toglila prima da lì, o il prossimo deploy di chi la usa si fermerà.`,
-            code: "var_referenced",
-          },
-          { status: 409 }
-        );
-      }
-    }
-
-    // Checked against the group as it will be, so a reference to a name added
-    // in this same save resolves, and one to a name removed in it does not.
-    const snap = await loadSnapshot("");
-    snap.groups = snap.groups.map((g) => (g.id === group.id ? { ...g, vars, unreadable: [] } : g));
-    const readsItself = (value: string) => parseValue(value).refs.some((ref) => ref.kind === "shared" && ref.group === group.name);
-    const issues = await checkReferences({
+    const saved = await saveGroupVars({
       principal: denied.principal,
-      values: vars,
-      before: group.vars.map((v) => v.value),
-      snap,
-      groupName: group.name,
-      alwaysResolve: readsItself,
+      actor: await actorOf(denied.session),
+      groupId,
+      vars: parsed.data.vars,
+      reason: "edit",
     });
+    if (!saved.ok) return saved.response;
 
-    // A loop through another group is only visible with every group in view.
-    if (issues.length === 0) {
-      const cycle = findCycle(snap.groups);
-      const mine = cycle?.find((node) => node.startsWith(`${group.name}.`));
-      if (cycle && mine) {
-        const key = mine.slice(group.name.length + 1);
-        const index = vars.findIndex((v) => v.key === key);
-        issues.push({
-          index: Math.max(0, index),
-          key,
-          forbidden: false,
-          message: `La variabile ${key} del gruppo «${group.name}» chiude un riferimento circolare: ${cycle.join(" → ")}.`,
-        });
-      }
-    }
-    if (issues.length > 0) {
-      const { status, body: out } = issuesResponse(issues);
-      return NextResponse.json(out, { status });
-    }
-
-    const db = await getDb();
-    const now = nowIso();
-    await db.transaction().execute(async (trx) => {
-      await trx.deleteFrom("env_group_vars").where("group_id", "=", groupId).execute();
-      if (vars.length > 0) {
-        await trx
-          .insertInto("env_group_vars")
-          .values(vars.map((v) => ({ id: generateId(), group_id: groupId, key: v.key, value: encrypt(v.value), created_at: now })))
-          .execute();
-      }
-      await trx.updateTable("env_groups").set({ updated_at: now }).where("id", "=", groupId).execute();
-    });
-
-    const view = await usageFor(denied.principal, usage);
     return NextResponse.json({
       success: true,
-      count: vars.length,
-      changed,
-      affected: view.attached.length + view.referencing.length + view.hidden,
+      count: saved.count,
+      changed: saved.changed,
+      affected: saved.affected ?? 0,
     });
   });
 }
