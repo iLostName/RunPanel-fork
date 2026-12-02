@@ -44,6 +44,25 @@ How it works: the panel uses Web Push (VAPID signatures and `aes128gcm` encrypti
 
 **With several servers**, each panel pushes its own events to the devices that turned notifications on at its address, and the number on the icon counts its bell. For a linked server with the Panel role, turn them on there too, opening it at its own address. A node has no interface: its events stay in its bell (with that server selected) and in its channels, so to get them on a phone add a channel, ntfy for instance, with that server selected.
 
+## Acting from a notification
+
+Some notifications carry buttons, to do the first thing without opening the panel. Only whoever may use them sees them, with the usual permissions: restarting and deploying need at least the *Operatore* (operate) level on the project.
+
+| Notification | Buttons |
+|---|---|
+| A project stopped by itself, an app does not answer, a project's CPU or memory over 90% | **Riavvia**, **Apri** |
+| Deploy failed | **Rollback**, **Apri**. No Rollback when the previous version already came back online by itself, when the project does not come from GitHub, or when no deploy worked before |
+| Deploy skipped because the CI did not pass | **Deploy comunque**, **Apri** |
+| A cron gone quiet, an app that did not wake | **Apri** |
+
+On **push notifications** the buttons show in Chrome and Edge, on a computer and on Android; Safari and Firefox show none, and the tap opens the page as always.
+
+- **Riavvia** acts at once, without opening anything: the notification turns into "Riavvio di shop in corso…", then "shop riavviato" or "Riavvio non riuscito: apri il pannello".
+- **Rollback** opens the project with the question already open: "Tornare a abc1234 («fix login»)?". Going back is a new deploy of that commit, so it takes as long as a deploy, and the project stays on that commit until you choose to follow the branch again, as with **Scegli la versione**.
+- **Deploy comunque** opens the same question for the commit the CI held back, and does what **Deploy comunque** on the Deploy tab does.
+
+A button works for 60 minutes and once, and belongs to the device's account: it needs that account's session too, so whoever reads the lock screen cannot use it. The permission is checked when you press it, not when the notification left. From notifications each person takes at most 10 actions every 10 minutes. In the activity log a restart or a deploy made this way is the usual one, with your name and "da una notifica push".
+
 ## Channels
 
 In **Impostazioni › Generale › Notifiche**, for the owner and whoever holds the **Notifications** permission. A channel receives the events it asked for about *every* project on the server: holding the permission means reading what the panel says about all of them.

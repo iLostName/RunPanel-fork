@@ -124,6 +124,8 @@ History of CPU, memory, disk and network for the server, projects and databases,
 
 Alerts by email, Telegram, Discord, Slack, ntfy or a signed webhook: each channel picks its events (or "only when something goes wrong") and has "Invia una prova" (send a test). In the panel, the bell at the top shows unread alerts and updates by itself; **Notifiche** lists them all. The old Telegram bot becomes the first channel. See [Notifications](notifications.md).
 
+**Buttons on push notifications, new**: a project that stopped, an app that does not answer or runs high on CPU or memory carry **Riavvia** and **Apri**; a failed deploy **Rollback** and **Apri**; a push the CI held back **Deploy comunque**. **Riavvia** acts without opening the panel and the notification says how it went; **Rollback** opens the project with the question "Tornare a abc1234?" already open. Only whoever may use a button sees it; it works for an hour and once, and it needs the session of the device's account too. In Chrome and Edge; Safari and Firefox show no buttons. See [Acting from a notification](notifications.md#acting-from-a-notification).
+
 ## Account and security
 
 - **Two-step sign-in** with an authenticator app and recovery codes, "remember this device", sessions listed and closable.

@@ -44,6 +44,25 @@ Come funziona: il pannello usa Web Push (firma VAPID e cifratura `aes128gcm`, RF
 
 **Con più server**, ogni pannello manda le notifiche push dei suoi eventi ai dispositivi che le hanno attivate al suo indirizzo, e il numero sull'icona conta la sua campanella. Per un server collegato con il ruolo Pannello, attivale anche aprendolo dal suo indirizzo. Un nodo non ha un'interfaccia: i suoi eventi restano nella sua campanella (con quel server selezionato) e nei suoi canali, quindi per riceverli sul telefono aggiungi un canale, per esempio ntfy, con quel server selezionato.
 
+## Agire da una notifica
+
+Alcune notifiche hanno dei bottoni, per fare la prima cosa senza aprire il pannello. Li vede solo chi può usarli, con i permessi di sempre: riavviare e fare un deploy vogliono almeno il livello *Operatore* sul progetto.
+
+| Notifica | Bottoni |
+|---|---|
+| Un progetto si è fermato da solo, un'app non risponde, CPU o memoria di un progetto sopra il 90% | **Riavvia**, **Apri** |
+| Deploy fallito | **Rollback**, **Apri**. Rollback manca se la versione precedente è già tornata online da sola, se il progetto non viene da GitHub o se prima non c'è un deploy riuscito |
+| Deploy non eseguito perché la CI non è passata | **Deploy comunque**, **Apri** |
+| Un cron non si fa sentire, un'app dormiente non si è svegliata | **Apri** |
+
+Sulle **notifiche push** i bottoni compaiono con Chrome ed Edge, sul computer e su Android; Safari e Firefox non li mostrano, e il tocco apre la pagina come sempre.
+
+- **Riavvia** agisce subito, senza aprire niente: la notifica diventa «Riavvio di shop in corso…», poi «shop riavviato» oppure «Riavvio non riuscito: apri il pannello».
+- **Rollback** apre il progetto con la domanda già aperta: «Tornare a abc1234 («fix login»)?». Il ritorno è un deploy nuovo di quel commit, quindi dura quanto un deploy, e il progetto resta su quel commit finché non scegli di nuovo di seguire il branch, come con **Scegli la versione**.
+- **Deploy comunque** apre la stessa domanda per il commit che la CI ha fermato, e fa quello che fa **Deploy comunque** nella scheda Deploy.
+
+Un bottone vale 60 minuti e una volta sola, ed è dell'account del dispositivo: serve anche la sua sessione, quindi chi legge lo schermo bloccato non può usarlo. Il permesso si controlla quando lo premi, non quando la notifica è partita. Dalle notifiche ognuno fa al massimo 10 azioni ogni 10 minuti. Nel registro attività un riavvio o un deploy fatto così è quello di sempre, con il tuo nome e «da una notifica push».
+
 ## I canali
 
 In **Impostazioni › Generale › Notifiche**, per il proprietario e per chi ha il permesso **Notifiche**. Un canale riceve gli eventi che ha scelto su *tutti* i progetti del server: avere il permesso vuol dire leggere quello che il pannello dice di tutti.
