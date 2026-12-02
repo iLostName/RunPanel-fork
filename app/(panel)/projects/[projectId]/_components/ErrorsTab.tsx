@@ -281,22 +281,23 @@ export function ErrorsTab({ project, onChange }: { project: Project; onChange?: 
                       row.status === "regressed" && "border-danger/40"
                     )}
                   >
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                    {/* Spans all the way down: a button holds phrasing content only. */}
+                    <span className="flex items-start gap-3">
+                      <span className="block min-w-0 flex-1 space-y-0.5">
+                        <span className="flex flex-wrap items-center gap-1.5">
                           <span className="text-foreground text-sm font-medium break-words">{row.title}</span>
                           {row.status !== "open" && <IssueStatusBadge status={row.status} resolveOnDeploy={row.resolveOnDeploy} />}
                           {!data.environment && row.environment !== "production" && <span className="text-muted text-meta">{row.environment}</span>}
-                        </div>
-                        {row.culprit && <p className="text-muted truncate font-mono text-xs">{row.culprit}</p>}
-                        <p className="text-muted text-meta">
+                        </span>
+                        {row.culprit && <span className="text-muted block truncate font-mono text-xs">{row.culprit}</span>}
+                        <span className="text-muted text-meta block">
                           {eventsWord(row.eventCount)} · {row.last24h.toLocaleString("it-IT")} nelle ultime 24 ore · ultimo {formatRelative(row.lastSeen)} · primo{" "}
                           {formatRelative(row.firstSeen)}
                           {row.release && <> · {row.release.short}</>}
-                        </p>
-                      </div>
+                        </span>
+                      </span>
                       <HourBars bars={row.bars} className="mt-1 max-sm:hidden" />
-                    </div>
+                    </span>
                   </button>
                 </li>
               ))}
