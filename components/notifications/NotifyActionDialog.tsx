@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { toast } from "@/lib/toast";
 import { MSG } from "@/lib/copy";
-import { confirmQuestion } from "@/lib/notify-actions";
+import { CONFIRM_LABELS, confirmQuestion } from "@/lib/notify-actions";
 
 interface ActionInfo {
   kind: "restart" | "rollback" | "deploy" | "ci-deploy";
@@ -21,13 +21,6 @@ const TITLES: Record<ActionInfo["kind"], (info: ActionInfo) => string> = {
   "ci-deploy": () => "Deploy anche con la CI rossa?",
   deploy: (info) => `Deploy di ${info.project.name}?`,
   restart: (info) => `Riavviare ${info.project.name}?`,
-};
-
-const CONFIRM_LABELS: Record<ActionInfo["kind"], string> = {
-  rollback: "Sì, torna indietro",
-  "ci-deploy": "Sì, fai il deploy",
-  deploy: "Sì, fai il deploy",
-  restart: "Sì, riavvia",
 };
 
 /** The token leaves the address the way `useUrlTab` writes it: no navigation, the other params kept. */

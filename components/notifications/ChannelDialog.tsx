@@ -14,7 +14,8 @@ import { Advanced, Technical } from "@/components/ui/Technical";
 import { Badge } from "@/components/ui/Badge";
 import { toast } from "@/lib/toast";
 import { MSG } from "@/lib/copy";
-import { useNodeApi } from "@/lib/hooks/useNode";
+import { useNode, useNodeApi } from "@/lib/hooks/useNode";
+import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DEFAULT_NOTIFY_EVENTS, type NotifyEventKey, type NotifyFilter } from "@/lib/notify-events";
 import {
@@ -36,6 +37,7 @@ import {
   parseRecipients,
   type ChannelKind,
   type PublicChannel,
+  type TelegramBotStatus,
 } from "@/lib/notify-channels";
 import { EventPicker } from "./EventPicker";
 
@@ -104,6 +106,29 @@ function TextInput({
   );
 }
 
+/** How the bot of «Comandi e bottoni» is doing on this server: listening, or why not. */
+function BotStatus({ bot, botUsername }: { bot: TelegramBotStatus; botUsername: unknown }) {
+  return (
+    <div className="space-y-1">
+      {bot.error ? (
+        <p className="text-danger text-sm">{bot.error}</p>
+      ) : bot.listening ? (
+        <p className="text-muted text-sm">
+          <span className="text-success">In ascolto</span>
+          {bot.seenAt ? ` · ultimo contatto ${formatRelative(bot.seenAt)}` : " · in attesa della prima risposta di Telegram"}
+        </p>
+      ) : (
+        <p className="text-muted text-sm">Non in ascolto su questo server: il canale è spento, o il pannello sta ripartendo.</p>
+      )}
+      <Technical>
+        <p className="text-muted font-mono text-xs">
+          {typeof botUsername === "string" && botUsername ? `@${botUsername}` : "bot senza nome"} · offset {bot.offset ?? "—"}
+        </p>
+      </Technical>
+    </div>
+  );
+}
+
 /**
  * Adding or editing one channel.
  *
@@ -133,6 +158,7 @@ export function ChannelDialog({
   onSaved: () => void;
 }) {
   const api = useNodeApi();
+  const { isSolo } = useNode();
   const editing = channel !== null;
   const config = channel?.config ?? {};
   const has = (field: string) => Boolean(channel?.secrets[field]);
@@ -147,6 +173,7 @@ export function ChannelDialog({
   const [recipients, setRecipients] = useState(Array.isArray(config.to) ? (config.to as string[]).join(", ") : "");
   const [botToken, setBotToken] = useState("");
   const [chatId, setChatId] = useState(typeof config.chatId === "string" ? config.chatId : "");
+  const [commands, setCommands] = useState(config.commands === true);
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState("");
@@ -245,7 +272,7 @@ export function ChannelDialog({
       case "email":
         return { ...common, config: { to: recipientList } };
       case "telegram":
-        return { ...common, config: { chatId: chatId.trim() }, secrets: { botToken: botToken.trim() } };
+        return { ...common, config: { chatId: chatId.trim(), commands }, secrets: { botToken: botToken.trim() } };
       case "discord":
       case "slack":
         return { ...common, secrets: { webhookUrl: webhookUrl.trim() } };
@@ -441,6 +468,21 @@ export function ChannelDialog({
                 ))}
               </ul>
             )}
+          </div>
+          <div className="space-y-2">
+            <SettingToggle
+              label="Comandi e bottoni"
+              description="Il bot risponde solo a chi ha collegato il proprio account da Account › Telegram. Ognuno può fare dal bot solo quello che può fare nel pannello."
+              isSelected={commands}
+              onChange={setCommands}
+            />
+            {commands && !isSolo && (
+              <Hint tone="warn" title="Un bot per ogni server">
+                Su questo server ascolta solo un canale. Lo stesso bot acceso su due server si contende i comandi: per gli altri
+                server del cluster usa un bot diverso.
+              </Hint>
+            )}
+            {editing && config.commands === true && channel.bot && <BotStatus bot={channel.bot} botUsername={config.botUsername} />}
           </div>
         </>
       )}
