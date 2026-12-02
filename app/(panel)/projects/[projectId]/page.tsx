@@ -34,6 +34,7 @@ import { NotifyActionDialog } from "@/components/notifications/NotifyActionDialo
 import { FilesTab } from "./_components/FilesTab";
 import { NotesTab } from "./_components/NotesTab";
 import { TrafficTab } from "./_components/TrafficTab";
+import { ErrorsTab } from "./_components/ErrorsTab";
 import type { Deployment, EnvironmentsResponse, ProcessInfo, Project, SettingsSectionId, TabId } from "./_components/types";
 import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { locateMember } from "@/lib/locate-member";
@@ -44,13 +45,14 @@ import { projectControlText } from "@/lib/status";
  * state, and hands each tab exactly what it needs.
  *
  * Tabs, in order: Panoramica (the default: how it is and what to do next),
- * Traffico (projects with a port only), Deploy, Log, Variabili, Appunti
- * (what to fix and add, for an AI assistant too), File, Terminale
- * (containers only), Impostazioni.
+ * Traffico (projects with a port only), Deploy, Log, Errori (what the app
+ * reports with the SDK of Sentry; for whoever manages it until it is on),
+ * Variabili, Appunti (what to fix and add, for an AI assistant too), File,
+ * Terminale (containers only), Impostazioni.
  */
 
 const MAX_LOG_LINES = 2000;
-const TAB_IDS: TabId[] = ["overview", "traffic", "deployments", "logs", "env", "notes", "files", "terminal", "settings"];
+const TAB_IDS: TabId[] = ["overview", "traffic", "deployments", "logs", "errors", "env", "notes", "files", "terminal", "settings"];
 
 /** Monotonic ids so log rows keep a stable key when the buffer is trimmed. */
 let lineSeq = 0;
@@ -458,6 +460,19 @@ export default function ProjectDetailPage() {
       ...(project.port ? [{ id: "traffic" as TabId, label: "Traffico", icon: "solar:chart-2-linear" }] : []),
       { id: "deployments" as TabId, label: "Deploy", icon: "solar:history-linear" },
       { id: "logs" as TabId, label: "Log", icon: "solar:document-text-linear" },
+      // Seen by whoever sees the project once the collection is on; before
+      // that, only by whoever can switch it on.
+      ...(project.errors?.enabled || (canManage && project.errors)
+        ? [
+            {
+              id: "errors" as TabId,
+              label: "Errori",
+              icon: "solar:bug-linear",
+              count: (project.errors?.open ?? 0) + (project.errors?.regressed ?? 0),
+              countTone: (project.errors?.regressed ?? 0) > 0 ? ("warning" as const) : ("neutral" as const),
+            },
+          ]
+        : []),
       {
         id: "env" as TabId,
         label: "Variabili",
@@ -573,6 +588,8 @@ export default function ProjectDetailPage() {
           runtimeType={project.runtime_type}
         />
       )}
+
+      {shownTab === "errors" && <ErrorsTab project={project} onChange={() => void refreshProject()} />}
 
       {/* Fetches its variables on every visit: see ProjectEnvTab. */}
       {shownTab === "env" && (
