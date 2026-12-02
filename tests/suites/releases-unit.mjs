@@ -271,11 +271,15 @@ export async function run({ repoRoot }) {
     );
     r.check(
       "the version folder is made before the env file and the build",
+      // The app folder (repo.root) is a folder inside the version folder, so
+      // the env file and the build land in the version through it.
       pipeline.indexOf("await createRelease(") > 0 &&
-        pipeline.indexOf("await createRelease(") < pipeline.indexOf("writeEnvFileInto(deployDir") &&
-        pipeline.indexOf("writeEnvFileInto(deployDir") < pipeline.indexOf("buildProject(deployDir")
+        pipeline.indexOf("await createRelease(") < pipeline.indexOf("appDir = deployDir;") &&
+        pipeline.indexOf("appDir = deployDir;") < pipeline.indexOf("const inside = appFolderIn(deployDir)") &&
+        pipeline.indexOf("const inside = appFolderIn(deployDir)") < pipeline.indexOf("writeEnvFileInto(appDir") &&
+        pipeline.indexOf("writeEnvFileInto(appDir") < pipeline.indexOf("buildProject(isDockerApp ? deployDir : appDir")
     );
-    r.check("the release command runs in it", /runReleaseCommand\([\s\S]{0,600}projectDir: deployDir/.test(pipeline));
+    r.check("the release command runs in it", /runReleaseCommand\([\s\S]{0,600}projectDir: appDir/.test(pipeline));
     r.check(
       "data is handed over after the old version stops and before the new one starts",
       pipeline.indexOf('"\\n--- Stopping previous instance ---"', pipeline.indexOf("const leaving")) < pipeline.indexOf("await handOver(") &&
@@ -290,7 +294,11 @@ export async function run({ repoRoot }) {
     r.check("…writing the env file there", restart.includes("writeEnvFileInto(release?.dir ?? getRepoPath(project.slug)"));
     r.check("…and following a moved data directory", restart.includes("relocatedReleaseDir("));
 
-    r.check("scheduled tasks run in the version that runs", source("services", "tasks", "target.ts").includes("const cwd = projectWorkDir(project.slug)"));
+    const taskTarget = source("services", "tasks", "target.ts");
+    r.check(
+      "scheduled tasks run in the version that runs",
+      taskTarget.includes("const base = projectWorkDir(project.slug)") && taskTarget.includes("resolveInside(base, root)")
+    );
     for (const route of [["files", "route.ts"], ["files", "content", "route.ts"]]) {
       const text = source("app", "api", "projects", "[projectId]", ...route);
       r.check(`the file manager (${route.join("/")}) opens the version that runs`, text.includes("projectFileRoots(project.slug)") && !text.includes("getRepoPath("));
