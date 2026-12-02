@@ -199,6 +199,19 @@ export async function run({ base, dataDir, repoRoot }) {
     `${res.status} ${res.headers.get("access-control-allow-origin")} ${res.headers.get("vary")}`
   );
 
+  // --- the tunnel, as nginx hands it over from an app's own name -----------------------------------
+  res = await owner.call(`/api/projects/${projectId}/errors`, json("PUT", { tunnel: true }));
+  r.check("the tunnel switched on", res.status === 200 && res.body?.settings?.tunnel === true, JSON.stringify(res.body?.settings));
+  const tunnelDsn = `http://${dsn?.key}@127.0.0.1/api/ingest/${dsn?.id}`;
+  res = await raw("/api/ingest/tunnel", { method: "POST", headers: { origin: "http://localhost:5173", "content-type": "text/plain;charset=UTF-8" }, body: envelope(errorEvent(), { dsn: tunnelDsn }) });
+  r.check("an envelope through the tunnel, signed by its own DSN", res.status === 200, String(res.status));
+  res = await raw("/api/ingest/tunnel", { method: "POST", body: envelope(errorEvent(), { dsn: `http://${fakeKey}@127.0.0.1/api/ingest/${dsn?.id}` }) });
+  r.check("with another key: 403", res.status === 403, String(res.status));
+  res = await raw("/api/ingest/tunnel", { method: "POST", body: envelope(errorEvent()) });
+  r.check("with no DSN at all: 403", res.status === 403, String(res.status));
+  res = await raw("/api/ingest/tunnel/", { method: "POST", body: envelope(errorEvent(), { dsn: tunnelDsn }) });
+  r.check("its address with the slash is not redirected either", res.status !== 308, String(res.status));
+
   // --- grouping, over HTTP --------------------------------------------------------------------------
   const tenTimes = () => errorEvent({ exception: { values: [{ type: "RangeError", value: "Invalid array length", stacktrace: { frames: [{ filename: "/app/src/report.js", function: "build", lineno: 7, in_app: true }] } }] } });
   for (let i = 0; i < 10; i++) await raw(`${ingest}/envelope/`, { method: "POST", headers: auth, body: envelope(tenTimes()) });
@@ -355,7 +368,7 @@ export async function run({ base, dataDir, repoRoot }) {
   const newAuth = { "x-sentry-auth": `Sentry sentry_key=${newKey}, sentry_version=7` };
 
   // --- what the app is handed ------------------------------------------------------------------------
-  res = await owner.call(`/api/projects/${projectId}/errors`, json("PUT", { injectEnv: true, browserKey: "VITE_SENTRY_DSN" }));
+  res = await owner.call(`/api/projects/${projectId}/errors`, json("PUT", { injectEnv: true, browserKey: "VITE_SENTRY_DSN", tunnel: false }));
   r.check("«Passa SENTRY_DSN all'app» on", res.status === 200 && res.body?.settings?.injectEnv === true, JSON.stringify(res.body?.settings));
   res = await owner.call(`/api/projects/${projectId}/env/effective?reveal=true`);
   let vars = Object.fromEntries((res.body?.vars ?? []).map((v) => [v.key, v]));
@@ -368,6 +381,10 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("no browser DSN without a public HTTPS address", !vars.VITE_SENTRY_DSN);
   res = await owner.call(`/api/projects/${projectId}/errors`);
   r.check("and the tab says why", res.body?.httpsAddress === false && res.body?.settings?.browserKey === "VITE_SENTRY_DSN");
+  await owner.call(`/api/projects/${projectId}/errors`, json("PUT", { tunnel: true }));
+  res = await owner.call(`/api/projects/${projectId}/env/effective?reveal=true`);
+  vars = Object.fromEntries((res.body?.vars ?? []).map((v) => [v.key, v]));
+  r.check("with the tunnel the browser gets one: its address is only read for the key", vars.VITE_SENTRY_DSN?.source?.kind === "panel" && vars.VITE_SENTRY_DSN?.value?.includes(`${newKey}@`), JSON.stringify(vars.VITE_SENTRY_DSN));
   res = await owner.call(
     `/api/projects/${projectId}/env`,
     json("PUT", {

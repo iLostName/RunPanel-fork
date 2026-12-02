@@ -327,6 +327,38 @@ export async function run({ repoRoot }) {
   for (const bad of [0, 70000, 1.5, Number.NaN]) {
     r.check(`the panel's port ${bad} is refused`, throws(() => render.renderSite({ ...base, sleep: { panelPort: bad, token: wakeToken } })));
   }
+
+  // --- the tunnel of the apps' errors ---------------------------------------------------------
+  // Off — absent or null — every block is what it was before.
+  {
+    const envelopeLib = await import(pathToFileURL(join(repoRoot, "lib", "error-envelope.ts")).href);
+    const tunnel = { panelPort: 3000 };
+    r.check(
+      "without the tunnel every block is identical, byte for byte",
+      sleepVariants.every((input) => render.renderSite({ ...input, errorsTunnel: null }) === render.renderSite(input) && !render.renderSite(input).includes(render.ERRORS_TUNNEL_PATH))
+    );
+    const tunnelled = render.renderSite({ ...base, errorsTunnel: tunnel });
+    const tunnelBlock = tunnelled.slice(tunnelled.indexOf(`location = ${render.ERRORS_TUNNEL_PATH} {`));
+    r.check("the tunnel is an exact location, where the browser's SDK posts", tunnelBlock.startsWith(`location = ${render.ERRORS_TUNNEL_PATH} {`) && render.ERRORS_TUNNEL_PATH === envelopeLib.APP_TUNNEL_PATH);
+    r.check("to the panel on loopback, at the tunnel's route", tunnelBlock.includes(`        proxy_pass http://127.0.0.1:3000${render.ERRORS_TUNNEL_ROUTE};`) && render.ERRORS_TUNNEL_ROUTE === envelopeLib.TUNNEL_PATH);
+    r.check("neither the app's cookies nor the password reach the panel", tunnelBlock.includes('        proxy_set_header Cookie "";') && tunnelBlock.includes('        proxy_set_header Authorization "";'));
+    r.check("nor go the panel's HSTS and framing rules back to the app's name", tunnelBlock.includes("        proxy_hide_header Strict-Transport-Security;"));
+    r.check("1 MB, the panel's own limit", tunnelBlock.includes("        client_max_body_size 1m;"));
+    r.check("the app itself is proxied as before", tunnelled.replace(/\n\n {4}location = \/_runpanel\/errors \{[\s\S]*?\n {4}\}/, "") === plain);
+    r.check(
+      "a deploy without downtime moves the app, never the tunnel",
+      render.retargetUpstream(tunnelled, 21007).includes("proxy_pass http://127.0.0.1:21007;") && render.retargetUpstream(tunnelled, 21007).includes(`proxy_pass http://127.0.0.1:3000${render.ERRORS_TUNNEL_ROUTE};`)
+    );
+    r.check("the tunnel is never traffic", traffic.isExcludedPath(render.ERRORS_TUNNEL_PATH));
+    const guardedTunnel = render.renderSite({ ...base, certificate, allow: ["192.168.1.0/24"], auth, errorsTunnel: tunnel });
+    const [, guardedTls] = guardedTunnel.split("\nserver {").slice(1);
+    const guardedBlock = guardedTls.slice(guardedTls.indexOf(`location = ${render.ERRORS_TUNNEL_PATH} {`));
+    r.check("it repeats the allow list and the password", guardedBlock.includes("allow 192.168.1.0/24;") && guardedBlock.includes("deny all;") && guardedBlock.includes('auth_basic "app.esempio.it";'));
+    r.check("a twin that only redirects has no tunnel", render.renderSite({ ...twin, redirect: { hostname: "esempio.it", https: false }, errorsTunnel: tunnel }) === toPlain);
+    for (const bad of [0, 70000, 1.5]) {
+      r.check(`the tunnel's panel port ${bad} is refused`, throws(() => render.renderSite({ ...base, errorsTunnel: { panelPort: bad } })));
+    }
+  }
   const sleepLib = await import(pathToFileURL(join(repoRoot, "lib", "sleep.ts")).href);
   r.check("the renderer and the store agree on a token", sleepLib.isWakeToken(wakeToken) && !sleepLib.isWakeToken(`${wakeToken}";`));
 

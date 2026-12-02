@@ -39,6 +39,8 @@ const PUBLIC = new Set([
   // credential, and it can only add errors to that project.
   "ingest/api/[dsnId]/envelope/route.ts",
   "ingest/api/[dsnId]/store/route.ts",
+  // The same, from an app's own name through nginx: the key is in the envelope.
+  "ingest/tunnel/route.ts",
 ]);
 
 /**
