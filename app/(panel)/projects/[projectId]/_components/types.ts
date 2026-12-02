@@ -133,6 +133,13 @@ export interface Project {
   app_root?: { root: string; found: boolean | null } | null;
   /** The push waiting for its CI, if one is; absent from older servers. */
   ci_wait?: { deploymentId: string; commitSha: string | null; done: number; total: number; deadline: string | null } | null;
+  /**
+   * Asleep since then (lib/sleep.ts): `status` stays `stopped`, and the first
+   * visit wakes it. Both spellings: the row's and the answer's. Absent from
+   * older servers, which show such an app as stopped.
+   */
+  asleep_since?: string | null;
+  asleepSince?: string | null;
 }
 
 /** One member of a project's family — `GET /api/projects/{id}/environments`. */
@@ -141,6 +148,8 @@ export interface EnvironmentBrief {
   name: string;
   slug: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts); absent from older servers. */
+  asleepSince?: string | null;
   environment: "staging" | "preview" | null;
   branch: string;
   pinnedSha: string | null;
@@ -195,11 +204,15 @@ export interface PreviewRow {
   lastActivityAt: string;
   addressProblem: string | null;
   statusProblem: string | null;
-  project: { id: string; name: string; status: string; url: string | null; pinnedSha: string | null } | null;
+  /** `asleepSince`: the preview sleeps (lib/sleep.ts); absent from older servers. */
+  project: { id: string; name: string; status: string; url: string | null; pinnedSha: string | null; asleepSince?: string | null } | null;
 }
 
 export interface PreviewsResponse {
-  settings: { enabled: boolean; maxPreviews: number; idleDays: number; domainId: string | null; commitStatus: boolean };
+  /** `sleepMinutes`: null, or absent from an older server, is never. */
+  settings: { enabled: boolean; maxPreviews: number; idleDays: number; domainId: string | null; commitStatus: boolean; sleepMinutes: number | null };
+  /** Whether previews were ever set: absent from an older server. */
+  configured?: boolean;
   previews: PreviewRow[];
   usage: { running: number; memoryBytes: number | null; cpuPercent: number | null };
   transport: { ok: boolean; problem: string | null };
@@ -298,4 +311,31 @@ export type SettingsSectionId =
   | "advanced"
   | "permissions"
   | "danger";
+
+/** The app's sleep — `GET /api/projects/{id}/sleep` (lib/sleep.ts, services/sleep). */
+export interface SleepResponse {
+  settings: { enabled: boolean; idleMinutes: number };
+  /** A preview sleeps by its production's previews: that production. */
+  previewOf: string | null;
+  runtime: string;
+  /** Why the switch stays off; empty when it can go on. */
+  blockers: { code: "static" | "preview" | "no-port" | "no-names" | "traffic-unsupported" | "traffic-off"; message: string }[];
+  state: {
+    asleep: boolean;
+    asleepSince: string | null;
+    lastSleepAt: string | null;
+    lastWakeAt: string | null;
+    lastWakeMs: number | null;
+    wakesToday: number;
+    failures: number;
+    nextWakeAt: string | null;
+    lastError: string | null;
+    waking: boolean;
+  };
+  lastRequestAt: number | null;
+  connections: number | null;
+  sleepAt: number | null;
+  wait: { reason: string; text: string } | null;
+  applied?: { ok: boolean; message: string } | null;
+}
 

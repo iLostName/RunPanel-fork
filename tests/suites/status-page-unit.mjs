@@ -1,4 +1,5 @@
 import { createReporter } from "../harness.mjs";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
@@ -130,6 +131,10 @@ export async function run({ repoRoot }) {
     r.check("not checked at all: no data", state({ watched: false }) === "unknown" && state({ watched: false, open: { startedAt: "x" } }) === "unknown");
     r.check("a deploy is maintenance", state({ status: "deploying", open: { startedAt: "x" } }) === "maintenance");
     r.check("stopped or in error does not answer", state({ status: "stopped" }) === "down" && state({ status: "error", watched: false }) === "down");
+    r.check("an app that sleeps is working: the first visit wakes it", state({ status: "sleeping", watched: false, last: null }) === "up");
+    r.check("even with an incident left open from before", state({ status: "sleeping", open: { startedAt: "x" } }) === "up");
+    const snapshot = readFileSync(join(repoRoot, "services", "status-page", "snapshot.ts"), "utf8");
+    r.check("falling asleep and waking up are not maintenance on the page", /held === "sleep" \|\| held === "wake" \? "sleeping"/.test(snapshot) && snapshot.includes("displayStatus(row)"));
   }
 
   // --- nothing unchosen leaks ----------------------------------------------------------------

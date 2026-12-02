@@ -7,7 +7,9 @@ import { Segmented } from "@/components/ui/Segmented";
 import { InfoTip } from "@/components/ui/Tooltip";
 import { Code, FieldHint } from "@/components/ui/Hint";
 import { MountsSection } from "../MountsSection";
-import type { Project } from "../types";
+import type { RegisterPendingSave } from "../pending-saves";
+import type { Project, SettingsSectionId } from "../types";
+import { SleepPanel } from "./SleepPanel";
 import type { DeployForm } from "./useDeployForm";
 
 /**
@@ -16,17 +18,23 @@ import type { DeployForm } from "./useDeployForm";
  *
  * "Dai più memoria", offered when a build runs out of it, lands here: for a
  * native app that is the Node heap of the build, for a container its limit.
+ * And the sleep, which gives the server the app's memory and CPU back while
+ * nobody uses it (lib/sleep.ts).
  */
 export function ResourcesSection({
   form,
   project,
   onRefresh,
   operationLines,
+  registerPending,
+  onGoToSection,
 }: {
   form: DeployForm;
   project: Project;
   onRefresh: () => void;
   operationLines: LogLine[];
+  registerPending: RegisterPendingSave;
+  onGoToSection: (section: SettingsSectionId) => void;
 }) {
   const { values, patchContract } = form;
   const { contract, runtimeType } = values;
@@ -62,6 +70,8 @@ export function ResourcesSection({
           </div>
         </div>
       </Panel>
+
+      <SleepPanel project={project} registerPending={registerPending} onGoToSection={onGoToSection} />
 
       {isDocker && (
         <Panel className="space-y-4">

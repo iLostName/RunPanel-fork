@@ -18,6 +18,7 @@ import {
   type PreviewSettings,
   type PullRequest,
 } from "@/lib/previews";
+import { isAsleep } from "@/lib/sleep";
 import { cancelDeploy, enqueueDeploy } from "./deploy-queue";
 import { parseCiSettings } from "@/lib/ci-gate";
 import { startCiWait } from "./ci-gate";
@@ -29,6 +30,8 @@ import { processManager } from "./process-manager";
 import { insertProjectCopy } from "./project-copy";
 import { deleteProject } from "./project-delete";
 import { tryLock } from "./project-lock";
+import { applyProxySoon } from "./proxy";
+import { ensureSleepRow } from "./sleep/store";
 
 /**
  * Previews of pull requests, as stored and as run: what an event does to
@@ -100,7 +103,8 @@ export async function stopPreview(record: ProjectPreviewsTable, reason: PreviewS
     if (!release) return false;
     try {
       await processManager.stop(project.slug, project.runtime_type).catch(() => undefined);
-      await db.updateTable("projects").set({ status: "stopped", crashed_at: null, updated_at: nowIso() }).where("id", "=", project.id).execute();
+      // A real stop: a preview stopped here does not wake at the next visit.
+      await db.updateTable("projects").set({ status: "stopped", crashed_at: null, asleep_since: null, updated_at: nowIso() }).where("id", "=", project.id).execute();
     } finally {
       release();
     }
@@ -143,6 +147,8 @@ async function createPreviewProject(production: ProjectsTable, record: ProjectPr
     access: true,
     pinnedSha: sha,
   });
+  // Its wake token, before the address writes its block: a preview sleeps by production's previews.
+  if (settings.sleepMinutes !== null) await ensureSleepRow(project.id);
   const address = settings.domainId
     ? await giveAddress(project, { kind: "domain", domainId: settings.domainId, subdomain: previewLabel(record.pr_number) })
     : await giveAddress(project, { kind: "instant", label: previewLabel(record.pr_number, labelFrom(production.slug)) });
@@ -154,18 +160,48 @@ async function createPreviewProject(production: ProjectsTable, record: ProjectPr
   return project;
 }
 
-/** The other previews of production that run now, oldest activity first, for the ceiling. */
+/**
+ * The other previews of production that run now, oldest activity first, for
+ * the ceiling and the idle sweep — with the ones asleep (lib/sleep.ts), which
+ * the ceiling leaves out (`previewsToStop`) and the idle days still stop.
+ */
 async function runningPreviews(productionId: string, except: string) {
   const db = await getDb();
-  return db
+  const rows = await db
     .selectFrom("project_previews")
     .innerJoin("projects", "projects.id", "project_previews.project_id")
     .selectAll("project_previews")
+    .select(["projects.status as project_status", "projects.asleep_since as project_asleep_since"])
     .where("project_previews.production_id", "=", productionId)
     .where("project_previews.state", "=", "active")
     .where("project_previews.id", "!=", except)
-    .where("projects.status", "in", ["running", "deploying"])
+    .where((eb) =>
+      eb.or([eb("projects.status", "in", ["running", "deploying"]), eb.and([eb("projects.status", "=", "stopped"), eb("projects.asleep_since", "is not", null)])])
+    )
     .execute();
+  return rows.map(({ project_status, project_asleep_since, ...record }) => ({
+    ...record,
+    asleep: isAsleep({ status: project_status, asleep_since: project_asleep_since }),
+  }));
+}
+
+/**
+ * Production's previews took a new sleep: the ones there are get their wake
+ * token, and nginx their wake — or loses it, for the awake ones. One asleep
+ * when the sleep is turned off keeps its wake until its next visit wakes it.
+ */
+export async function previewsSleepChanged(productionId: string, sleepMinutes: number | null): Promise<void> {
+  const db = await getDb();
+  if (sleepMinutes !== null) {
+    const ids = await db
+      .selectFrom("project_previews")
+      .select("project_id")
+      .where("production_id", "=", productionId)
+      .where("project_id", "is not", null)
+      .execute();
+    for (const { project_id } of ids) if (project_id) await ensureSleepRow(project_id);
+  }
+  applyProxySoon();
 }
 
 export type DeployPreviewOutcome =
@@ -196,7 +232,7 @@ export async function deployPreview(
 
   const stopped: number[] = [];
   const running = await runningPreviews(production.id, record.id);
-  for (const id of previewsToStop(running.map((p) => ({ id: p.id, lastActivityAt: p.last_activity_at })), settings.maxPreviews)) {
+  for (const id of previewsToStop(running.map((p) => ({ id: p.id, lastActivityAt: p.last_activity_at, asleep: p.asleep })), settings.maxPreviews)) {
     const other = running.find((p) => p.id === id);
     if (other && (await stopPreview(other, "limit"))) stopped.push(other.pr_number);
   }
@@ -346,11 +382,21 @@ export interface PreviewView {
   lastActivityAt: string;
   addressProblem: string | null;
   statusProblem: string | null;
-  project: { id: string; name: string; status: string; url: string | null; pinnedSha: string | null } | null;
+  project: {
+    id: string;
+    name: string;
+    status: string;
+    url: string | null;
+    pinnedSha: string | null;
+    /** Asleep since then (lib/sleep.ts): its status stays `stopped`. */
+    asleepSince: string | null;
+  } | null;
 }
 
 export interface PreviewsView {
   settings: PreviewSettings;
+  /** Whether previews were ever set: the first time they go on, the settings propose that they sleep. */
+  configured: boolean;
   previews: PreviewView[];
   /** What the previews that run take from the server now, from the Monitor's last samples. */
   usage: { running: number; memoryBytes: number | null; cpuPercent: number | null };
@@ -367,7 +413,7 @@ export async function previewsView(production: ProjectsTable): Promise<PreviewsV
   const ids = records.map((r) => r.project_id).filter((id): id is string => id !== null);
   const [projects, hosts, samples] = ids.length
     ? await Promise.all([
-        db.selectFrom("projects").select(["id", "name", "status", "pinned_sha"]).where("id", "in", ids).execute(),
+        db.selectFrom("projects").select(["id", "name", "status", "pinned_sha", "asleep_since"]).where("id", "in", ids).execute(),
         db
           .selectFrom("project_hosts")
           .select(["project_id", "hostname", "status"])
@@ -404,6 +450,7 @@ export async function previewsView(production: ProjectsTable): Promise<PreviewsV
 
   return {
     settings,
+    configured: production.preview_settings !== null,
     previews: records.map((r) => {
       const project = projects.find((p) => p.id === r.project_id);
       const host = hosts.find((h) => h.project_id === r.project_id);
@@ -430,6 +477,7 @@ export async function previewsView(production: ProjectsTable): Promise<PreviewsV
               status: project.status,
               url: host ? `${host.status === "active" ? "https" : "http"}://${host.hostname}` : null,
               pinnedSha: project.pinned_sha,
+              asleepSince: isAsleep(project) ? project.asleep_since : null,
             }
           : null,
       };
@@ -520,7 +568,7 @@ export async function sweepIdlePreviews(now = new Date()): Promise<number> {
   for (const production of productions) {
     const settings = previewSettingsOf(production);
     const running = await runningPreviews(production.id, "");
-    for (const id of idlePreviews(running.map((p) => ({ id: p.id, lastActivityAt: p.last_activity_at })), now, settings.idleDays)) {
+    for (const id of idlePreviews(running.map((p) => ({ id: p.id, lastActivityAt: p.last_activity_at, asleep: p.asleep })), now, settings.idleDays)) {
       const record = running.find((p) => p.id === id);
       if (record && (await stopPreview(record, "idle"))) stopped++;
     }

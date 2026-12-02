@@ -31,6 +31,12 @@ export interface PreviewSettings {
   domainId: string | null;
   /** Write a commit status with the address on the pull request, when the token may. */
   commitStatus: boolean;
+  /**
+   * The previews sleep after this many minutes without visits (lib/sleep.ts),
+   * or never: null. Proposed — 15 — only the first time previews are turned
+   * on; a configuration saved before the sleep existed reads as never.
+   */
+  sleepMinutes: number | null;
 }
 
 export const PREVIEW_DEFAULTS: PreviewSettings = {
@@ -39,7 +45,11 @@ export const PREVIEW_DEFAULTS: PreviewSettings = {
   idleDays: 7,
   domainId: null,
   commitStatus: false,
+  sleepMinutes: null,
 };
+
+/** The minutes a preview may sleep after: the same choices as a project's (`SLEEP_MINUTES` in lib/sleep.ts). */
+export const PREVIEW_SLEEP_CHOICES: readonly number[] = [5, 15, 30, 60, 120, 240];
 
 export const MAX_PREVIEWS_LIMIT = 10;
 export const IDLE_DAYS_LIMIT = 90;
@@ -63,6 +73,7 @@ export function parsePreviewSettings(json: string | null | undefined): PreviewSe
     idleDays: clampInt(raw.idleDays, 1, IDLE_DAYS_LIMIT, PREVIEW_DEFAULTS.idleDays),
     domainId: typeof raw.domainId === "string" && raw.domainId ? raw.domainId : null,
     commitStatus: raw.commitStatus === true,
+    sleepMinutes: typeof raw.sleepMinutes === "number" && PREVIEW_SLEEP_CHOICES.includes(raw.sleepMinutes) ? raw.sleepMinutes : null,
   };
 }
 
@@ -221,23 +232,27 @@ export interface RunningPreview {
   id: string;
   /** The last push, or the last deploy asked for by hand. */
   lastActivityAt: string;
+  /** Asleep (lib/sleep.ts): it takes nothing from the server until a visit wakes it. */
+  asleep?: boolean;
 }
 
 /**
  * Which previews to stop so that one more can run: the ones idle the longest,
  * as many as it takes to stay within `max`. The one about to start is not in
- * `running`.
+ * `running`. A preview that sleeps is not running: it does not count against
+ * the ceiling, and is never stopped to make room.
  */
 export function previewsToStop(running: readonly RunningPreview[], max: number): string[] {
-  const excess = running.length + 1 - Math.max(1, max);
+  const awake = running.filter((p) => !p.asleep);
+  const excess = awake.length + 1 - Math.max(1, max);
   if (excess <= 0) return [];
-  return [...running]
+  return [...awake]
     .sort((a, b) => Date.parse(a.lastActivityAt) - Date.parse(b.lastActivityAt) || a.id.localeCompare(b.id))
     .slice(0, excess)
     .map((p) => p.id);
 }
 
-/** The running previews with no activity for `idleDays` days, stopped by the sweep. */
+/** The running previews with no activity for `idleDays` days, stopped by the sweep — asleep or not, as before they could sleep. */
 export function idlePreviews(running: readonly RunningPreview[], now: Date, idleDays: number): string[] {
   const cutoff = now.getTime() - idleDays * 24 * 60 * 60 * 1000;
   return running.filter((p) => {

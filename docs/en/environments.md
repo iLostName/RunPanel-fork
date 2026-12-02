@@ -55,7 +55,7 @@ Deleting staging (Impostazioni › Zona pericolosa) never touches production. Pr
 - with the **webhook**, the panel rewrites it to receive pull request events as well as pushes, and refuses to turn previews on if GitHub does not accept it;
 - with **Controllo nuovi commit** (polling) it asks GitHub for the open pull requests at the same interval; a GitHub token must be connected.
 
-Settings: how many previews may run at once (default 3), after how many idle days one is stopped (default 7), the address, and whether to write a commit status on the pull request.
+Settings: how many previews may run at once (default 3), after how many idle days one is stopped (default 7), the address, whether to write a commit status on the pull request, and **Le anteprime dormono dopo 15 minuti senza visite** (previews sleep after 15 minutes without visits): they stop and wake at the next visit, like an [app that sleeps](domains.md#apps-that-sleep). It comes ticked when previews are turned on for the first time; configurations that already existed stay as they are.
 
 ### What happens
 
@@ -63,7 +63,7 @@ Settings: how many previews may run at once (default 3), after how many idle day
 - **Address**: `pr-12.<domain>` on one of the panel's domains with a wildcard record (see [Domains](domains.md)), else an instant address `pr-12-<project>.<ip>.sslip.io` (HTTP only).
 - **Variables**: staging's if production has staging, else production's, plus **Variabili delle anteprime** (in the same settings section), over everything inherited. Never production's databases, as above. The previews' variables have their own **Cronologia** (history), like a project's (see [Variables history](deploy.md#variables-history)).
 - **Closed or merged**: the preview is removed with its containers, folders, address and its own databases.
-- **Limits**: past the maximum, the preview idle the longest is stopped, and the list says so. One with no activity for the idle days is stopped by an hourly sweep. Previews run on this server next to production: the list shows how many run and their total memory and CPU.
+- **Limits**: past the maximum, the preview idle the longest is stopped, and the list says so. A preview that sleeps does not count against the maximum. One with no activity for the idle days is stopped by an hourly sweep. Previews run on this server next to production: the list shows how many run and their total memory and CPU.
 - **Pull requests from forks are never deployed by themselves**: they would run strangers' code on this server, with the previews' variables. The list shows them as **Da approvare**; **Approva** deploys exactly the head commit shown, and every new push must be approved again.
 - **Commit status** (optional): `runpanel/preview` with the address, pending while it deploys, then success or failure. Only if the stored token may write commit statuses ("Commit statuses: Read and write", or the classic `repo:status` scope); otherwise it is skipped and the list says why.
 

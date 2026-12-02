@@ -50,6 +50,7 @@ import * as maintenance from "./055-maintenance";
 import * as githubAccounts from "./056-github-accounts";
 import * as projectNotes from "./057-project-notes";
 import * as traffic from "./058-traffic";
+import * as sleep from "./059-sleep";
 import * as heartbeats from "./062-heartbeats";
 import * as ciGate from "./066-ci-gate";
 import * as envCheck from "./068-env-check";
@@ -115,6 +116,7 @@ export const migrations: Record<string, Migration> = {
   "056-github-accounts": githubAccounts,
   "057-project-notes": projectNotes,
   "058-traffic": traffic,
+  "059-sleep": sleep,
   "062-heartbeats": heartbeats,
   "066-ci-gate": ciGate,
   "068-env-check": envCheck,

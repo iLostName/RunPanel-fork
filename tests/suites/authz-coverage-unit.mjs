@@ -30,6 +30,9 @@ const PUBLIC = new Set([
   "webhooks/github/[projectId]/route.ts",
   // A cron's ping: the secret in its path is the credential, and it can only mark its own check.
   "webhooks/hb/[token]/[[...rest]]/route.ts",
+  // nginx handing over a request for an app that sleeps: its credential is the
+  // project's wake token, which only the app's own nginx block carries.
+  "webhooks/wake/route.ts",
   // A fresh install joining the cluster: its one-time token is the credential.
   "cluster/join/route.ts",
 ]);

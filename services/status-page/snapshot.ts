@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { isValidTimeZone } from "@/lib/cron";
 import { getSetting } from "@/lib/settings";
+import { displayStatus } from "@/lib/status";
 import {
   assembleSnapshot,
   entryKey,
@@ -102,7 +103,7 @@ export async function localProjectStatuses(
   const db = await getDb();
   const rows = await db
     .selectFrom("projects")
-    .select(["id", "name", "status", "port", "builder_config", "access_mode", "access_allow", "access_port"])
+    .select(["id", "name", "status", "port", "live_port", "asleep_since", "builder_config", "access_mode", "access_allow", "access_port"])
     .where("id", "in", unique)
     .execute();
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -117,13 +118,14 @@ export async function localProjectStatuses(
     const summary = await uptimeSummary(row.id, now, offsetMinutes);
     // A restart, a move, a restore take the app down on purpose, the way a
     // deploy does: the checker leaves them alone and so does the page. A stop
-    // is a stop.
+    // is a stop. Falling asleep and waking up are neither: an app that sleeps
+    // is working, as far as a visitor can tell (`displayStatus`).
     const held = lockHolder(row.id);
     out.set(
       id,
       projectStatus(
         {
-          status: held && held !== "stop" ? "deploying" : row.status,
+          status: held === "sleep" || held === "wake" ? "sleeping" : held && held !== "stop" ? "deploying" : displayStatus(row),
           watched: plan.target !== null,
           up24h: summary.up24h,
           up30d: summary.up30d,

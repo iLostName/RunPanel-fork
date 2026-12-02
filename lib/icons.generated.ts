@@ -386,6 +386,9 @@ export const solarSubset = {
     "moon-linear": {
       "body": "<path fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z\"/>"
     },
+    "moon-sleep-linear": {
+      "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path stroke-linecap=\"round\" d=\"M13.5 8H16.5L13.5 11H16.5\"/><path stroke-linecap=\"round\" d=\"M18 2H22L18 6H22\"/><path d=\"M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z\"/></g>"
+    },
     "notebook-linear": {
       "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"><path d=\"M3 8C3 5.17157 3 3.75736 3.87868 2.87868C4.75736 2 6.17157 2 9 2H15C17.8284 2 19.2426 2 20.1213 2.87868C21 3.75736 21 5.17157 21 8V16C21 18.8284 21 20.2426 20.1213 21.1213C19.2426 22 17.8284 22 15 22H9C6.17157 22 4.75736 22 3.87868 21.1213C3 20.2426 3 18.8284 3 16V8Z\"/><path stroke-linecap=\"round\" d=\"M8 2.5V22\"/><path stroke-linecap=\"round\" d=\"M2 12H4\"/><path stroke-linecap=\"round\" d=\"M2 16H4\"/><path stroke-linecap=\"round\" d=\"M2 8H4\"/><path stroke-linecap=\"round\" d=\"M11.5 6.5H16.5\"/><path stroke-linecap=\"round\" d=\"M11.5 10H16.5\"/></g>"
     },
@@ -542,6 +545,9 @@ export const solarSubset = {
     },
     "sun-2-linear": {
       "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"><circle cx=\"12\" cy=\"12\" r=\"5\"/><path stroke-linecap=\"round\" d=\"M12 2V4\"/><path stroke-linecap=\"round\" d=\"M12 20V22\"/><path stroke-linecap=\"round\" d=\"M4 12L2 12\"/><path stroke-linecap=\"round\" d=\"M22 12L20 12\"/><path stroke-linecap=\"round\" d=\"M19.7778 4.22266L17.5558 6.25424\"/><path stroke-linecap=\"round\" d=\"M4.22217 4.22266L6.44418 6.25424\"/><path stroke-linecap=\"round\" d=\"M6.44434 17.5557L4.22211 19.7779\"/><path stroke-linecap=\"round\" d=\"M19.7778 19.7773L17.5558 17.5551\"/></g>"
+    },
+    "sun-linear": {
+      "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"><circle cx=\"12\" cy=\"12\" r=\"6\"/><path stroke-linecap=\"round\" d=\"M12 2V3\"/><path stroke-linecap=\"round\" d=\"M12 21V22\"/><path stroke-linecap=\"round\" d=\"M22 12L21 12\"/><path stroke-linecap=\"round\" d=\"M3 12L2 12\"/><path stroke-linecap=\"round\" d=\"M19.0708 4.92969L18.678 5.32252\"/><path stroke-linecap=\"round\" d=\"M5.32178 18.6777L4.92894 19.0706\"/><path stroke-linecap=\"round\" d=\"M19.0708 19.0703L18.678 18.6775\"/><path stroke-linecap=\"round\" d=\"M5.32178 5.32227L4.92894 4.92943\"/></g>"
     },
     "test-tube-linear": {
       "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"><path stroke-linecap=\"round\" d=\"M19 7.80374L18.1594 7.31987L9.74872 2.49415M9.74872 2.49415L2.65093 14.7455C1.31093 17.0584 2.10615 20.0159 4.42709 21.3513C6.74803 22.6867 9.7158 21.8942 11.0558 19.5813L12.5511 17.0003M9.74872 2.49415L8.91283 2M12.5511 17.0003L14.1886 14.1738L15.902 11.2163L18.1594 7.31987M15.902 11.2163L13.344 9.74451M14.1886 14.1738L9.98568 11.7556M12.5511 17.0003L9.93838 15.4971\"/><path d=\"M22 14.9166C22 16.0672 21.1046 16.9999 20 16.9999C18.8954 16.9999 18 16.0672 18 14.9166C18 14.1967 18.783 13.2358 19.3691 12.6174C19.7161 12.2512 20.2839 12.2512 20.6309 12.6174C21.217 13.2358 22 14.1967 22 14.9166Z\"/></g>"

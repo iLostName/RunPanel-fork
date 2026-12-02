@@ -1,6 +1,7 @@
 import { createReporter } from "../harness.mjs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 /**
  * The uptime check without an app to ask: what counts as an answer, when a run
@@ -129,6 +130,21 @@ export async function run({ repoRoot }) {
     r.check("thirty days", days.length === 30);
     r.check("today mixes its buckets by weight", days[29].ratio === 0.75, String(days[29].ratio));
     r.check("a day without checks is unknown, not down", days[28].ratio === null && days[27].ratio === 1);
+  }
+
+  // --- an app that sleeps ---------------------------------------------------------------
+  // The check asks on 127.0.0.1, past nginx: it would never wake the app, and
+  // the hours asleep are no outage. Not asked, and said why.
+  {
+    r.check("an app that sleeps is not asked, for its own reason", u.notRunningSkip({ status: "stopped", asleep_since: "2026-12-02T10:00:00.000Z" }) === "asleep");
+    r.check("a stop by hand keeps its own", u.notRunningSkip({ status: "stopped", asleep_since: null }) === "not-running" && u.notRunningSkip({ status: "stopped" }) === "not-running");
+    r.check("a deploy or an error is not sleep, whatever the column says", u.notRunningSkip({ status: "deploying", asleep_since: "x" }) === "not-running" && u.notRunningSkip({ status: "error", asleep_since: "x" }) === "not-running");
+    const targets = readFileSync(join(repoRoot, "services", "uptime", "targets.ts"), "utf8");
+    const said = targets.indexOf("skip: notRunningSkip(project)");
+    r.check(
+      "the checker's plan says it, after a check switched off and no port",
+      said > 0 && targets.indexOf('skip: "disabled"') < said && targets.indexOf('skip: "no-port"') < said
+    );
   }
 
   return r.result();

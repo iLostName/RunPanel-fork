@@ -55,7 +55,7 @@ Eliminare lo staging (Impostazioni › Zona pericolosa) non tocca la produzione.
 - con il **webhook**, il pannello lo riscrive per ricevere anche le pull request, e non le attiva se GitHub non lo accetta;
 - con il **Controllo nuovi commit** chiede a GitHub le pull request aperte con lo stesso intervallo; serve un token GitHub collegato.
 
-Impostazioni: quante anteprime possono essere accese insieme (3 di default), dopo quanti giorni senza attività si fermano (7), l'indirizzo, e se scrivere lo stato del commit sulla pull request.
+Impostazioni: quante anteprime possono essere accese insieme (3 di default), dopo quanti giorni senza attività si fermano (7), l'indirizzo, se scrivere lo stato del commit sulla pull request, e **Le anteprime dormono dopo 15 minuti senza visite**: si fermano e si risvegliano alla prima visita, come un'[app dormiente](domains.md#app-dormienti). È già spuntata quando accendi le anteprime per la prima volta; le configurazioni che c'erano restano come sono.
 
 ### Cosa succede
 
@@ -63,7 +63,7 @@ Impostazioni: quante anteprime possono essere accese insieme (3 di default), dop
 - **Indirizzo**: `pr-12.<dominio>` su un dominio del pannello con il record jolly (vedi [Domini](domains.md)), altrimenti un indirizzo di prova `pr-12-<progetto>.<ip>.sslip.io` (solo HTTP).
 - **Variabili**: quelle dello staging se la produzione ne ha uno, altrimenti quelle della produzione, più le **Variabili delle anteprime** (nella stessa sezione), sopra tutto ciò che è ereditato. Mai i database della produzione, come sopra. Le Variabili delle anteprime hanno la loro **Cronologia**, come quelle di un progetto (vedi [Cronologia delle variabili](deploy.md#cronologia-delle-variabili)).
 - **Chiusa o unita**: l'anteprima viene eliminata con i suoi container, le sue cartelle, il suo indirizzo e i suoi database.
-- **Limiti**: oltre il massimo si ferma l'anteprima inattiva da più tempo, e l'elenco lo dice. Quella senza attività per i giorni impostati viene fermata da un controllo orario. Le anteprime girano su questo server accanto alla produzione: l'elenco mostra quante sono accese e quanta memoria e CPU usano in tutto.
+- **Limiti**: oltre il massimo si ferma l'anteprima inattiva da più tempo, e l'elenco lo dice. Un'anteprima che dorme non conta nel massimo. Quella senza attività per i giorni impostati viene fermata da un controllo orario. Le anteprime girano su questo server accanto alla produzione: l'elenco mostra quante sono accese e quanta memoria e CPU usano in tutto.
 - **Le pull request da un fork non partono mai da sole**: eseguirebbero codice di altri su questo server, con le variabili delle anteprime. L'elenco le mostra come **Da approvare**; **Approva** distribuisce esattamente il commit mostrato, e ogni nuovo push va approvato di nuovo.
 - **Stato del commit** (facoltativo): `runpanel/preview` con l'indirizzo, in attesa durante il deploy, poi riuscito o non riuscito. Solo se il token salvato può scrivere lo stato dei commit ("Commit statuses: Read and write", o lo scope classico `repo:status`); altrimenti si salta e l'elenco dice perché.
 

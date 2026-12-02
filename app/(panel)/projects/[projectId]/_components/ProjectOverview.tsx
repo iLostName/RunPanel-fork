@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { LinkButton } from "@/components/ui/LinkButton";
 import { LiveDeploy } from "@/components/deploy/LiveDeploy";
 import { Technical } from "@/components/ui/Technical";
+import { useExpertMode } from "@/components/Providers";
 import { useResource } from "@/lib/hooks/useResource";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { formatBytes, formatDurationBetween, formatRelative, formatUptime } from "@/lib/format";
@@ -19,10 +20,12 @@ import { connectionEnvKey } from "@/lib/service-env";
 import { ROLLBACK_NOTE, deploymentActive, deploymentSucceeded, explainDeployError, type DeployFix } from "@/lib/deploy-explain";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { cn } from "@/lib/utils";
+import { isAsleep } from "@/lib/sleep";
 import { projectHasSource } from "./project-facts";
+import { SleepDetails } from "./settings/SleepPanel";
 import { ProjectHealth } from "@/components/metrics/ProjectHealth";
 import { TrafficSummary } from "@/components/traffic/TrafficSummary";
-import type { ProcessInfo, Project, SettingsSectionId, TabId } from "./types";
+import type { ProcessInfo, Project, SettingsSectionId, SleepResponse, TabId } from "./types";
 
 interface LinkedService {
   id: string;
@@ -94,6 +97,14 @@ export const ProjectOverview = memo(function ProjectOverview({
   const contract = useMemo(() => parseContractJson(project.builder_config), [project.builder_config]);
 
   const { data: servicesData } = useResource<LinkedService[]>(api("/api/services"));
+  // The sleep (lib/sleep.ts): for an app asleep, after how long without visits,
+  // for the sentence that says so; for the expert, what keeps it awake. Read
+  // only for an app that can have an address.
+  const { expert } = useExpertMode();
+  const asleep = isAsleep(project);
+  const { data: sleep, refresh: refreshSleep } = useResource<SleepResponse>(
+    asleep || (expert && project.port) ? api(`/api/projects/${project.id}/sleep`) : null
+  );
   const linked = useMemo(
     () => (Array.isArray(servicesData) ? servicesData : []).filter((s) => s.project_id === project.id),
     [servicesData, project.id]
@@ -126,7 +137,7 @@ export const ProjectOverview = memo(function ProjectOverview({
     );
 
   // --- the verdict ---------------------------------------------------------------
-  let verdict: { tone: "ok" | "busy" | "warn" | "danger" | "idle"; title: string; text: string; actions?: React.ReactNode };
+  let verdict: { tone: "ok" | "busy" | "warn" | "danger" | "idle" | "sleep"; title: string; text: string; actions?: React.ReactNode };
   if (project.status === "deploying" || (last && deploymentActive(last.status))) {
     verdict = { tone: "busy", title: "Deploy in corso", text: "La nuova versione si sta preparando: quella attuale, se c'è, resta online fino alla fine." };
   } else if (!hasSource) {
@@ -185,6 +196,20 @@ export const ProjectOverview = memo(function ProjectOverview({
         </>
       ) : undefined,
     };
+  } else if (asleep) {
+    const minutes = sleep?.settings.idleMinutes;
+    const since = project.asleepSince ?? project.asleep_since ?? null;
+    verdict = {
+      tone: "sleep",
+      title: "Dormiente",
+      text: `${minutes ? `Nessuna visita per ${minutes} minuti: si è messa a dormire` : "Si è messa a dormire"} ${formatRelative(since)}. Si sveglia da sola alla prima richiesta.`,
+      actions:
+        canOperate && project.last_success_at ? (
+          <Button variant="secondary" size="sm" onPress={() => onControl("start")}>
+            Sveglia ora
+          </Button>
+        ) : undefined,
+    };
   } else if (project.status === "stopped") {
     verdict = {
       tone: "warn",
@@ -216,6 +241,7 @@ export const ProjectOverview = memo(function ProjectOverview({
     warn: { icon: "solar:pause-circle-linear", className: "text-warning" },
     danger: { icon: "solar:danger-triangle-bold", className: "text-danger" },
     idle: { icon: "solar:rocket-2-linear", className: "text-muted" },
+    sleep: { icon: "solar:moon-sleep-linear", className: "text-muted" },
   }[verdict.tone];
 
   // --- the checklist -----------------------------------------------------------------
@@ -285,6 +311,24 @@ export const ProjectOverview = memo(function ProjectOverview({
 
       {/* The last day of visits, in one line, while the traffic statistics count them. */}
       {project.port ? <TrafficSummary projectId={project.id} onOpen={() => onGoTo("traffic")} /> : null}
+
+      {/* The sleep as the panel sees it, for the expert: what keeps the app awake, and the two buttons. */}
+      {expert && sleep?.settings.enabled && (
+        <Panel className="space-y-3">
+          <PanelHeader
+            title="Sonno"
+            description={`Si addormenta dopo ${sleep.settings.idleMinutes} minuti senza visite`}
+            actions={
+              canManage ? (
+                <Button variant="ghost" size="sm" onPress={() => onGoTo("settings", "resources")}>
+                  Impostazioni
+                </Button>
+              ) : undefined
+            }
+          />
+          <SleepDetails project={project} view={sleep} onChanged={() => void refreshSleep()} />
+        </Panel>
+      )}
 
       {/* Uptime and the resource history, once there is something running to measure. */}
       {project.last_success_at && <ProjectHealth projectId={project.id} />}

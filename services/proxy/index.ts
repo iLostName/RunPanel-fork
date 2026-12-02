@@ -55,11 +55,13 @@ import {
   type Challenge,
   type PanelSiteInput,
   type SiteInput,
+  type SiteSleep,
   type SiteTraffic,
 } from "./render";
 import { cloudflareToken, cloudflareZones, linkDomains, type CloudflareZone } from "./cloudflare";
 import { loadAllMaintenance, sitePageFor, type SitePage } from "@/services/maintenance";
 import { loadTrafficSettings, saveTrafficSettings, trafficAvailability } from "@/services/traffic/settings";
+import { loadWakeTargets } from "@/services/sleep/store";
 
 export { publicAddresses, serverAddresses } from "./dns";
 
@@ -94,6 +96,8 @@ const globalRef = globalThis as typeof globalThis & {
   __runpanelProxyDnsTimer?: NodeJS.Timeout;
   /** When nginx last reloaded on the panel's word: it reopens every log then. */
   __runpanelProxyReloadedAt?: number;
+  /** The projects whose names the last successful apply wrote with the wake: only they may sleep. */
+  __runpanelProxySleepApplied?: Set<string>;
 };
 
 /** certbot only renews what is within 30 days of expiry; twice a day is what its own timer does. */
@@ -413,7 +417,8 @@ function siteFor(
   claimed: Map<number, string | null>,
   redirect: SiteInput["redirect"] = null,
   page: SitePage | null = null,
-  traffic: SiteTraffic | null = null
+  traffic: SiteTraffic | null = null,
+  sleep: SiteSleep | null = null
 ): SiteInput | string {
   if (!row.port) return "Il progetto non ha una porta: non c'è niente da servire.";
   const access = readAccess(row);
@@ -441,7 +446,14 @@ function siteFor(
     // A twin only sends its visitors on: the page is the other name's business.
     maintenance: page && !redirect ? { planned: page.planned, bypassToken: page.bypassToken } : null,
     traffic: traffic && !redirect ? traffic : null,
+    // The wake hands the request to the panel on this machine: a twin only redirects to a name that has it.
+    sleep: sleep && !redirect ? sleep : null,
   };
+}
+
+/** Whether the names of a project were last written with the wake, so nothing it sleeps through is unreachable. */
+export function wakeApplied(projectId: string): boolean {
+  return globalRef.__runpanelProxySleepApplied?.has(projectId) ?? false;
 }
 
 /**
@@ -549,13 +561,19 @@ function panelSiteFor(found: ProxyProbe, panel: PanelSite, withoutCertificate: b
 const PANEL_TAKEN = "È l'indirizzo HTTPS del pannello: scegline un altro per il progetto.";
 
 async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
-  const [allRows, claimed, panel, maintenance, logs] = await Promise.all([
+  const [allRows, claimed, panel, maintenance, logs, wakeTargets] = await Promise.all([
     loadHosts(),
     claimedPorts(),
     loadPanelSite(),
     loadAllMaintenance(),
     trafficForApply(found),
+    loadWakeTargets(),
   ]);
+  const panelPort = panelListenPort();
+  const sleepOf = (projectId: string): SiteSleep | null => {
+    const target = wakeTargets.get(projectId);
+    return target ? { panelPort, token: target.token } : null;
+  };
   let traffic = logs.traffic;
   let trafficRefused = logs.refused ? await refuseTraffic(logs.refused) : undefined;
   // One page per project, rendered once whatever the number of its names and of attempts below.
@@ -589,6 +607,8 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
   for (let attempt = 0; attempt <= ours.size + 1; attempt++) {
     const files = new Map<string, string>();
     const written = new Map<string, SiteInput>();
+    /** The projects this attempt writes with the wake. */
+    const sleeping = new Set<string>();
     if (panel && panelName && !left.has(panelName)) {
       try {
         const site = panelSiteFor(found, panel, httpOnly.has(panelName));
@@ -618,12 +638,13 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
         redirect = { hostname: target.hostname, https: targetSite.certificate !== null };
       }
       const page = pageOf(row.project_id);
-      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page, traffic);
+      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page, traffic, sleepOf(row.project_id));
       if (typeof site === "string") {
         left.set(row.hostname, site);
         continue;
       }
       written.set(row.id, site);
+      if (site.sleep) sleeping.add(row.project_id);
       files.set(siteFileName(row.hostname), renderSite(site));
       if (site.auth) files.set(htpasswdFileName(row.hostname), renderHtpasswd(site.auth));
       if (site.maintenance && page) files.set(maintenanceFileName(row.hostname), page.html);
@@ -642,6 +663,7 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
       }
       swap.commit();
       markReloaded();
+      globalRef.__runpanelProxySleepApplied = sleeping;
       await recordApplied(allRows, left, httpOnly, shadowed);
       if (panel) await recordPanelApplied(panel.row, left, httpOnly);
       return {

@@ -150,6 +150,42 @@ Quante persone visitano i tuoi indirizzi, quali pagine aprono, da dove arrivano,
 
 **Più server.** Ogni server legge il suo nginx e tiene i suoi numeri; la scheda chiede al server del progetto, come il resto della pagina. Non si sommano i numeri di server diversi.
 
+## App dormienti
+
+Un progetto può addormentarsi dopo qualche minuto senza visite: l'app si ferma e restituisce al server memoria e CPU. La prima visita la sveglia: chi apre il sito vede la pagina di manutenzione con «Sto svegliando l'app…», e la pagina si ricarica da sola appena l'app risponde. Spento di default, si accende per progetto da **Impostazioni › Risorse › Mettila a dormire quando nessuno la usa**, scegliendo dopo quanti minuti: 5, 15, 30 (di default), 60, 120 o 240. Sotto, il pannello dice quanto ha impiegato l'ultimo risveglio.
+
+**Cosa serve.** Un indirizzo servito da nginx, perché solo una visita a un indirizzo può svegliarla; le [statistiche del traffico](#statistiche-del-traffico) accese sul server, che dicono quando è arrivata l'ultima visita; nginx pronto. Un sito statico consuma pochissimo e non ne ha bisogno. Quando manca qualcosa l'interruttore resta spento e dice perché, con **Attiva le statistiche** per chi ha il permesso *Accesso all'host*.
+
+**Quando si addormenta.** Il pannello guarda ogni minuto e la addormenta solo se:
+
+- nessuna persona l'ha visitata per i minuti scelti — i bot e i motori di ricerca non contano — e da allora non c'è stato un deploy, un avvio o un risveglio;
+- non c'è una connessione aperta verso l'app: una WebSocket, uno stream o un download lungo la tengono sveglia;
+- non è in corso un deploy o un'altra operazione sul progetto, un'attività pianificata o una manutenzione programmata;
+- la lettura dei log è aggiornata. Senza dati freschi non dorme mai: se il pannello non ha ancora letto le ultime visite, aspetta il giro dopo.
+
+Addormentata, l'app è **Dormiente** (con la luna) nell'intestazione, negli elenchi, nella Panoramica e nel Monitor; la Panoramica offre **Sveglia ora**. Per l'API resta `stopped`, con in più `asleepSince`: nessun client si rompe.
+
+**Quando si sveglia.** Se nginx non trova l'app, passa la richiesta al pannello su questa macchina, da una `location` interna che ripete la lista di IP e la password dell'indirizzo e non porta al pannello né i cookie dell'app né la password. Il pannello rimette su l'ultimo deploy riuscito, come **Avvia**, e aspetta che risponda al controllo di salute, al massimo due minuti:
+
+- un browser riceve subito la pagina di risveglio, `503` con `Retry-After: 5`, nel design della tua pagina di manutenzione. La pagina controlla ogni 3 secondi, anche se nel design il controllo è spento, e si ricarica quando l'app risponde. Una pagina HTML tutta tua viene sostituita dal modello, con i tuoi colori e il tuo logo, perché potrebbe non ricaricarsi mai;
+- un'API o un webhook aspettano fino a 25 secondi e ricevono un `307` verso lo stesso indirizzo, che il client ripete con lo stesso metodo e lo stesso corpo; se l'app non è ancora pronta, `503` con `Retry-After: 10`.
+
+Se il risveglio non riesce, l'app torna a dormire e il pannello riprova alla visita successiva, dopo 1, 5, 15 e poi 30 minuti; intanto chi visita vede la pagina di manutenzione. Arriva una sola notifica **Un'app dormiente non si è svegliata**, e una quando torna a svegliarsi. Le visite possono svegliarla al massimo 12 volte l'ora. Con il pannello spento non si sveglia: si vede la pagina di manutenzione.
+
+**Da sapere.**
+
+- Con Compose si fermano tutti i container dello stack, anche i worker. I database creati dal pannello restano accesi.
+- Chi apre l'app da `IP:porta` non la sveglia: lo fanno solo gli indirizzi.
+- Se l'app fa lavori al suo interno (cron, code), mentre dorme non li fa. Usa le [attività pianificate](automation.md#attività-pianificate): un'app in container la svegliano loro prima di partire, e lo scrivono nel log dell'esecuzione.
+- Un webhook che arriva mentre dorme può fallire la prima volta: chi lo manda di solito riprova.
+- Per un sito che vive dei motori di ricerca il sonno non è consigliato. Un `503` breve con `Retry-After` non toglie le pagine dall'indice, ma la prima visita di un crawler aspetta.
+
+**Il resto del pannello.** Il controllo di uptime non la interroga mentre dorme, e il tempo di sonno non conta nell'uptime. La pagina di stato pubblica la mostra **Operativo**. Il riavvio programmato la salta. Dopo un riavvio del server resta addormentata, e l'avvio automatico lo dice: «Dormiente: si sveglia alla prima richiesta». Un deploy la sveglia. **Ferma** è uno stop vero: dopo, nessuna visita la sveglia. Un duplicato o uno staging non eredita il sonno; le anteprime dormono come dice **Impostazioni › Anteprime** della produzione (vedi [Anteprime](environments.md#anteprime-delle-pull-request)). Con più server ogni server addormenta e sveglia i suoi progetti; un server con una versione precedente li mostra come **Fermo**.
+
+In modalità esperto la sezione mostra le connessioni aperte adesso, l'ultima visita, fra quanto si addormenterà, quante volte si è svegliata oggi, e i pulsanti **Addormenta ora** e **Sveglia ora**. Il registro attività segna il cambio dell'interruttore e i pulsanti; i sonni e i risvegli automatici no, che lo riempirebbero.
+
+Via API: `GET`, `PUT` e `POST /api/projects/{id}/sleep` (dettagli nel catalogo di [AI e MCP](mcp.md)); `control_project` con `start` sveglia un'app dormiente.
+
 ## Il pannello stesso in HTTPS
 
 Il pannello può aprirsi da un tuo nome, con il lucchetto — `https://pannello.esempio.it` invece di `http://203.0.113.7:3000` — con gli stessi nginx e certbot. Solo il proprietario, da **Impostazioni › Pannello › Metti il pannello su HTTPS**:

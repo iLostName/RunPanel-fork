@@ -18,9 +18,18 @@ export const meta = { name: "status-unit", needsDocker: false, drivers: [], stan
 export async function run({ repoRoot }) {
   const r = createReporter("status-unit");
 
-  const { isReconcilable, reconciledStatus, projectControlText, serviceControlText, statusMeta } = await import(
+  const { isReconcilable, reconciledStatus, projectControlText, serviceControlText, statusMeta, displayStatus } = await import(
     pathToFileURL(join(repoRoot, "lib", "status.ts")).href
   );
+
+  // --- an app that sleeps ---------------------------------------------------------
+  const asleep = { status: "stopped", asleep_since: "2026-12-02T10:00:00.000Z" };
+  r.check("an app stopped by its sleep reads as asleep", displayStatus(asleep) === "sleeping" && statusMeta(displayStatus(asleep)).label === "Dormiente");
+  r.check("with a moon and no alarm", statusMeta("sleeping").tone === "neutral" && statusMeta("sleeping").icon === "solar:moon-sleep-linear" && !statusMeta("sleeping").active);
+  r.check("from the API's spelling too", displayStatus({ status: "stopped", asleepSince: "2026-12-02T10:00:00.000Z" }) === "sleeping");
+  r.check("a stop by hand is still a stop", displayStatus({ status: "stopped", asleep_since: null }) === "stopped" && displayStatus({ status: "stopped" }) === "stopped");
+  r.check("only a stopped row can sleep", displayStatus({ status: "running", asleep_since: "2026-12-02T10:00:00.000Z" }) === "running" && displayStatus({ status: "deploying", asleepSince: "x" }) === "deploying");
+  r.check("the store never holds it, so nothing reconciles it", isReconcilable("sleeping") === false);
 
   // --- how it reads -----------------------------------------------------------
   r.check("a server that does not answer has its own label, not a stopped one", statusMeta("unreachable").label === "Non raggiungibile" && statusMeta("unreachable").tone === "danger");

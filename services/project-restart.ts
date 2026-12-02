@@ -266,7 +266,8 @@ async function restart(projectId: string): Promise<{ success: true } | { error: 
 
   await db
     .updateTable("projects")
-    .set({ status: "running", crashed_at: null, updated_at: nowIso(), ...(leftLivePort ? { live_port: null } : {}) })
+    // Up again, however it was down: a crash, a stop, its sleep (lib/sleep.ts).
+    .set({ status: "running", crashed_at: null, asleep_since: null, updated_at: nowIso(), ...(leftLivePort ? { live_port: null } : {}) })
     .where("id", "=", projectId)
     .execute();
 

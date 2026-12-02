@@ -60,6 +60,16 @@ export async function run({ repoRoot }) {
   lock.setPanelClosing(false);
   r.check("a cancelled restart reopens the panel", typeof lock.tryLock("d", "deploy") === "function");
 
+  // --- an app that sleeps ----------------------------------------------------------
+  const asleep = lock.tryLock("e", "sleep");
+  r.check("falling asleep takes the project", typeof asleep === "function" && lock.lockHolder("e") === "sleep");
+  r.check("a deploy waits for it", lock.tryLock("e", "deploy") === null && lock.busyMessage("e") === "Il progetto si sta addormentando: aspetta che finisca.");
+  asleep();
+  const waking = lock.tryLock("e", "wake");
+  r.check("waking up takes it too, and says so", typeof waking === "function" && lock.busyMessage("e") === "Il progetto si sta svegliando: aspetta che finisca.");
+  r.check("a stop waits for the wake", lock.tryLock("e", "stop") === null);
+  waking();
+
   // --- the wiring ------------------------------------------------------------------
   // Read from the source because proving these for real takes Docker and PM2 and
   // two operations racing. What a guard like this catches is the next caller that
@@ -87,6 +97,12 @@ export async function run({ repoRoot }) {
     /tryLock\(candidate\.id, "autostart"\)/.test(source("services", "autostart", "reconcile.ts"))
   );
   r.check("a deploy claim takes the lock", /tryLock\(projectId, "deploy"\)/.test(source("services", "deploy-queue.ts")));
+
+  const sleeping = source("services", "sleep", "index.ts");
+  r.check("falling asleep takes the lock", sleeping.includes('tryLock(projectId, "sleep")'));
+  r.check("and writes only over a row still running", /asleep_since: now[\s\S]{0,200}\.where\("status", "=", "running"\)/.test(sleeping));
+  r.check("waking takes the lock and restarts under it", sleeping.includes('tryLock(projectId, "wake")') && sleeping.includes("restartFromLastDeployment(projectId, { underLock: true })"));
+  r.check("a wake does not ignore a failed restart", sleeping.includes('if ("error" in restarted)'));
 
   const control = source("app", "api", "projects", "[projectId]", "control", "route.ts");
   r.check("a stop cancels the running deploy", control.includes("cancelDeploy(projectId)"));

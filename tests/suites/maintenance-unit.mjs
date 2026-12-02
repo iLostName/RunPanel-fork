@@ -113,6 +113,26 @@ export async function run({ repoRoot }) {
   r.check("an empty custom page falls back to the template", renderMaintenancePage(design({ mode: "html", customHtml: "   " }), { planned: null }).includes(STRINGS.it.title));
   r.check("a custom page is not used unless chosen", !renderMaintenancePage(design({ mode: "template", customHtml: own }), { planned: null }).includes("Torno subito"));
 
+  // --- the waking page of an app that sleeps ------------------------------------------------
+  const waking = (patch = {}) => renderMaintenancePage(design(patch), { planned: null, wake: true });
+  const wokenUp = waking();
+  r.check("the waking page says the app is waking up", wokenUp.includes(page.WAKE_STRINGS.it.title.replace("'", "&#39;")) && wokenUp.includes(page.WAKE_STRINGS.it.message));
+  r.check("in English too, for an English page", waking({ language: "en" }).includes(page.WAKE_STRINGS.en.title) && waking({ language: "en" }).includes('<html lang="en"'));
+  r.check("auto ships the waking words of both languages", wokenUp.includes(JSON.stringify(page.WAKE_STRINGS.en.title).slice(1, -1)) && !wokenUp.includes(JSON.stringify(STRINGS.en.downMessage).slice(1, -1)));
+  r.check("the page's title is the waking one, swapped in the browser like the rest", wokenUp.includes(`<title>${page.WAKE_STRINGS.it.title.replace("'", "&#39;")}</title>`) && wokenUp.includes('data-t="title"') && wokenUp.includes('data-t="downMessage"'));
+  r.check("it checks every three seconds", wokenUp.includes(`"retry":${page.WAKE_RETRY_SECONDS}`) && page.WAKE_RETRY_SECONDS === 3);
+  r.check("even when the owner switched the check off", waking({ autoRetry: false }).includes('id="rp-retry"') && waking({ autoRetry: false }).includes('"retry":3'));
+  r.check("whatever interval the owner chose", waking({ retrySeconds: 60 }).includes('"retry":3'));
+  r.check("the outage words of the owner are not the waking ones", !waking({ title: "Torniamo subito, promesso", message: "Siamo giù" }).includes("promesso") && !waking({ message: "Siamo giù" }).includes("Siamo giù"));
+  r.check("its own words say it reloads when the app is ready", wokenUp.includes(page.WAKE_STRINGS.it.auto.replace("'", "&#39;")));
+  const ownPage = "<!doctype html><title>Mia</title><p>Torno subito</p>";
+  const fromOwn = waking({ mode: "html", customHtml: ownPage, palette: { background: "#101820", text: "#f2f2f2", accent: "#ff6f61" }, logo: png });
+  r.check("an owner's page, which may never reload, gives way to the template", !fromOwn.includes("Torno subito") && fromOwn.includes('id="rp-retry"'));
+  r.check("with the owner's colours and logo", fromOwn.includes("--bg:#101820") && fromOwn.includes(`<img class="logo" src="${png}" alt="">`));
+  r.check("a waking page has no planned maintenance in it", !renderMaintenancePage(design(), { planned: { note: "nota segreta", until: null }, wake: true }).includes("nota segreta"));
+  r.check("the waking page still looks for nginx's header", wokenUp.includes(`"header":"${page.MAINTENANCE_HEADER.toLowerCase()}"`));
+  r.check("without wake, the page is exactly the outage page", renderMaintenancePage(design(), { planned: null, wake: false }) === plain && renderMaintenancePage(design({ mode: "html", customHtml: ownPage }), { planned: null, wake: false }) === ownPage);
+
   // --- colours and preview -------------------------------------------------------------
   const light = down({ darkPalette: null });
   r.check("without a dark version there is no dark media query", !light.includes("prefers-color-scheme:dark"));

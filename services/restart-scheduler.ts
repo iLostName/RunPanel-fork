@@ -121,6 +121,8 @@ interface Target {
   restart_cron: string;
   restart_next_at: string | null;
   crashed_at: string | null;
+  /** Projects only: set while the app sleeps (lib/sleep.ts). */
+  asleep_since?: string | null;
   /** What the driver needs: a project id, a service container name. */
   handle: string;
 }
@@ -135,7 +137,7 @@ export async function tick(now = new Date()): Promise<RestartTickResult> {
 
     const projects = await db
       .selectFrom("projects")
-      .select(["id", "name", "status", "restart_cron", "restart_next_at", "crashed_at"])
+      .select(["id", "name", "status", "restart_cron", "restart_next_at", "crashed_at", "asleep_since"])
       .where("restart_cron", "!=", "")
       .execute();
     const services = await db
@@ -193,7 +195,7 @@ async function consider(
 
   // Missed while the panel was down: nothing to catch up on. A restart is not
   // a backup — the next occurrence is the right moment, last night's is not.
-  const decision = decideRestart({ status: target.status, crashedAt: target.crashed_at });
+  const decision = decideRestart({ status: target.status, crashedAt: target.crashed_at, asleepSince: target.asleep_since ?? null });
   const next = nextAfter(parsed.spec, now, zone);
 
   if (decision.action === "skip") {

@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { InfoTip } from "@/components/ui/Tooltip";
 import { formatMetric } from "@/components/charts/MetricChart";
 import { useExpertMode } from "@/components/Providers";
-import { statusMeta, TONE_DOT, type StatusTone } from "@/lib/status";
+import { displayStatus, statusMeta, TONE_DOT, type StatusTone } from "@/lib/status";
 import { formatBytes, formatUptime } from "@/lib/format";
 import { percentOf, shareOfHost, sortByUsage, type UsageSort } from "@/lib/metrics-math";
 import { runtimeLabel, engineLabel } from "@/lib/labels";
@@ -270,7 +270,7 @@ export function ProjectTable({
         const containers = sorted(project.containers ?? [], sort, (c: StackContainer) => ({ name: c.service, cpu: c.cpu, memory: c.memory }));
         const services = sorted(project.services, sort, (s: ServiceInfo) => ({ name: serviceDisplayName(s), cpu: s.cpu, memory: s.memory }));
         const hasChildren = containers.length > 0 || services.length > 0;
-        const meta = statusMeta(project.status);
+        const meta = statusMeta(displayStatus(project));
         const inside = [
           containers.length > 0 ? `${containers.length} container` : null,
           services.length > 0 ? `${services.length} database` : null,

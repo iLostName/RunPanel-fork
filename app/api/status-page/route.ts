@@ -3,6 +3,7 @@ import { isDenied, requireOwner } from "@/lib/auth-guard";
 import { withAudit } from "@/lib/audit";
 import { getDb } from "@/lib/db";
 import { panelBaseUrl } from "@/lib/panel-url";
+import { isAsleep } from "@/lib/sleep";
 import {
   defaultStatusPageConfig,
   entryKey,
@@ -34,17 +35,24 @@ async function describe(request: NextRequest, config: StatusPageConfig, saved: b
   const db = await getDb();
   const rows = await db
     .selectFrom("projects")
-    .select(["id", "name", "status", "port", "builder_config", "access_mode", "access_allow", "access_port"])
+    .select(["id", "name", "status", "port", "live_port", "asleep_since", "builder_config", "access_mode", "access_allow", "access_port"])
     .execute();
 
   // Why a project is not asked, in the order the page decides its state
-  // (`publicState`): stopped or in error first, since that is what the page
-  // shows whatever the check would do — "Non risponde" — then the check's own
-  // reasons, which leave it at "Nessun dato". A deploy is passing: no reason.
+  // (`publicState`): asleep first, which the page shows as working; stopped
+  // or in error, since that is what the page shows whatever the check would
+  // do — "Non risponde" — then the check's own reasons, which leave it at
+  // "Nessun dato". A deploy is passing: no reason.
   const checks: Record<string, { active: boolean; skip: UptimeSkip | null }> = {};
   for (const row of rows) {
     const plan = planFor(row, row.status === "running" ? await runningContract(row.id) : null);
-    const skip = row.status === "stopped" || row.status === "error" ? "not-running" : row.status === "deploying" ? null : plan.skip;
+    const skip = isAsleep(row)
+      ? "asleep"
+      : row.status === "stopped" || row.status === "error"
+        ? "not-running"
+        : row.status === "deploying"
+          ? null
+          : plan.skip;
     checks[row.id] = { active: plan.target !== null, skip };
   }
   const known = new Set(rows.map((row) => row.id));

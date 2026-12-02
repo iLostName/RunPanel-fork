@@ -52,6 +52,14 @@ export async function run({ repoRoot }) {
     const d = decideRestart({ status: "running", crashedAt: "2026-09-22T01:00:00.000Z" });
     r.check("a stale crash marker on a running target is ignored", d.reason === "scheduled", JSON.stringify(d));
   }
+  {
+    // An app that sleeps: a schedule does not wake it, the next visit does.
+    const d = decideRestart({ status: "stopped", crashedAt: null, asleepSince: "2026-12-02T03:00:00.000Z" });
+    r.check("an app that sleeps is skipped, not woken", d.action === "skip" && d.reason === "asleep", JSON.stringify(d));
+    r.check("and the line says why", describeOutcome(d, null) === "Saltato: dorme, si sveglia alla prima visita", describeOutcome(d, null));
+    const awake = decideRestart({ status: "running", crashedAt: null, asleepSince: "2026-12-02T03:00:00.000Z" });
+    r.check("a stale sleep marker on a running target is ignored", awake.action === "restart" && awake.reason === "scheduled", JSON.stringify(awake));
+  }
 
   // --- what gets written down ------------------------------------------------
   {

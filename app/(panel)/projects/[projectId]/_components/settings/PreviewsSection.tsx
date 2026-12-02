@@ -9,6 +9,7 @@ import { useNodeApi } from "@/lib/hooks/useNode";
 import { useCan } from "@/lib/hooks/useMe";
 import { parseDotenv } from "@/lib/dotenv-parse";
 import { MAX_PREVIEWS_LIMIT, IDLE_DAYS_LIMIT, type PreviewSettings } from "@/lib/previews";
+import { PREVIEW_SLEEP_MINUTES } from "@/lib/sleep";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { SettingToggle } from "@/components/ui/SettingToggle";
 import { SelectField } from "@/components/ui/SelectField";
@@ -126,7 +127,8 @@ export function PreviewsSection({ project, registerPending }: { project: Project
           label="Anteprime delle pull request"
           description="Si applica al salvataggio: il webhook di GitHub riceve anche le pull request. Spegnendole, le anteprime esistenti vengono eliminate."
           isSelected={form.enabled}
-          onChange={(enabled) => update({ enabled })}
+          // The first time previews go on, they are proposed asleep after a quarter of an hour.
+          onChange={(enabled) => update(enabled && !data.configured && form.sleepMinutes == null ? { enabled, sleepMinutes: PREVIEW_SLEEP_MINUTES } : { enabled })}
           isDisabled={!allowed}
         />
         {problem && (
@@ -172,6 +174,14 @@ export function PreviewsSection({ project, registerPending }: { project: Project
               <FieldHint className="mt-0">
                 Su un tuo dominio serve il record DNS jolly (*.dominio) verso questo server.
               </FieldHint>
+            </div>
+            <div className="sm:col-span-2">
+              <CheckboxField
+                isSelected={form.sleepMinutes != null}
+                onChange={(on) => update({ sleepMinutes: on ? PREVIEW_SLEEP_MINUTES : null })}
+                label={<span className="text-sm">Le anteprime dormono dopo {form.sleepMinutes ?? PREVIEW_SLEEP_MINUTES} minuti senza visite</span>}
+                description="Liberano memoria e CPU e si risvegliano alla prima visita, in qualche secondo. Serve che le statistiche del traffico siano attive su questo server."
+              />
             </div>
             <div className="sm:col-span-2">
               <CheckboxField

@@ -57,6 +57,26 @@ export const BYPASS_MAX_AGE = 7 * 24 * 60 * 60;
 export const MAINTENANCE_RETRY_AFTER = 120;
 /** The page's own check looks for it: `MAINTENANCE_HEADER` in lib/maintenance-page.ts, which the suite compares. */
 export const MAINTENANCE_HEADER = "X-RunPanel-Maintenance";
+/**
+ * Where a project's block hands the panel a request its sleeping app could not
+ * take (lib/sleep.ts). An error page only (`internal`), like the maintenance
+ * page's: the path itself is a 404 to anyone who asks for it.
+ */
+export const WAKE_PATH = "/.well-known/runpanel-wake";
+/** The panel's route that wakes the app: `app/api/webhooks/wake/route.ts`. */
+export const WAKE_ROUTE = "/api/webhooks/wake";
+/** The header that carries the project's wake token, and the one with the address the visitor asked for. */
+export const WAKE_HEADER = "X-RunPanel-Wake";
+export const WAKE_URI_HEADER = "X-RunPanel-Uri";
+/** The panel answers a request that wants an answer within 25 s: a little more, and nginx waits for it. */
+export const WAKE_READ_TIMEOUT = "30s";
+/**
+ * What the panel sends on every response and the app's names must not
+ * inherit: its two years of HSTS `includeSubDomains` would pin the owner's
+ * whole domain to HTTPS, and its framing rules would stop an app framed by
+ * its owner. The same reason as the panel's own name (`renderPanelSite`).
+ */
+const PANEL_ONLY_HEADERS = ["Strict-Transport-Security", "X-Frame-Options", "Content-Security-Policy", "Referrer-Policy"];
 /** How the token reaches the hook: certbot's environment, never a file or its renewal settings. */
 export const CLOUDFLARE_TOKEN_ENV = "RUNPANEL_CLOUDFLARE_TOKEN";
 /**
@@ -125,6 +145,8 @@ const CIDR = /^[0-9a-f.:]+\/\d{1,3}$/;
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 /** The secret of a planned maintenance's link: 128 bits at least, and nothing nginx would read as syntax. */
 const BYPASS_TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
+/** A project's wake token, the same shape: `WAKE_TOKEN` in lib/sleep.ts, which the suite compares. */
+const WAKE_TOKEN = /^[A-Za-z0-9_-]{22,64}$/;
 const USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 /** Who a password-protected name asks for: no colon, no line break, nothing htpasswd would split on. */
 const AUTH_USER = /^[A-Za-z0-9._@-]{1,64}$/;
@@ -199,6 +221,21 @@ export interface SiteInput {
    * exactly what it was before the statistics existed.
    */
   traffic?: SiteTraffic | null;
+  /**
+   * The app sleeps (lib/sleep.ts). When nginx cannot reach it — refused or
+   * timed out, its own 502 and 504 — the request goes to the panel on this
+   * machine, which wakes the app and answers with the waking page, or sends
+   * an API back to the same address once the app is up. Absent or null: the
+   * block is exactly what it was before apps could sleep.
+   */
+  sleep?: SiteSleep | null;
+}
+
+export interface SiteSleep {
+  /** The panel's own port, on loopback (`panelListenPort`). */
+  panelPort: number;
+  /** The project's wake token, which the panel compares: `[A-Za-z0-9_-]{22,64}`. */
+  token: string;
 }
 
 export interface SiteTraffic {
@@ -245,6 +282,13 @@ function assertSite(input: SiteInput): void {
       throw new Error("Link della manutenzione non valido");
     }
     if (maintenance.planned && maintenance.bypassToken === null) throw new Error("Manca il link della manutenzione");
+  }
+  const sleep = input.sleep;
+  if (sleep) {
+    if (!WAKE_TOKEN.test(sleep.token)) throw new Error("Token di risveglio non valido");
+    if (!Number.isInteger(sleep.panelPort) || sleep.panelPort < 1 || sleep.panelPort > 65535) {
+      throw new Error(`Porta del pannello non valida: ${sleep.panelPort}`);
+    }
   }
   if (input.certificate) {
     for (const file of [input.certificate.fullchain, input.certificate.privkey]) {
@@ -316,9 +360,54 @@ function maintenanceLocations(input: SiteInput, maintenance: SiteMaintenance, gu
   ];
 }
 
+/**
+ * Where a request goes when the app sleeps: to the panel, on this machine,
+ * which wakes the app (`app/api/webhooks/wake/route.ts`).
+ *
+ * Reached only from `location /`'s error pages, once its allow list and
+ * password let the request through and nginx found nobody at the app's port:
+ * the guard is repeated here as on the maintenance page, so a visitor that
+ * `location /` refused never wakes anything. An exact location rather than a
+ * named one, because a named location's `proxy_pass` cannot carry a path; an
+ * error page to a URI turns the method into GET (HEAD stays HEAD), and the
+ * body — already read — is not sent on.
+ *
+ * Nothing of the visitor's reaches the panel but the address they asked for
+ * and their `Accept`: neither the app's cookies nor the password, and a token
+ * or an address the visitor typed in the same headers is replaced. What the
+ * panel says back passes, its 503 included; only its 502 and 504 — the panel
+ * not answering, or saying the app is not asleep — become the maintenance
+ * page, when there is one. Without one they are what nginx said before.
+ */
+function wakeLocation(sleep: SiteSleep, page: boolean, guard: string[]): string[] {
+  return [
+    "",
+    `    location = ${WAKE_PATH} {`,
+    "        internal;",
+    ...guard,
+    `        proxy_pass http://127.0.0.1:${sleep.panelPort}${WAKE_ROUTE};`,
+    "        proxy_http_version 1.1;",
+    "        proxy_pass_request_body off;",
+    '        proxy_set_header Content-Length "";',
+    '        proxy_set_header Cookie "";',
+    '        proxy_set_header Authorization "";',
+    `        proxy_set_header ${WAKE_HEADER} "${sleep.token}";`,
+    `        proxy_set_header ${WAKE_URI_HEADER} $request_uri;`,
+    ...PANEL_ONLY_HEADERS.map((header) => `        proxy_hide_header ${header};`),
+    `        proxy_read_timeout ${WAKE_READ_TIMEOUT};`,
+    // nginx measures the body again in every location it passes through, and
+    // `location /` already took it: without this an upload to an app that
+    // sleeps would be a 413 here.
+    "        client_max_body_size 100m;",
+    ...(page ? ["        proxy_intercept_errors on;", `        error_page 502 504 =503 ${MAINTENANCE_PATH};`] : []),
+    "    }",
+  ];
+}
+
 function proxyLocation(input: SiteInput): string[] {
   const guard = guardLines(input);
   const maintenance = input.maintenance ?? null;
+  const sleep = input.sleep ?? null;
   // A planned maintenance: everyone gets the page, except the secret link's
   // cookie. `if` with nothing but `return` inside is the use nginx documents
   // as safe.
@@ -350,9 +439,27 @@ function proxyLocation(input: SiteInput): string[] {
     // Only nginx's own errors — refused, timed out, cut short, or the `return
     // 503` above: without `proxy_intercept_errors` an error page the app
     // sends itself goes through untouched. As 503, so search engines wait.
-    ...(maintenance ? [`        error_page 502 503 504 =503 ${MAINTENANCE_PATH};`] : []),
+    ...(sleep ? sleepErrorPages(maintenance !== null) : maintenance ? [`        error_page 502 503 504 =503 ${MAINTENANCE_PATH};`] : []),
     "    }",
     ...(maintenance ? maintenanceLocations(input, maintenance, guard) : []),
+    ...(sleep ? wakeLocation(sleep, maintenance !== null, guard) : []),
+  ];
+}
+
+/**
+ * `location /`'s error pages when the app sleeps: nginx's own 502 and 504 —
+ * nobody at the app's port — go to the panel, whatever answer it gives
+ * (`=` keeps the panel's status); the planned maintenance's 503 still goes to
+ * its page. `recursive_error_pages` here, at the first hop: nginx decides
+ * whether a second error page may follow by the location where the first one
+ * happened, and the second is the panel not answering either, turned into the
+ * maintenance page in the wake's location.
+ */
+function sleepErrorPages(page: boolean): string[] {
+  return [
+    "        recursive_error_pages on;",
+    `        error_page 502 504 = ${WAKE_PATH};`,
+    ...(page ? [`        error_page 503 =503 ${MAINTENANCE_PATH};`] : []),
   ];
 }
 

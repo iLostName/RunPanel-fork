@@ -102,6 +102,12 @@ export interface ProjectsTable {
   restart_last_result: string | null;
   /** Set by the status sweep on a stop nobody asked for; cleared by every start, stop and deploy. */
   crashed_at: string | null;
+  /**
+   * When the sleep stopped the app (migration 059): a sleeping app is
+   * `status = 'stopped'` with this set — `isAsleep` in lib/sleep.ts. Cleared,
+   * like `crashed_at`, by every start, stop by hand and deploy.
+   */
+  asleep_since: string | null;
   /** 0 | 1 */
   auto_deploy: number;
   webhook_secret: string;
@@ -1393,6 +1399,29 @@ export interface TrafficSketchesTable {
   registers: string;
 }
 
+/** A project's sleep: the switch, its token and its counters — see migration 059 and `lib/sleep.ts`. */
+export interface ProjectSleepTable {
+  project_id: string;
+  /** 0 | 1 */
+  enabled: number;
+  /** One of `SLEEP_MINUTES`. */
+  idle_minutes: number;
+  /** What nginx sends with every wake. */
+  wake_token: string;
+  last_sleep_at: string | null;
+  last_wake_at: string | null;
+  last_wake_ms: number | null;
+  /** `YYYY-MM-DD` in the panel's zone: the day `wakes_count` counts. */
+  wakes_day: string | null;
+  wakes_count: number;
+  /** Wakes that failed in a row. */
+  wake_failures: number;
+  /** The earliest a request may try to wake it again, after a failure. */
+  next_wake_at: string | null;
+  last_error: string | null;
+  updated_at: string;
+}
+
 /** When a person last reached the project: bots and the panel's own page left out. */
 export interface ProjectTrafficTable {
   project_id: string;
@@ -1473,6 +1502,7 @@ export interface Database {
   traffic_files: TrafficFilesTable;
   traffic_sketches: TrafficSketchesTable;
   project_traffic: ProjectTrafficTable;
+  project_sleep: ProjectSleepTable;
   uptime_incidents: UptimeIncidentsTable;
   project_tasks: ProjectTasksTable;
   project_task_runs: ProjectTaskRunsTable;

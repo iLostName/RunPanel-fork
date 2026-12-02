@@ -147,8 +147,9 @@ async function runSweep(): Promise<ReconcileStatusResult> {
       // scheduled restart skips a target somebody stopped and gives one
       // attempt to a target that went away by itself. Cleared on the way back
       // up, so a target Docker's own restart policy revived is not treated as
-      // crashed at the next scheduled occurrence.
-      .set({ status: next, crashed_at: next === "stopped" ? nowIso() : null, updated_at: nowIso() })
+      // crashed at the next scheduled occurrence. Neither direction is a
+      // sleep: found up it is awake, found down it crashed.
+      .set({ status: next, crashed_at: next === "stopped" ? nowIso() : null, asleep_since: null, updated_at: nowIso() })
       .where("id", "=", project.id)
       // Only if nothing has moved the row since it was read. A deploy that
       // started while the drivers were being asked has already written

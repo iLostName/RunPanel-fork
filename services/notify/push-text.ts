@@ -158,6 +158,10 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
               : `Non si è fatto sentire${event.expected ? `: atteso alle ${event.expected}` : ""}.`;
       return text(message.title, `${said} Te lo dico di nuovo quando torna regolare.`);
     }
+    case "project.wake_failed":
+      return event.up
+        ? text(message.title, "Si è svegliata di nuovo alla prima visita.")
+        : text(message.title, "Una visita ha provato a svegliarla e non è ripartita. Il pannello riprova da solo.");
   }
 }
 

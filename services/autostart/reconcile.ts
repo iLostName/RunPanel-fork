@@ -8,6 +8,7 @@ import {
 import { listenPort, readAccess } from "@/lib/access-columns";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { stoppedOnPurpose } from "@/lib/scheduled-restart";
+import { isAsleep } from "@/lib/sleep";
 import { waitForHealthy } from "../deploy-steps";
 import { getDb } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -98,6 +99,8 @@ interface Candidate {
   delaySeconds: number;
   waitHealthy: boolean;
   stoppedOnPurpose: boolean;
+  /** Projects only: stopped by its sleep (lib/sleep.ts), which the first request undoes. */
+  asleep?: boolean;
   /** Services only. */
   containerName?: string;
   engine?: string;
@@ -144,6 +147,7 @@ async function candidates(): Promise<Candidate[]> {
       delaySeconds: settings.delaySeconds,
       waitHealthy: settings.waitHealthy,
       stoppedOnPurpose: stoppedOnPurpose({ status: project.status, crashedAt: project.crashed_at }),
+      asleep: isAsleep(project),
       slug: project.slug,
       runtime: project.runtime_type,
     });
@@ -241,6 +245,11 @@ async function handle(
     if (running) {
       // Almost always the case: Docker's own restart policy got there first.
       return { ...base, action: "already-running", detail: "Era già in esecuzione" };
+    }
+
+    // Asleep before the reboot, asleep after it: the first request wakes it.
+    if (candidate.asleep) {
+      return { ...base, action: "skipped", detail: "Dormiente: si sveglia alla prima richiesta" };
     }
 
     // Autostart undoes what a reboot did, not what an operator did: the same line

@@ -51,6 +51,7 @@ const PENDING_SECTION: Record<string, SettingsSectionId> = {
   "one-time": "build",
   previews: "previews",
   "preview-env": "previews",
+  sleep: "resources",
 };
 
 /**
@@ -206,7 +207,14 @@ export function SettingsTab({
           <NetworkSection form={form} project={project} onProjectChange={onProjectChange} />
         </div>
         <div {...show("resources")}>
-          <ResourcesSection form={form} project={project} onRefresh={onRefresh} operationLines={operationLines} />
+          <ResourcesSection
+            form={form}
+            project={project}
+            onRefresh={onRefresh}
+            operationLines={operationLines}
+            registerPending={registerPending}
+            onGoToSection={setSection}
+          />
         </div>
         <div {...show("automations")}>
           <AutomationsSection form={form} project={project} onProjectChange={onProjectChange} />

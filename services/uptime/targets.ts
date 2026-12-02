@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { upstreamPort, type AccessRow } from "@/lib/access-columns";
+import { notRunningSkip } from "@/lib/uptime-math";
 
 /**
  * Which apps the uptime check asks, and where.
@@ -17,7 +18,8 @@ import { upstreamPort, type AccessRow } from "@/lib/access-columns";
  * not have to redeploy for the check to follow.
  */
 
-export type UptimeSkip = "disabled" | "no-port" | "not-running";
+/** `asleep`: stopped by its sleep (lib/sleep.ts) — the check is on 127.0.0.1 and never wakes it. */
+export type UptimeSkip = "disabled" | "no-port" | "not-running" | "asleep";
 
 export interface UptimeTarget {
   projectId: string;
@@ -44,6 +46,8 @@ export interface PlannableProject extends AccessRow {
   port: number | null;
   /** Set for a project deployed without downtime: where its live container is published. */
   live_port?: number | null;
+  /** Set while the app sleeps (lib/sleep.ts). */
+  asleep_since?: string | null;
   builder_config: string;
 }
 
@@ -80,6 +84,6 @@ export function planFor(project: PlannableProject, resolvedContract: string | nu
 
   if (!running.enabled || !current.enabled) return { ...base, target: null, skip: "disabled" };
   if (!port) return { ...base, target: null, skip: "no-port" };
-  if (!isWatchedStatus(project.status)) return { ...base, target: null, skip: "not-running" };
+  if (!isWatchedStatus(project.status)) return { ...base, target: null, skip: notRunningSkip(project) };
   return { ...base, skip: null, target: { projectId: project.id, name: project.name, port, path, expectStatus } };
 }

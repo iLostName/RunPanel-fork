@@ -71,8 +71,9 @@ export async function POST(request: NextRequest, { params }: Params) {
         await db
           .updateTable("projects")
           // A stop that was asked for: not a crash, so the scheduled restart
-          // leaves the project alone.
-          .set({ status: "stopped", crashed_at: null, updated_at: nowIso() })
+          // leaves the project alone — and not its sleep either, so no
+          // request wakes it up again.
+          .set({ status: "stopped", crashed_at: null, asleep_since: null, updated_at: nowIso() })
           .where("id", "=", projectId)
           .execute();
         return true;

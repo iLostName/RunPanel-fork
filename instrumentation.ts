@@ -228,6 +228,12 @@ export async function register() {
   const { startPreviewSweeper } = await import("./services/previews");
   startPreviewSweeper();
 
+  // Apps that sleep: once a minute, the ones on whose names nobody came for
+  // their minutes are stopped. Never without fresh traffic data, an open
+  // connection or the wake in nginx: see lib/sleep.ts.
+  const { startSleepSweeper } = await import("./services/sleep/sweeper");
+  startSleepSweeper();
+
   // The same question asked about the panel itself. It only ever *asks*: an
   // update is applied when somebody presses the button, never on a timer, since
   // nobody asks for the thing they are looking at to restart underneath them.

@@ -246,7 +246,7 @@ export type PublicState = "up" | "down" | "maintenance" | "unknown";
  * nothing beyond them reaches the output.
  */
 export interface ProjectStatusInput {
-  /** `projects.status`: running, stopped, deploying, error. */
+  /** `projects.status`: running, stopped, deploying, error — or `sleeping` for one stopped by its sleep. */
   status: string;
   /** Whether the uptime check asks this app now (`planFor(...).target !== null`). */
   watched: boolean;
@@ -294,6 +294,9 @@ export interface PublicProjectStatus {
  * more nervous than the notifications.
  */
 export function publicState(input: Pick<ProjectStatusInput, "status" | "watched" | "last" | "open">): PublicState {
+  // Asleep (lib/sleep.ts, `displayStatus`): working, as far as a visitor can
+  // tell — the first visit wakes it in a few seconds.
+  if (input.status === "sleeping") return "up";
   if (input.status === "deploying") return "maintenance";
   if (input.status === "stopped" || input.status === "error") return "down";
   if (!input.watched) return "unknown";

@@ -17,7 +17,7 @@ The panel never runs `systemctl start`, which would put a second panel on the sa
 
 The page also checks what a reboot really needs: Docker enabled at boot (**Abilita** button) and PM2's process list saved (**pm2 save** button) when PM2 runs at least one app. Without them, after a reboot the panel comes back and the apps do not.
 
-After a reboot, what was on and what stopped by itself comes back. A project or service stopped by hand stays stopped.
+After a reboot, what was on and what stopped by itself comes back. A project or service stopped by hand stays stopped, and an [app that sleeps](domains.md#apps-that-sleep) stays asleep: the first visit wakes it.
 
 Every project and service has a switch, an order, a delay and whether to wait for it to be ready before moving on, at most one minute: a service when its engine answers, a project when it passes the health check of its last deploy (or, with the health check off, when the process is up). By default services come back and are waited for, projects do not; services always start before projects. At boot the panel waits 20 seconds for Docker to restart what it knows about, then starts only what is still down, 2 seconds apart, never triggering a build. **Simula** (simulate) shows what it would do, **Esegui ora** (run now) does it.
 
@@ -35,6 +35,7 @@ At the scheduled time:
 - **Stopped by you**: left stopped.
 - **Crashed on its own**: **one attempt** to bring it back, retried only if it comes up and falls again.
 - **Deploy in progress** or **last deploy failed**: skipped.
+- **Dormiente** (asleep): skipped, without waking it. The first visit wakes it.
 
 The page shows the last occurrence and what it did. If the panel was off at the scheduled time, the restart happens once as soon as it is back, even if several were missed. With notifications on, every restart performed or failed sends a message; skips do not.
 
@@ -99,7 +100,7 @@ It is set up in **Impostazioni › Generale › Pagina di stato pubblica** (sett
 
 - **Indirizzo** (address): `<panel address>/status/<path>`. The proposed path is random, twelve letters and digits, so only people given the link find the page. You can pick a memorable one, such as `stato`, but then anyone can reach it by guessing. **Nuovo indirizzo** (new address) generates another one: the old one stops working when you save. The page answers wherever the panel does, its HTTPS address included, and the link to copy uses the panel's public address when one is set.
 - **Titolo** and **messaggio** (title and message): the message is optional and shown at the top of the page as typed, for instance to announce maintenance.
-- **Progetti** (projects): which ones appear, in what order and under what name. The proposed name is the project's name in the panel: you confirm or change it, and from then on it stays what you wrote, even if the project is renamed. Next to a project the check does not ask (health check off, no port, app stopped) the panel says what the page will show.
+- **Progetti** (projects): which ones appear, in what order and under what name. The proposed name is the project's name in the panel: you confirm or change it, and from then on it stays what you wrote, even if the project is renamed. Next to a project the check does not ask (health check off, no port, app stopped) the panel says what the page will show. An [app that sleeps](domains.md#apps-that-sleep) shows as **Operativo** (operational): the first visit wakes it.
 - **Motori di ricerca** (search engines): off by default; the page asks not to be indexed.
 
 The page says in one sentence how things are and, for each project, its state (**Operativo** — up, **Non risponde** — not answering, **In aggiornamento** — being updated, during a deploy or a restart, **Nessun dato** — no data, when there are no recent checks), uptime over the last 24 hours and 30 days, one bar per day, and the outages of the last 30 days with start, end and length. Times are in the panel's time zone, which the page names. It never shows the projects' internal names, ports, paths, addresses, servers or the technical reason for an outage: only the title, the message and the names you wrote. It works on a phone, light and dark, and without JavaScript.

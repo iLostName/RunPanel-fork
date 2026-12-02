@@ -169,6 +169,7 @@ export async function run({ repoRoot }) {
     "metrics.high": { key: "metrics.high", up: false, scope: "project", name: "api", metric: "memory", percent: 93, peak: 97, durationMs: null, projectId: "p1" },
     "task.failed": { key: "task.failed", up: false, project: "Shop", task: "Pulizia", outcome: `spawn ${SECRET}`, exitCode: 1, detail: `Error: ${SECRET}`, failures: 3, durationMs: 1200, projectId: "p1", taskId: "t1" },
     "heartbeat.down": { key: "heartbeat.down", up: false, name: "Backup notte", project: "Shop", cause: "skipped", reason: `errore: ${SECRET}`, expected: "03:00", grace: "15 min", lastPingAt: null, durationMs: null, projectId: "p1", taskId: "t1" },
+    "project.wake_failed": { key: "project.wake_failed", up: false, name: "Shop", error: `docker: ${SECRET}`, failures: 1, nextTryAt: "2026-12-02T10:01:00.000Z", projectId: "p1" },
   };
   r.check("every event of the catalogue has a sample here", NOTIFY_EVENTS.every((key) => key in samples), NOTIFY_EVENTS.filter((key) => !(key in samples)).join(", "));
   for (const event of Object.values(samples)) {

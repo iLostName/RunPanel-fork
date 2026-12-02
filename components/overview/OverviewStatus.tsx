@@ -8,11 +8,14 @@ import { useCan } from "@/lib/hooks/useMe";
 import { useNode, useNodeApi } from "@/lib/hooks/useNode";
 import { serviceDisplayName } from "@/lib/service-name";
 import { engineLabel } from "@/lib/labels";
+import { isAsleep } from "@/lib/sleep";
 
 interface ProjectLike {
   id: string;
   name: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts): online all the same, the first visit wakes it. */
+  asleepSince?: string | null;
   memberId: string;
 }
 
@@ -102,7 +105,8 @@ export function OverviewStatus({
     });
   }
 
-  const online = projects.filter((p) => p.status === "running").length;
+  // An app that sleeps answers its first visit: it is online too.
+  const online = projects.filter((p) => p.status === "running" || isAsleep(p)).length;
   const runningServices = services.filter((s) => s.status === "running").length;
   const summary = [
     projects.length > 0 ? `${online} di ${projects.length} ${projects.length === 1 ? "progetto online" : "progetti online"}` : null,

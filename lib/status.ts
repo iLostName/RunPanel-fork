@@ -25,13 +25,16 @@ export type KnownStatus =
   | "skipped"
   | "waiting"
   | "uploading"
-  | "unreachable";
+  | "unreachable"
+  | "sleeping";
 
 interface StatusMeta {
   tone: StatusTone;
   label: string;
   /** Whether the indicator should pulse — reserved for genuinely in-flight states. */
   active?: boolean;
+  /** Drawn in place of the dot, for a state that is not simply on or off. */
+  icon?: string;
 }
 
 const STATUS_META: Record<KnownStatus, StatusMeta> = {
@@ -64,7 +67,21 @@ const STATUS_META: Record<KnownStatus, StatusMeta> = {
   // Not a state of the project: the server holding it did not answer, so this
   // is the last thing known about it.
   unreachable: { tone: "danger", label: "Non raggiungibile" },
+  // Not a status the store or the API holds either: a project that is
+  // `stopped` by its sleep reads as this (`displayStatus`). Neutral, not a
+  // warning: it is what the owner asked for, and the first visit wakes it.
+  sleeping: { tone: "neutral", label: "Dormiente", icon: "solar:moon-sleep-linear" },
 };
+
+/**
+ * The status to show for a project: its own, except that one stopped by its
+ * sleep (lib/sleep.ts) is "Dormiente". The API keeps saying `stopped` and adds
+ * when it fell asleep — `asleep_since` on the row, `asleepSince` in the
+ * answers — so a server on an older release, which sends neither, shows "Fermo".
+ */
+export function displayStatus(project: { status: string; asleep_since?: string | null; asleepSince?: string | null }): string {
+  return project.status === "stopped" && (project.asleep_since ?? project.asleepSince) ? "sleeping" : project.status;
+}
 
 /** What a start, stop or restart of a service reads as: the tokens are the API's, not the operator's. */
 const SERVICE_CONTROL = {

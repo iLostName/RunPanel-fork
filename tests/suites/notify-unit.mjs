@@ -209,6 +209,8 @@ export async function run({ repoRoot }) {
     { key: "heartbeat.down", up: false, name: p, project: p, cause: "skipped", reason: p, lastPingAt: null, durationMs: null, projectId: p, taskId: p },
     { key: "heartbeat.down", up: true, name: p, cause: null, lastPingAt: p, durationMs: 7_200_000, checkId: p },
     { key: "heartbeat.down", up: true, name: p, project: p, cause: null, lastPingAt: null, durationMs: null, projectId: p, taskId: p },
+    { key: "project.wake_failed", up: false, name: p, error: p, failures: 1, nextTryAt: "2026-12-02T10:01:00.000Z", projectId: p },
+    { key: "project.wake_failed", up: true, name: p, error: null, failures: 3, nextTryAt: null, projectId: p },
   ];
 
   const balanced = (s) => {

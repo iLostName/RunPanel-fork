@@ -187,6 +187,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // settings to say right after it is saved. Null without a folder set;
     // `found` null with nothing on disk yet.
     app_root: appRootOnDisk(project),
+    // Asleep (lib/sleep.ts): `status` stays `stopped` for every client that
+    // knows no other, and this says since when it sleeps instead.
+    asleepSince: project.status === "stopped" ? project.asleep_since : null,
   });
 }
 

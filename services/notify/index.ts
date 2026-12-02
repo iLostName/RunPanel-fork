@@ -95,7 +95,9 @@ function cooldownKey(event: NotifyEvent): string {
     case "uptime.down":
     case "task.failed":
     case "heartbeat.down":
-      // Never suppressed here. All four come in pairs — a warning and its
+    // A failed wake is said once a series and its way back once (services/sleep).
+    case "project.wake_failed":
+      // Never suppressed here. All five come in pairs — a warning and its
       // all-clear — and their senders damp flapping themselves (a hold and a
       // second threshold; a recovery announced only once it has lasted; a
       // streak announced once and then at most twice a day; one «giù» per

@@ -6,7 +6,7 @@ import { Button } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { ENVIRONMENT_LABEL } from "@/lib/environments";
 import { ENVIRONMENTS } from "@/lib/copy";
-import { statusMeta, TONE_DOT } from "@/lib/status";
+import { displayStatus, statusMeta, TONE_DOT } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { useServerHref } from "@/lib/hooks/useNode";
 import { PromoteDialog } from "./PromoteDialog";
@@ -40,7 +40,7 @@ export function EnvironmentSwitch({ project, family }: { project: Project; famil
         <ul className="border-border bg-surface flex w-max items-center gap-0.5 rounded-[var(--radius)] border p-0.5">
           {members.map((member) => {
             const current = member.id === project.id;
-            const meta = statusMeta(member.status);
+            const meta = statusMeta(displayStatus(member));
             return (
               <li key={member.id}>
                 <Link
