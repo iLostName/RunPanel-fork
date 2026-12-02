@@ -6,6 +6,7 @@ import { DatabaseForm } from "./_components/DatabaseForm";
 import { useServerHref } from "@/lib/hooks/useNode";
 import { useCrumbLabel } from "@/lib/hooks/useCrumbLabel";
 import { SUBPAGE_TITLES } from "@/lib/nav";
+import { isServiceType } from "@/lib/service-versions";
 
 /** The heading when the database is for a project: it is added to something. */
 const FOR_PROJECT = "Aggiungi un database";
@@ -26,6 +27,10 @@ export default function NewServicePage() {
   const searchParams = useSearchParams();
   const href = useServerHref();
   const projectId = searchParams.get("projectId") ?? "";
+  // A link that knows what is needed — a staging's copy of production's database — names the engine and its version.
+  const typeParam = searchParams.get("type");
+  const initialType = isServiceType(typeParam) ? typeParam : undefined;
+  const initialVersion = searchParams.get("version") ?? undefined;
   // The same page under another heading: the phone's bar says what the <h1> says.
   useCrumbLabel("new", projectId ? FOR_PROJECT : null);
 
@@ -40,7 +45,7 @@ export default function NewServicePage() {
             : { href: href("/services"), label: "Torna ai database" }
         }
       />
-      <DatabaseForm projectId={projectId || undefined} />
+      <DatabaseForm projectId={projectId || undefined} initialType={initialType} initialVersion={initialVersion} />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import type { AccessValue, GateValue } from "@/components/AccessSection";
 import type { DeployPhase } from "@/lib/deploy-phases";
 import type { CiState } from "@/lib/ci-gate";
+import type { CopyRule } from "@/lib/data-copy/rules";
 
 /**
  * A command waiting to run once, at a chosen point of the next deploy.
@@ -338,5 +339,79 @@ export interface SleepResponse {
   sleepAt: number | null;
   wait: { reason: string; text: string } | null;
   applied?: { ok: boolean; message: string } | null;
+}
+
+/** A database a copy of production's data reads from or writes into (services/data-copy). */
+export interface DataCopyDatabase {
+  id: string;
+  name: string;
+  serviceName: string;
+  type: string;
+  engine: string;
+  version: string;
+  status: string;
+  family: string | null;
+  rulesApply: boolean;
+  database: string | null;
+  databases: string[];
+}
+
+/** One copy, as `GET …/data-copy/{copyId}` describes it. Never a value of the data. */
+export interface DataCopyRun {
+  id: string;
+  sourceName: string;
+  targetName: string;
+  sourceDatabase: string | null;
+  targetDatabase: string | null;
+  status: "running" | "success" | "failed" | "cancelled";
+  phase: string;
+  plain: boolean;
+  bytesTotal: number | null;
+  bytesDone: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  outcome: string | null;
+  counts: { rules: { label: string; action: string; count: number }[]; tables: { label: string; rows: number; removed: number }[] } | null;
+  log?: string | null;
+}
+
+/** `GET /api/projects/{id}/data-copy`. */
+export interface DataCopyOverview {
+  environment: { id: string; name: string; kind: "staging" | "preview" | null };
+  production: { id: string; name: string } | null;
+  blocker: string | null;
+  sources: DataCopyDatabase[];
+  targets: DataCopyDatabase[];
+  ruleSets: { serviceId: string; database: string; rules: CopyRule[]; hash: string; updatedAt: string | null }[];
+  copies: DataCopyRun[];
+  busy: { mine: boolean } | null;
+  readsProduction: { key: string; service: string }[];
+  limit: { maxBytes: number; setting: string | null; canChange: boolean };
+}
+
+/** `POST /api/projects/{id}/data-copy/preview`: what a copy would do, nothing written. */
+export interface DataCopyPreview {
+  rulesApply: boolean;
+  plainWarning: string | null;
+  tables: { schema: string; name: string; rows: number | null; columns: { name: string; type: string; kind: string; nullable: boolean; unique: boolean }[] }[];
+  truncated: boolean;
+  suggestions: CopyRule[];
+  rules: {
+    index: number;
+    rule: CopyRule;
+    rows: number | null;
+    problems: string[];
+    samples?: { before: string; after: string }[];
+  }[];
+  foreignKeys: { message: string; blocking: boolean }[];
+  plain: { key: string; label: string; kind: string }[];
+  missingExtensions: string[];
+  estimate: { bytes: number | null; text: string; problem: string | null };
+  rulesHash: string;
+  errors: string[];
+  warnings: string[];
+  canStart: boolean;
+  samplesShown: boolean;
 }
 

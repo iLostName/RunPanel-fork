@@ -53,14 +53,23 @@ function unknownEngineOnServer(data: unknown): boolean {
  * filled with values that work: a free port, the local networks, generated
  * credentials. Expert mode opens it by default.
  */
-export function DatabaseForm({ projectId }: { projectId?: string }) {
+export function DatabaseForm({
+  projectId,
+  initialType,
+  initialVersion,
+}: {
+  projectId?: string;
+  /** Preselected, for a link that knows what is needed: a staging's copy of production's database. */
+  initialType?: ServiceType;
+  initialVersion?: string;
+}) {
   const api = useNodeApi();
   const href = useServerHref();
   const { current, isRemote } = useNode();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
 
-  const [type, setType] = useState<ServiceType>("postgresql");
+  const [type, setType] = useState<ServiceType>(initialType ?? "postgresql");
   const [name, setName] = useState("");
   /*
     Seeded from the catalogue, not written out again. `chooseType` is the only
@@ -69,12 +78,16 @@ export function DatabaseForm({ projectId }: { projectId?: string }) {
     and presses nothing ends up creating, whatever the list says. It had been
     left at "16" while the list moved on.
   */
-  const [version, setVersion] = useState(databaseOption("postgresql").versions[0]);
+  const [version, setVersion] = useState(() => {
+    const versions = databaseOption(initialType ?? "postgresql").versions;
+    return initialVersion && versions.includes(initialVersion) ? initialVersion : versions[0];
+  });
   /** Null until typed: until then the port follows the engine and what is free. */
   const [portTyped, setPortTyped] = useState<string | null>(null);
-  const [user, setUser] = useState("runpanel");
+  const credentialled = databaseOption(initialType ?? "postgresql").credentialled;
+  const [user, setUser] = useState(credentialled ? "runpanel" : "");
   const [password, setPassword] = useState("");
-  const [database, setDatabase] = useState("runpanel_db");
+  const [database, setDatabase] = useState(credentialled ? "runpanel_db" : "0");
   const [restrict, setRestrict] = useState(false);
   const [projectChoice, setProject] = useState(projectId ?? "");
 
@@ -199,7 +212,11 @@ export function DatabaseForm({ projectId }: { projectId?: string }) {
         </ChoiceGroup>
 
         {/* Closed for whoever only needs «a database», open in expert mode. */}
-        <Advanced title="Altri motori" summary={MORE_OPTIONS.map((opt) => opt.label).join(", ")}>
+        <Advanced
+          title="Altri motori"
+          summary={MORE_OPTIONS.map((opt) => opt.label).join(", ")}
+          defaultExpanded={MORE_OPTIONS.some((opt) => opt.type === initialType) ? true : undefined}
+        >
           <ChoiceGroup label="Altri motori" className="grid-cols-1 sm:grid-cols-2">
             {MORE_OPTIONS.map((opt) => (
               <ChoiceCard
