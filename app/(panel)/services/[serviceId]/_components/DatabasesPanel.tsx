@@ -15,6 +15,7 @@ import { LoadError } from "@/components/ui/LoadError";
 import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { buildConnectionString } from "@/lib/service-env";
 import { engineLabel } from "@/lib/labels";
+import { serviceFamily } from "@/lib/service-versions";
 import { DATABASE_NAME_RULE } from "@/lib/validation";
 
 /**
@@ -67,12 +68,13 @@ export function DatabasesPanel({
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
 
-  if (type === "redis") {
+  // Redis and Valkey alike.
+  if (serviceFamily(type) === "redis") {
     return (
       <Panel className="space-y-3">
-        <PanelHeader title="Database" description="Come si separano i dati in Redis" />
+        <PanelHeader title="Database" description={`Come si separano i dati in ${engineLabel(type)}`} />
         <Hint>
-          Redis ha sedici database numerati da 0 a 15 e nessun nome: non c&apos;è niente da creare.
+          {engineLabel(type)} ha sedici database numerati da 0 a 15 e nessun nome: non c&apos;è niente da creare.
           Per usarne uno diverso cambia la cifra dopo l&apos;ultima <Code>/</Code> in{" "}
           <Code>{envKey}</Code> — <Code>…/0</Code> diventa <Code>…/1</Code>. Sono comunque lo stesso
           processo e la stessa memoria.

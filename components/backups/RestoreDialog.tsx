@@ -12,6 +12,7 @@ import { useResource } from "@/lib/hooks/useResource";
 import { formatBytes, formatWhen } from "@/lib/format";
 import type { ArtifactView, DestinationView, RunEncryption, TargetCatalog } from "./types";
 import { serviceDisplayName } from "@/lib/service-name";
+import { canRestoreInto, engineName, serviceFamily } from "@/lib/service-versions";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 
 /**
@@ -40,7 +41,7 @@ export const KIND_LABELS: Record<string, string> = {
 function consequence(artifact: ArtifactView, target: string): string {
   switch (artifact.kind) {
     case "service-db":
-      return artifact.meta?.engine === "redis"
+      return serviceFamily(String(artifact.meta?.engine ?? "")) === "redis"
         ? `I dati di ${target} vengono sostituiti; il database si ferma per qualche secondo.`
         : `I database di ${target} tornano come nel backup. Se un'app li usa, si ferma e riparte alla fine.`;
     case "project-volume":
@@ -110,8 +111,9 @@ export function RestoreDialog({
   function optionsFor(artifact: ArtifactView) {
     if (artifact.kind === "service-db") {
       const engine = String(artifact.meta?.engine ?? "");
+      // The same engine, or a Valkey for a Redis backup: see `canRestoreInto`.
       return (catalog.data?.services ?? [])
-        .filter((service) => !engine || service.type === engine)
+        .filter((service) => !engine || canRestoreInto(engine, service.type))
         .map((service) => ({ id: service.id, label: `${serviceDisplayName(service)} (${service.type})` }));
     }
     if (artifact.kind.startsWith("project-")) {
@@ -276,7 +278,7 @@ export function RestoreDialog({
                 {on && options.length === 0 && artifact.kind !== "panel-store" && catalog.data && (
                   <p className="text-danger mt-2 pl-6 text-xs">
                     {artifact.kind === "service-db"
-                      ? `Su questo server non c'è un database ${String(artifact.meta?.engine ?? "")} in cui ripristinarlo: crealo prima.`
+                      ? `Su questo server non c'è un database ${engineName(String(artifact.meta?.engine ?? ""))} in cui ripristinarlo: crealo prima.`
                       : "Su questo server non c'è un progetto in cui ripristinarlo: crealo prima."}
                   </p>
                 )}

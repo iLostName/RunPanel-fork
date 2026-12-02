@@ -6,6 +6,7 @@ import { uploadProjectZip } from "@/lib/upload";
 import { firstFreePort } from "@/lib/ports";
 import { configureBody, launchSteps, type LaunchStep } from "@/lib/new-project-plan";
 import { databaseOption } from "@/app/(panel)/services/new/_data/catalog";
+import { serviceFamily } from "@/lib/service-versions";
 import type { LaunchRequest } from "./ReviewStep";
 import type { PickedSource } from "./types";
 
@@ -44,7 +45,7 @@ async function errorOf(res: Response, fallback: string): Promise<string> {
 
 /** A service name from the project's slug: `mio-sito-db`, within the 38 characters names may have. */
 function databaseName(slug: string, type: string): string {
-  const suffix = type === "redis" ? "cache" : "db";
+  const suffix = serviceFamily(type) === "redis" ? "cache" : "db";
   const stem = slug.slice(0, 37 - suffix.length).replace(/[^a-z0-9_-]/g, "-").replace(/-+$/, "");
   return `${/^[a-z0-9]/.test(stem) ? stem : `p${stem}`}-${suffix}`;
 }

@@ -45,6 +45,7 @@ import { useCan, useMe } from "@/lib/hooks/useMe";
 import { useIsPhone } from "@/lib/hooks/useMediaQuery";
 import { serviceDisplayName } from "@/lib/service-name";
 import { deployCountLabel, engineLabel, engineWithVersion, runtimeLabel } from "@/lib/labels";
+import { engineIcon } from "@/lib/service-versions";
 import { Technical } from "@/components/ui/Technical";
 import { OverviewStatus } from "@/components/overview/OverviewStatus";
 import { SetupChecklist } from "@/components/overview/SetupChecklist";
@@ -133,13 +134,6 @@ function writeCollapsed(collapsed: Set<string>): void {
     /* nothing to do: the section still toggles, it just will not be remembered */
   }
 }
-
-const TYPE_ICONS: Record<string, string> = {
-  postgresql: "solar:database-linear",
-  mysql: "solar:database-linear",
-  mongodb: "solar:database-linear",
-  redis: "solar:bolt-linear",
-};
 
 /** A card links to what it shows, unless the server holding it is not answering. */
 function CardBody({ href, className, children }: { href: string | null; className: string; children: React.ReactNode }) {
@@ -265,7 +259,7 @@ const ServiceCard = memo(function ServiceCard({
         className="flex min-w-0 flex-1 items-center gap-3"
       >
         <Icon
-          icon={TYPE_ICONS[service.type] ?? "solar:database-linear"}
+          icon={engineIcon(service.type)}
           width={20}
           className="text-muted shrink-0"
           aria-hidden

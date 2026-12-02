@@ -20,6 +20,7 @@ import { serviceControlText } from "@/lib/status";
 import { SERVICE_ACTIONS, rowAllows, type Access } from "@/lib/authz";
 import { useCan } from "@/lib/hooks/useMe";
 import { serviceDisplayName } from "@/lib/service-name";
+import { engineIcon } from "@/lib/service-versions";
 import { useMemberApi, useServerHref } from "@/lib/hooks/useNode";
 import { useClusterList } from "@/lib/hooks/useClusterList";
 import { SUBPAGE_TITLES } from "@/lib/nav";
@@ -37,13 +38,6 @@ interface Service {
   access_mode: string | null;
   permission?: Access;
 }
-
-const TYPE_ICONS: Record<string, string> = {
-  postgresql: "solar:database-linear",
-  mysql: "solar:database-linear",
-  mongodb: "solar:database-linear",
-  redis: "solar:bolt-linear",
-};
 
 const ServiceRow = memo(function ServiceRow({
   service,
@@ -64,7 +58,7 @@ const ServiceRow = memo(function ServiceRow({
     // does (`ListRow`), with the buttons lifted above the link.
     <Panel interactive padding="compact" className="flex items-center gap-3 max-md:relative max-md:active:bg-surface-hover">
       <Icon
-        icon={TYPE_ICONS[service.type] ?? "solar:database-linear"}
+        icon={engineIcon(service.type)}
         width={20}
         className="text-muted shrink-0"
         aria-hidden
