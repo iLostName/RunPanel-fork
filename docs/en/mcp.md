@@ -48,22 +48,6 @@ With `list_endpoints` + `api_get` / `api_request` Claude reaches the whole panel
 
 ## Notes
 
-Every project has a **Notes** tab ("Appunti"): things to fix, to add or to keep in mind, written the way you would tell whoever has to do them — from a phone too, while trying the site. The first line is the title; **Urgent** puts a note on top. Whoever manages the project writes them; whoever only sees it reads them. Staging and previews show production's.
-
-An assistant connected over MCP reads them and does them in the code. In Claude Code, opened in the project's folder:
-
-```text
-/mcp__runpanel__appunti
-```
-
-(`runpanel` is the name given to the server with `claude mcp add`: with another name, the command changes accordingly.) That is the MCP server's `appunti` prompt: it tells the assistant to find the project from the repository's address (`git remote get-url origin`), to take the notes in order (first the ones left half done, then the ones to do, urgent first) and, for each, to mark it **In progress**, do it and close it as **Done** with a reply saying what changed. A note that cannot be done as written goes to **Needs an answer** with the question: answer by editing its text and it is back to do. The assistant does not commit, push or deploy unless you ask. You can pass the project's name (`/mcp__runpanel__appunti Shop`), or ask in words: "read the notes of Shop on RunPanel and do them".
-
-The tab refreshes by itself while the assistant works, and a reply carries the name of the token that wrote it (for example *Claude Code (anna@example.com)*). With a read-only token the assistant can read the notes but not update them, and reports in the chat instead. Notes are instructions for whoever works on the code: writing one needs the right to manage the project, and the assistant asks before anything destructive or outside the project. They are part of the project's backups.
-
-Over the API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/name` (every project, or the one of a repository), and `POST`, `PATCH`, `DELETE` on a single note.
-
-## Notes
-
 Every project has an **Appunti** (notes) tab: things to fix (**Da sistemare**), to add (**Da aggiungere**) or to keep in mind (**Nota**), written the way you would tell whoever has to do them — from a phone too, while trying the site. The first line is the title; **Urgente** (urgent) puts a note on top. Whoever manages the project writes them; whoever only sees it reads them. Staging and previews show production's.
 
 An assistant connected over MCP reads them and does them in the code. In Claude Code, opened in the project's folder:
@@ -77,6 +61,18 @@ That is the MCP server's `appunti` prompt: it tells the assistant to find the pr
 The tab refreshes by itself while the assistant works, and a reply carries the name of the token that wrote it (for example *Claude Code (anna@example.com)*). With a read-only token the assistant can read the notes but not update them, and reports in the chat instead. Notes are instructions for whoever works on the code: writing one needs the right to manage the project, and the assistant asks before anything destructive or outside the project. They are part of the project's backups.
 
 Over the API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/name` (every project, or the one of a repository), and `POST`, `PATCH`, `DELETE` on a single note.
+
+### When a deploy fails
+
+A failed deploy opens a **Da sistemare** (to fix) note signed **RunPanel**, with what it takes to fix it: a title with the cause ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), environment and branch, commit and message, the phase, the error, the last 30 lines of the log, the panel's suggestion, the link to the deploys and the count ("3 tentativi falliti dal 2 dic alle 10:12"). It is **Urgente** when it is production and the app is down.
+
+- While it is open, every new failure updates the same note; one in **Serve una risposta** is back to do. Production and staging each have their own.
+- The first deploy of the branch that works closes it as **Fatto**, with the reply "Risolto: il deploy di def5678 è riuscito il 2 dic alle 11:03." A rebuild, or a project held at a commit, does not close it.
+- Causes fixed in the panel rather than in the code — a variable that does not resolve or is missing, a repository the panel cannot read, a branch that does not exist, the start command, memory, no code or no app folder — open a **Nota** instead, saying "Da sistemare nel pannello, non nel codice": the assistant does not touch the code for them.
+- No note for a cancelled deploy, for previews, or for pushes that never became a deploy (red CI, no watched folder touched).
+- Before the error, the commit and the log go into the note, the panel takes out every value of the project's variables at least 8 characters long, the linked databases' passwords and private keys. The whole log stays with the deploy: the assistant reads it with `get_deployment` and the note's `deploymentId`.
+
+The choice is in the Appunti tab, **Apri un appunto quando un deploy fallisce** (open a note when a deploy fails): **Automatico** (the default: on once the project has a note a person wrote), **Sempre** (always) or **Mai** (never). At most 500 notes per project: past that, the panel opens no more. RunPanel's notes are not in the activity log, like everything the panel does by itself; expert mode shows the deploy's id. Over the API: `deployNotes: "auto" | "on" | "off"` in `PATCH /api/projects/{id}`, and every note carries `origin: "deploy"` and `deploymentId`.
 
 ## API reference
 

@@ -105,6 +105,7 @@ What RunPanel needs to know to deploy a project. The fields are runtime-neutral 
 | `docker.network` / `hostname` / `capAdd` / `extraHosts` | `docker run` flags | not applicable |
 | `build.timeoutSec` / `nodeOptions` | build time limit (default 900 s) and Node options | same |
 | `repo.root` / `repo.watch` | panel-only: the [app folder](#monorepo-the-app-folder) (default context and Dockerfile) and the [watched folders](automation.md#watched-folders) | the folder install, build, start and release run from; the watched folders |
+| `variables.required` / `variables.optional` | names only: the [variables the code expects](#missing-variables) on top of the `.env.example` ones (`required`), and those that never stop a deploy (`optional`) | same |
 
 For **Compose**, commands, variables and the health check apply; restart policy, limits, network and `envFile` are up to the compose file. `capAdd` and `extraHosts` have no field in the interface.
 
@@ -118,7 +119,8 @@ A repository can declare how it wants to be deployed:
   "commands": { "release": "npx prisma migrate deploy" },
   "envFile": { "enabled": true },
   "healthcheck": { "startPeriodSec": 45, "timeoutSec": 120 },
-  "runtime": { "restartPolicy": "unless-stopped", "memory": "2g" }
+  "runtime": { "restartPolicy": "unless-stopped", "memory": "2g" },
+  "variables": { "required": ["STRIPE_SECRET_KEY"], "optional": ["SENTRY_DSN"] }
 }
 ```
 
@@ -136,6 +138,20 @@ Managed in the **Variabili** (variables) tab and encrypted at rest. They apply f
 - Errors show on the row that is wrong, both those found before saving and those the server refuses.
 
 RunPanel adds `NODE_ENV=production` and, for native runtimes, `PORT` (3000 if not set). Variables from a [linked service](databases.md) take precedence over those with the same name: the tab lists them read-only under **Dai database collegati** (from the linked databases), with the database each comes from, and flags your variable that would be replaced.
+
+### Missing variables
+
+When the repository has a `.env.example` (or `.env.sample`, `.env.template`, looked for in the [app folder](#monorepo-the-app-folder) first, then at the root), the panel compares the names it lists with the variables the app really receives: its own, shared groups, inherited ones, linked databases, `PORT` and `NODE_ENV`, build arguments and, for native runtimes, the server's environment. Commented lines do not count; the comment above a name becomes its help. The contract can add names with `variables.required` and take names out of the block with `variables.optional`, from `runpanel.json` too.
+
+- **In the deploy log**, once the code is on disk, the `--- Variabili attese ---` section: "`.env.example`: 12 variabili, 10 presenti. Mancano STRIPE_SECRET_KEY, SMTP_URL: aggiungile nella scheda Variabili." The deploy goes on.
+- **In the Variabili tab**, the box "Il codice si aspetta 2 variabili che l'app non riceve" (the code expects 2 variables the app does not receive), read from the version online: **Aggiungi** (add) opens the row in the list with the name already written, **Aggiungi tutte** opens them all, **Ignora** (ignore) says the app does without. Ignored ones sit at the bottom, with **Ripristina** (restore). Once saved, the warning goes away without a deploy. The tab's name carries the count: "Variabili · 2 mancanti".
+- **Blocca il deploy se mancano** (stop the deploy when they are missing), under the box, is off. On, the deploy stops before building or stopping anything, with the error "Mancano 2 variabili richieste da .env.example — STRIPE_SECRET_KEY, SMTP_URL" and a button to the Variabili tab: the app online stays as it is.
+- A variable with an empty value is a warning, never a block. An inherited one that is [held back](environments.md) because it reads a production database counts as missing, with its reason.
+- The panel reads names only: the values in `.env.example` are never stored, logged or returned. At most 64 KB and 500 names.
+- In the new project wizard, when the repository has a `.env.example`, the **Variabili d'ambiente** step offers those names empty, with the file's comment, to fill in.
+- In expert mode the box says which file it read, the folder, the commit, and where each variable the app receives comes from (project, group, inherited, database, RunPanel, server, build).
+
+Without an example file and without `variables` in the contract, nothing changes. Over the API: `GET /api/projects/<id>/env/expected`, names only; the block and the ignored names with `PATCH /api/projects/<id>` and `envCheck: { block, ignore }`.
 
 ### Variables history
 

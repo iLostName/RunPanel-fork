@@ -103,6 +103,7 @@ Quello che a RunPanel serve sapere per distribuire un progetto. I campi sono neu
 | `docker.network` / `hostname` / `capAdd` / `extraHosts` | flag di `docker run` | non applicabile |
 | `build.timeoutSec` / `nodeOptions` | tempo massimo del build (default 900 s) e opzioni di Node | identico |
 | `repo.root` / `repo.watch` | solo dal pannello: la [cartella dell'app](#monorepo-la-cartella-dellapp) (contesto e Dockerfile di serie) e le [cartelle osservate](automation.md#cartelle-osservate) | la cartella da cui partono install, build, avvio e release; le cartelle osservate |
+| `variables.required` / `variables.optional` | solo nomi: le [variabili che il codice si aspetta](#variabili-mancanti) oltre a quelle di `.env.example` (`required`), e quelle che non fermano mai un deploy (`optional`) | identico |
 
 Per **Compose** valgono comandi, variabili e health check; policy di riavvio, limiti, rete e `envFile` li decide il compose file. `capAdd` ed `extraHosts` non hanno un campo nell'interfaccia.
 
@@ -116,7 +117,8 @@ Un repository può dichiarare come vuole essere distribuito:
   "commands": { "release": "npx prisma migrate deploy" },
   "envFile": { "enabled": true },
   "healthcheck": { "startPeriodSec": 45, "timeoutSec": 120 },
-  "runtime": { "restartPolicy": "unless-stopped", "memory": "2g" }
+  "runtime": { "restartPolicy": "unless-stopped", "memory": "2g" },
+  "variables": { "required": ["STRIPE_SECRET_KEY"], "optional": ["SENTRY_DSN"] }
 }
 ```
 
@@ -134,6 +136,20 @@ Si gestiscono nella scheda **Variabili** e sono cifrate a riposo. Valgono dal de
 - Gli errori compaiono sulla riga sbagliata, sia quelli trovati prima di salvare sia quelli che il server rifiuta.
 
 RunPanel aggiunge `NODE_ENV=production` e, per i runtime nativi, `PORT` (3000 se non indicata). Le variabili di un [servizio collegato](databases.md) prevalgono su quelle con lo stesso nome: la scheda le elenca in sola lettura sotto **Dai database collegati**, con il database da cui arrivano, e segna la tua variabile che verrebbe sostituita.
+
+### Variabili mancanti
+
+Se il repository ha un `.env.example` (oppure `.env.sample` o `.env.template`, cercato prima nella [cartella dell'app](#monorepo-la-cartella-dellapp) e poi nella radice), il pannello confronta i nomi che elenca con le variabili che l'app riceve davvero: le sue, i gruppi condivisi, quelle ereditate, i database collegati, `PORT` e `NODE_ENV`, gli argomenti di build e, per i runtime nativi, l'ambiente del server. Le righe commentate non contano; il commento sopra un nome diventa il suo aiuto. Il contratto può aggiungere nomi con `variables.required` e toglierne dal blocco con `variables.optional`, anche da `runpanel.json`.
+
+- **Nel log del deploy**, dopo che il codice è sul disco, la sezione `--- Variabili attese ---`: "`.env.example`: 12 variabili, 10 presenti. Mancano STRIPE_SECRET_KEY, SMTP_URL: aggiungile nella scheda Variabili." Il deploy continua.
+- **Nella scheda Variabili** il riquadro "Il codice si aspetta 2 variabili che l'app non riceve", letto dalla versione online: **Aggiungi** apre la riga nell'elenco con il nome già scritto, **Aggiungi tutte** le apre tutte, **Ignora** dice che l'app ne fa a meno. Le ignorate stanno in fondo, con **Ripristina**. Dopo il salvataggio l'avviso sparisce, senza bisogno di un deploy. Il nome della scheda porta il conto: "Variabili · 2 mancanti".
+- **Blocca il deploy se mancano**, sotto il riquadro, è spento. Acceso, il deploy si ferma prima di costruire o fermare qualsiasi cosa, con l'errore "Mancano 2 variabili richieste da .env.example — STRIPE_SECRET_KEY, SMTP_URL" e un bottone verso la scheda Variabili: l'app online resta com'è.
+- Una variabile con il valore vuoto è un avviso, mai un blocco. Una ereditata ma [trattenuta](environments.md) perché legge un database della produzione conta come mancante, con il suo motivo.
+- Il pannello legge solo i nomi: i valori di `.env.example` non vengono mai salvati, scritti nel log o restituiti. Al massimo 64 KB e 500 nomi.
+- Nel nuovo progetto, se il repository ha un `.env.example`, il passo **Variabili d'ambiente** propone quei nomi vuoti, con il commento del file, da completare.
+- In modalità esperto il riquadro dice quale file ha letto, la cartella, il commit e da dove arriva ogni variabile presente (progetto, gruppo, ereditata, database, RunPanel, server, build).
+
+Senza file d'esempio e senza `variables` nel contratto non cambia niente. Via API: `GET /api/projects/<id>/env/expected`, solo nomi; blocco e ignorate con `PATCH /api/projects/<id>` e `envCheck: { block, ignore }`.
 
 ### Cronologia delle variabili
 
