@@ -69,6 +69,19 @@ A project created from the wizard's list remembers the account that listed its r
 
 Precedence, from the bottom: the preset, then the repository's `runpanel.json`, then the panel's settings.
 
+## Monorepo: the app folder
+
+If the app lives in a subfolder of the repository, write it in **Impostazioni › Build e avvio › Cartella dell'app** (app folder), for example `apps/web` (in the new project wizard it is under **Personalizza**, with **Rileva in questa cartella** — detect in this folder — for a GitHub repository). Empty means the root, as always.
+
+- Install, build, start, the release command, the one-time commands and the `.env` file run from that folder; the rest of the repository stays on disk for the workspaces. A native project's scheduled tasks start there too.
+- `runpanel.json` and the preset are read from the app folder.
+- The package manager comes from the folder's lockfile or, when it has none, from the root's: a workspace manager almost always installs from the root by itself. Otherwise use the install command, for example `cd ../.. && pnpm install --frozen-lockfile`.
+- **Docker**: with nothing else set the build context is the folder and the Dockerfile is `<folder>/Dockerfile`. When `docker.context` or `docker.dockerfile` are set by the panel (API or an imported configuration) they stay relative to the root and win: that is the monorepo that builds with the whole repository as its context.
+- **Compose**: the compose file is looked for in the folder, which becomes the compose project directory.
+- The deploy checks that the folder exists in the commit and stays inside the repository (a link leading out of it is refused too); when it is missing, the deploy fails before building and says so. After saving, a line under the field says whether the folder is in the version online.
+
+To start the automatic deploy only when the app changes, see [Watched folders](automation.md#watched-folders).
+
 ## Where the files live
 
 A project's code lives in `data/repos/<slug>`. For a native project, the settings can move the folder to another disk with everything in it, `node_modules` and builds included, so it restarts without rebuilding. A link stays at the old place, and the original copy stays until you delete it.
@@ -91,6 +104,7 @@ What RunPanel needs to know to deploy a project. The fields are runtime-neutral 
 | `runtime.memory` / `cpus` / `shmSize` | container limits | `max_memory_restart` where applicable |
 | `docker.network` / `hostname` / `capAdd` / `extraHosts` | `docker run` flags | not applicable |
 | `build.timeoutSec` / `nodeOptions` | build time limit (default 900 s) and Node options | same |
+| `repo.root` / `repo.watch` | panel-only: the [app folder](#monorepo-the-app-folder) (default context and Dockerfile) and the [watched folders](automation.md#watched-folders) | the folder install, build, start and release run from; the watched folders |
 
 For **Compose**, commands, variables and the health check apply; restart policy, limits, network and `envFile` are up to the compose file. `capAdd` and `extraHosts` have no field in the interface.
 
@@ -110,7 +124,7 @@ A repository can declare how it wants to be deployed:
 
 Where both set a value the panel wins. An invalid file is ignored as a whole.
 
-Some fields are **panel-only** and are dropped when they come from the repository, with a line in the deploy log: `docker.mounts`, `docker.capAdd`, `docker.network`, `docker.extraHosts`, `docker.context`, `docker.dockerfile`, `docker.target`, `envFile.path`, `healthcheck.path`, `healthcheck.port`, `rollback.native` and `zeroDowntime`. They decide what the project reaches outside its container, where decrypted secrets are written, what the panel probes, which server folder a native app runs from and how the app is published on the host: a repository must not choose them for itself. For the same reason [one-time commands](automation.md#one-time-commands) are kept out of the contract.
+Some fields are **panel-only** and are dropped when they come from the repository, with a line in the deploy log: `docker.mounts`, `docker.capAdd`, `docker.network`, `docker.extraHosts`, `docker.context`, `docker.dockerfile`, `docker.target`, `envFile.path`, `healthcheck.path`, `healthcheck.port`, `rollback.native`, `zeroDowntime`, `repo.root` and `repo.watch`. They decide what the project reaches outside its container, where decrypted secrets are written, what the panel probes, which server folder a native app runs from, how the app is published on the host, what gets built and which pushes start a deploy: a repository must not choose them for itself. For the same reason [one-time commands](automation.md#one-time-commands) are kept out of the contract.
 
 ## Environment variables
 

@@ -189,7 +189,10 @@ const TOOLS: Tool[] = [
   tool({
     name: "get_deployment",
     title: "Get a deployment",
-    description: "One deployment's status and build log. Poll it after deploy_project until it is no longer pending/building.",
+    description:
+      "One deployment's status and build log. Poll it after deploy_project until it is no longer pending/building. " +
+      "'waiting' is a push (or a deploy asked with waitForCi) waiting for GitHub's checks to be green before its deploy starts — the app online is untouched meanwhile, and ci_state says how many checks are done. " +
+      "'skipped' is a push that was not deployed: the reason is in error_message (red CI, CI not finished in time, superseded by a newer push, no watched folder touched).",
     input: z.object({
       deploymentId: id("deployment"),
       tail: z.number().int().min(1).max(10000).optional().describe("Only the last N lines of the build log."),
@@ -242,11 +245,20 @@ const TOOLS: Tool[] = [
       projectId: id("project"),
       mode: z.enum(["deploy", "rebuild"]).default("deploy"),
       commitSha: z.string().regex(/^[0-9a-f]{7,40}$/i).optional().describe("Deploy and pin this commit (GitHub source, deploy mode only)."),
+      waitForCi: z
+        .boolean()
+        .optional()
+        .describe("Wait for GitHub's checks on the commit to be green, then deploy it (GitHub source, deploy mode only). The deployment is 'waiting' meanwhile."),
       server,
     }),
     write: true,
-    run: ({ projectId, mode, commitSha, server }, ctx) =>
-      call(ctx, { method: "POST", path: `/api/projects/${enc(projectId)}/deploy`, body: { mode, ...(commitSha ? { commitSha } : {}) }, server }),
+    run: ({ projectId, mode, commitSha, waitForCi, server }, ctx) =>
+      call(ctx, {
+        method: "POST",
+        path: `/api/projects/${enc(projectId)}/deploy`,
+        body: { mode, ...(commitSha ? { commitSha } : {}), ...(waitForCi ? { waitForCi: true } : {}) },
+        server,
+      }),
   }),
 
   tool({

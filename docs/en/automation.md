@@ -31,6 +31,39 @@ The interval is set under **Impostazioni › Pannello** (owner only), from 30 se
 
 The first round after turning it on **records** the current commit without deploying it: what arrives next is deployed. Each new commit gets one attempt: if its deploy fails, it is not retried until another commit arrives. Deploys started this way show in the history with the `poll` trigger. If the last check is older than three intervals, the section turns amber.
 
+## Waiting for the CI
+
+**Aspetta la CI** (wait for the CI), under *Come parte il deploy*, is off by default. On, an automatic deploy (webhook, polling) starts only when GitHub's checks on the commit are all green: GitHub Actions and other apps (check runs) and the commit statuses of an external CI. A manual deploy always starts at once.
+
+- The push shows at once in the **Deploy** tab as **In attesa della CI** (waiting for the CI), with "3 controlli su 5 finiti · scade alle 14:32" (3 of 5 checks done, expires at 14:32), and the project header says so next to the status, which does not change: the app online stays as it was. **Deploy adesso** (deploy now) skips the wait, **Annulla** (cancel) ends it.
+- **Green CI**: the same row becomes the deploy, of **exactly that commit**, even if the branch has moved on meanwhile. The log shows the wait first, then the build.
+- **Red CI**: the row becomes **Saltato** (skipped), with the failed checks ("La CI non è passata (test, lint)"), the link to GitHub and a "Deploy non eseguito" notification. **Deploy comunque** (deploy anyway), on the last skipped push, deploys it all the same.
+- **Time out** (*Tempo massimo*: 10, 30, 60 or 120 minutes, 30 by default): **Saltato**, with a notification.
+- **No checks** on the commit after 2 minutes: the deploy starts, with a line in the log.
+- A newer push supersedes the one waiting. A deploy that starts (even by hand) closes the project's waits; pinning the project to a commit or turning auto-deploy off closes them too, saying why.
+
+What decides is reading GitHub's API, every 20 seconds per waiting push: it works with polling too, behind NAT, and after a panel restart the wait resumes where it was. With the webhook, GitHub also sends `check_suite` and `status` events, which only make the read come sooner; those that concern no wait are not recorded in the history. The statuses the panel writes itself (`runpanel/*`, the previews') never count. With GitHub's rate limit exhausted the wait pauses until the reset, and the time limit keeps running meanwhile.
+
+The project's token has to read the CI: *Checks* and *Commit statuses* read permission (fine-grained token) or the `repo` scope (classic). Among the section's checks, **Il token legge la CI** verifies it; when it cannot, turning the wait on gives a warning, and every push ends **Saltato** with the reason after three refused reads — never a wait without end.
+
+Expert mode only: **Solo questi controlli** (only these checks: one name per line; empty, all of them — for optional checks that often fail), **Anche per le anteprime** (previews too: a push to a pull request waits for its CI before the preview is updated; the `runpanel/preview` status stays "In attesa della CI") and, on each waiting row, the list of checks with their state.
+
+From the project's **Altro** menu, **Deploy quando la CI è verde** (deploy when the CI is green) makes a manual deploy wait too: the head of the branch (or the commit the project is pinned to) waits for its checks like a push, and the outcome arrives as a notification. Staging copies the choice from production when it is created; **Promuovi** (promote) does not wait.
+
+## Watched folders
+
+In a monorepo, **Cartelle osservate** (watched folders, also in **Deploy automatico**) starts the automatic deploy only when the push changes at least one file a rule matches. Empty: every push, as always. A manual deploy always starts.
+
+One rule per line, from the repository's root: `apps/web/**`, `packages/ui/**`, `!**/*.md`. `**` is any number of folders, `*` part of a name, `?` one character; a folder or a file written without stars is itself and everything in it; `!` in front excludes. The last rule that matches decides, as in a `.gitignore`. **Usa la cartella dell'app** adds the [app folder](deploy.md#monorepo-the-app-folder). In expert mode, **Prova un percorso** (try a path) says whether a file would start the deploy and through which rule.
+
+- The changed files are compared with the **version online**. From the webhook they come from the push itself, when it starts from the version online, is not forced and has fewer than 2048 commits; otherwise, and always with polling, from GitHub's comparison (300 files at most, a renamed file counts with both names).
+- **When in doubt, it deploys**, with the reason in the log: no version online, a forced push on a different history, 300 files or more, 2048 commits or more, a GitHub error.
+- A skipped push is a **Saltato** row in the Deploy tab, with the reason ("Il push non tocca apps/web/** (14 file cambiati, es. apps/admin/src/x.ts)") and in its log the rules, the commit, how many files and the first 10; several skipped pushes in a row read as one row, "5 push saltati". In the webhook history the delivery reads as ignored, "no watched path changed". No notification is sent, and rows older than 7 days are deleted by themselves, except the last one.
+- It comes before the CI wait: a push that does not touch the app waits for no CI.
+- Previews: a pull request that touches none of the rules makes no preview (the whole pull request counts, from the commit it starts from); those already open stay.
+
+If the app uses shared packages outside its folder, add them to the rules, and the root lockfile too when the dependencies live there. The rules and the app folder are panel-only: a `runpanel.json` cannot change them.
+
 ## Going back to a commit
 
 The button next to **Deploy** opens the repository history: pick branch and commit, then **Distribuisci** (deploy). Use it when the latest commit broke the app.

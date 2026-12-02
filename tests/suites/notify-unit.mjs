@@ -34,7 +34,7 @@ export async function run({ repoRoot }) {
     backupWontFit,
     MAX_MESSAGE_LENGTH,
   } = await load("services", "notify", "messages.ts");
-  const { parseNotifyEvents, DEFAULT_NOTIFY_EVENTS, NOTIFY_GROUPS, NOTIFY_EVENTS } = await load(
+  const { parseNotifyEvents, DEFAULT_NOTIFY_EVENTS, NOTIFY_GROUPS, NOTIFY_EVENTS, passesFilter } = await load(
     "lib", "notify-events.ts"
   );
 
@@ -142,6 +142,17 @@ export async function run({ repoRoot }) {
       commitMessage: p,
       durationMs: 1,
       error: null,
+    },
+    {
+      key: "deploy.finished",
+      slug: p,
+      ok: false,
+      trigger: "webhook",
+      commitSha: "a".repeat(40),
+      commitMessage: p,
+      durationMs: null,
+      error: p,
+      ci: { outcome: "failed", failed: [p, p], link: p },
     },
     {
       key: "backup.finished",
@@ -331,6 +342,29 @@ export async function run({ repoRoot }) {
   r.check("a manual deploy that worked is not", shouldAnnounceDeploy("manual", true) === false);
   r.check("a manual deploy that failed is", shouldAnnounceDeploy("manual", false) === true);
   r.check("and so is an automatic failure", shouldAnnounceDeploy("poll", false) === true);
+  r.check("a manual deploy that waited for its CI is news when it works: whoever asked went away", shouldAnnounceDeploy("manual", true, true) === true);
+
+  // --- A push the CI kept from deploying (lib/ci-gate.ts) ------------------------------
+  const skippedByCi = describe({
+    key: "deploy.finished",
+    slug: "spanel",
+    ok: false,
+    trigger: "webhook",
+    commitSha: "4d480c77bd43af994d435e8437f9b4870a276172",
+    commitMessage: subject,
+    durationMs: null,
+    error: "La CI non è passata (test, lint)",
+    ci: { outcome: "failed", failed: ["test", "<lint>"], link: "https://github.com/acme/shop/runs/9" },
+  });
+  r.check("a push not deployed reads as a warning, not a failed deploy", skippedByCi.level === "warn" && skippedByCi.title === "Deploy non eseguito — spanel", `${skippedByCi.level} ${skippedByCi.title}`);
+  r.check("it says what the CI did and which checks failed, escaped", skippedByCi.body.includes("CI") && skippedByCi.body.includes("non è passata") && skippedByCi.body.includes("&lt;lint&gt;"), skippedByCi.body);
+  r.check("with a link to the first red check", skippedByCi.body.includes('href="https://github.com/acme/shop/runs/9"'), skippedByCi.body);
+  r.check("and that the app online is unchanged", skippedByCi.body.includes("non è cambiata"), skippedByCi.body);
+  const timedOut = describe({ key: "deploy.finished", slug: "spanel", ok: false, trigger: "poll", commitSha: null, commitMessage: null, durationMs: null, error: "x", ci: { outcome: "timeout", failed: [] } });
+  r.check("a CI that never finished says so, with no list of checks", timedOut.body.includes("non ha finito in tempo") && !timedOut.body.includes("Controlli falliti"), timedOut.body);
+  const unsafeLink = describe({ key: "deploy.finished", slug: "s", ok: false, trigger: "poll", commitSha: null, commitMessage: null, durationMs: null, error: "x", ci: { outcome: "failed", failed: ["t"], link: 'https://x.test/"onclick=1' } });
+  r.check("a link that is not one is shown as text", !unsafeLink.body.includes('href="https://x.test/"onclick'), unsafeLink.body);
+  r.check("the «only problems» filter lets it through", passesFilter("problems", skippedByCi.level, false) === true);
 
   // --- Backups: every outcome, including the good one ----------------------
   const backup = (status, extra = {}) =>

@@ -209,7 +209,7 @@ export function SettingsTab({
           <ResourcesSection form={form} project={project} onRefresh={onRefresh} operationLines={operationLines} />
         </div>
         <div {...show("automations")}>
-          <AutomationsSection project={project} onProjectChange={onProjectChange} />
+          <AutomationsSection form={form} project={project} onProjectChange={onProjectChange} />
         </div>
         {hasPreviews && (
           <div {...show("previews")}>

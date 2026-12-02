@@ -50,15 +50,17 @@ export function GeneralSection({ form, project }: { form: DeployForm; project: P
  * preview, and auto-deploy talks to GitHub as it is switched.
  */
 export function AutomationsSection({
+  form,
   project,
   onProjectChange,
 }: {
+  form: DeployForm;
   project: Project;
   onProjectChange: (update: Project | ((prev: Project) => Project)) => void;
 }) {
   return (
     <div className="space-y-4">
-      <WebhookSection project={project} onProjectChange={onProjectChange} />
+      <WebhookSection project={project} onProjectChange={onProjectChange} form={form} />
       <ScheduledRestart
         kind="project"
         id={project.id}

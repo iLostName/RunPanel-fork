@@ -13,6 +13,10 @@ import { formatRelative } from "@/lib/format";
 import { MSG } from "@/lib/copy";
 import type { Project } from "./types";
 import { useNodeApi } from "@/lib/hooks/useNode";
+import { CiWaitPanel } from "./settings/CiWaitPanel";
+import { WatchPathsPanel } from "./settings/WatchPathsPanel";
+import type { DeployForm } from "./settings/useDeployForm";
+import { parseCiSettings } from "@/lib/ci-gate";
 
 /**
  * Auto-deploy, and whether it is actually going to happen.
@@ -98,9 +102,12 @@ function deliveryDetail(delivery: PanelDelivery): string {
 export function WebhookSection({
   project,
   onProjectChange,
+  form,
 }: {
   project: Project;
   onProjectChange: (project: Project) => void;
+  /** The settings' form, for the watched folders: they are part of the deploy contract. */
+  form?: DeployForm;
 }) {
   const api = useNodeApi();
   const [status, setStatus] = useState<WebhookStatus | null>(null);
@@ -216,11 +223,13 @@ export function WebhookSection({
           : manual
             ? "Attivo · webhook da configurare a mano su GitHub"
             : "Attivo · webhook non collegato";
+  // Said in the line too: a push that waits is not one that goes at once.
+  const waitsForCi = Boolean(project.auto_deploy) && !project.pinned_sha && parseCiSettings(project.ci_settings ?? null).enabled;
 
   return (
     <Section
       title="Deploy automatico"
-      summary={summary}
+      summary={waitsForCi ? `${summary} · aspetta la CI` : summary}
       onExpandedChange={handleExpanded}
       actions={
         <SettingToggle
@@ -256,6 +265,20 @@ export function WebhookSection({
           </FieldHint>
         </div>
       )}
+
+      {/* When a push becomes a deploy: at once, or once its CI is green. */}
+      {status && project.source_type === "github" && (
+        <CiWaitPanel
+          project={project}
+          onSaved={(updated) => {
+            onProjectChange(updated);
+            void load();
+          }}
+        />
+      )}
+
+      {/* Which pushes become a deploy at all, for a monorepo. Saved with the settings' bar. */}
+      {form && project.source_type === "github" && <WatchPathsPanel form={form} />}
 
       {status && status.checks.length > 0 && <CheckList checks={status.checks} onChanged={load} />}
 

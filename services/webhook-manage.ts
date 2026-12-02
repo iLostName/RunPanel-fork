@@ -12,10 +12,24 @@ import {
 } from "./github-hooks";
 import { primePollBaseline } from "./deploy-poll";
 import { parsePreviewSettings } from "@/lib/previews";
+import { parseCiSettings } from "@/lib/ci-gate";
 
 /** Previews of pull requests need the hook too, and its pull request events. */
 function previewsOn(project: ProjectsTable): boolean {
   return !project.environment_of && parsePreviewSettings(project.preview_settings).enabled;
+}
+
+/**
+ * What the hook asks GitHub for. `check_suite` and `status` only while the
+ * project waits for its CI (services/ci-gate.ts): they make a waiting push
+ * look again as soon as a check finishes. Not `workflow_run`: every workflow
+ * of Actions has its check suite, and a check suite covers other apps too.
+ */
+export function hookEvents(project: ProjectsTable): string[] {
+  const events = ["push"];
+  if (previewsOn(project)) events.push("pull_request");
+  if (parseCiSettings(project.ci_settings).enabled) events.push("check_suite", "status");
+  return events;
 }
 
 /**
@@ -88,7 +102,7 @@ export async function connectWebhook(
     secret: project.webhook_secret,
     origin: base.origin,
     knownHookId: project.github_hook_id,
-    events: previewsOn(project) ? ["push", "pull_request"] : ["push"],
+    events: hookEvents(project),
   });
 
   if (!result.ok) return no(result.reason, result.message);

@@ -210,6 +210,12 @@ export async function register() {
   const { startDeployPoller } = await import("./services/deploy-poll");
   startDeployPoller();
 
+  // Pushes waiting for a green CI before their deploy (services/ci-gate.ts).
+  // Its first tick is also what picks up a wait a restart interrupted, and a
+  // push whose CI was green but whose deploy had not started yet.
+  const { startCiWaiter } = await import("./services/ci-gate");
+  startCiWaiter();
+
   // Previews of pull requests idle past their project's days are stopped,
   // once an hour: they share this server with everything else.
   const { startPreviewSweeper } = await import("./services/previews");

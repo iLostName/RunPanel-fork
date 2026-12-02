@@ -9,7 +9,7 @@ import { isVisible, visibleFolderIds } from "@/lib/principal";
 import { PROJECT_ACTIONS, hasPermission, satisfies } from "@/lib/authz";
 import { redactProject } from "@/lib/project-redact";
 import { getDb, nowIso } from "@/lib/db";
-import type { ProjectsTable } from "@/lib/db/schema";
+import type { DeploymentStatus, ProjectsTable } from "@/lib/db/schema";
 import { updateProjectSchema } from "@/lib/validation";
 import { parseRepoSlug } from "@/lib/github";
 import { deployContractSchema, normalizeContractInput, parseContractJson } from "@/lib/deploy-contract";
@@ -21,7 +21,10 @@ import { parseRepoMove, repoLocation } from "@/services/project-repo";
 import { readAccess, reportGate, syncGate } from "@/services/access";
 import { allocateLoopbackPort } from "@/services/access-gate";
 import { restartFromLastDeployment } from "@/services/project-restart";
-import { currentRelease } from "@/services/project-releases";
+import { currentRelease, projectWorkDir } from "@/services/project-releases";
+import { normalizeRoot, watchRuleError } from "@/lib/watch-paths";
+import { resolveInside } from "@/lib/fs-safe";
+import fs from "fs";
 import { releasesSupported } from "@/lib/releases";
 import { getPreset } from "@/services/deploy-presets";
 import { queuedForProject } from "@/services/one-time-commands";
@@ -35,6 +38,8 @@ import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
 import { githubAccountExists } from "@/services/github-accounts";
 import { notesSummary } from "@/services/project-notes";
+import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gate";
+import { probeCiAccess } from "@/services/ci-gate";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -54,11 +59,15 @@ export async function GET(_request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
   }
 
-  const [stats, lastDeployment, lastSuccess] = await Promise.all([
+  // A push waiting for its CI or skipped (lib/ci-gate.ts) is not a deploy:
+  // it neither counts nor stands in for the last one.
+  const NOT_DEPLOYS: DeploymentStatus[] = ["waiting", "skipped"];
+  const [stats, lastDeployment, lastSuccess, ciWait] = await Promise.all([
     db
       .selectFrom("deployments")
       .select((eb) => [eb.fn.count("id").as("deploy_count"), eb.fn.max("started_at").as("last_deploy_at")])
       .where("project_id", "=", projectId)
+      .where("status", "not in", NOT_DEPLOYS)
       .executeTakeFirst(),
     // The overview leads with the last deploy, and the header only offers
     // "Avvia" once one has worked: restarting needs a successful one to go back to.
@@ -66,6 +75,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       .selectFrom("deployments")
       .select(["id", "status", "trigger_type", "commit_sha", "commit_message", "started_at", "finished_at", "error_message"])
       .where("project_id", "=", projectId)
+      .where("status", "not in", NOT_DEPLOYS)
       .orderBy("started_at", "desc")
       .limit(1)
       .executeTakeFirst(),
@@ -77,7 +87,18 @@ export async function GET(_request: NextRequest, { params }: Params) {
       // "superseded" once a newer one took over; there is no "success".
       .where("status", "in", ["running", "superseded"])
       .executeTakeFirst(),
+    // The push waiting for its CI, for the header to say so next to a status
+    // that does not change meanwhile.
+    db
+      .selectFrom("deployments")
+      .select(["id", "commit_sha", "ci_state"])
+      .where("project_id", "=", projectId)
+      .where("status", "=", "waiting")
+      .orderBy("started_at", "desc")
+      .limit(1)
+      .executeTakeFirst(),
   ]);
+  const ciWaitState = ciWait ? parseCiState(ciWait.ci_state) : null;
 
   return NextResponse.json({
     ...redactProject(project, satisfies(denied.access, PROJECT_ACTIONS.settings)),
@@ -93,6 +114,15 @@ export async function GET(_request: NextRequest, { params }: Params) {
         }
       : null,
     last_success_at: lastSuccess?.at ?? null,
+    ci_wait: ciWait
+      ? {
+          deploymentId: ciWait.id,
+          commitSha: ciWait.commit_sha,
+          done: ciWaitState?.done ?? 0,
+          total: ciWaitState?.total ?? 0,
+          deadline: ciWaitState?.deadline ?? null,
+        }
+      : null,
     // The row says what was asked for; the gate says what is actually holding
     // the port. They differ whenever the panel restarted and could not bind.
     access: readAccess(project),
@@ -148,7 +178,20 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // «Cartella dell'app»: whether the version online has that folder, for the
+    // settings to say right after it is saved. Null without a folder set;
+    // `found` null with nothing on disk yet.
+    app_root: appRootOnDisk(project),
   });
+}
+
+function appRootOnDisk(project: ProjectsTable): { root: string; found: boolean | null } | null {
+  const root = normalizeRoot(parseContractJson(project.builder_config).repo.root);
+  if (!root) return null;
+  const base = projectWorkDir(project.slug);
+  if (!fs.existsSync(base)) return { root, found: null };
+  const inside = resolveInside(base, root);
+  return { root, found: Boolean(inside && fs.existsSync(inside) && fs.statSync(inside).isDirectory()) };
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {
@@ -182,7 +225,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
     }
 
-    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId } =
+    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId, ciSettings } =
       parsed.data;
 
     // What code runs, and how, is where `manage` would reach the machine —
@@ -271,6 +314,17 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (runtimeType !== undefined && runtimeType !== null) updates.runtime_type = runtimeType;
     if (port !== undefined) updates.port = port;
     if (autoDeploy !== undefined) updates.auto_deploy = autoDeploy ? 1 : 0;
+    // Merged over what is stored: the section saves one switch at a time.
+    const ciBefore = parseCiSettings(project.ci_settings);
+    if (ciSettings !== undefined) {
+      const next = {
+        enabled: ciSettings.enabled ?? ciBefore.enabled,
+        timeoutMin: ciSettings.timeoutMin ?? ciBefore.timeoutMin,
+        checks: ciSettings.checks !== undefined ? normalizeCheckNames(ciSettings.checks) : ciBefore.checks,
+        previews: ciSettings.previews ?? ciBefore.previews,
+      };
+      updates.ci_settings = JSON.stringify(next);
+    }
     if (restartCron !== undefined) {
       // The next occurrence is computed on save, so the page can show it at
       // once and the first tick cannot mistake a fresh schedule for a missed one.
@@ -315,6 +369,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       if (!parsed.success) {
         return NextResponse.json(
           { error: "Configurazione di deploy non valida", details: parsed.error.issues },
+          { status: 400 }
+        );
+      }
+      // «Cartelle osservate»: each rule a path inside the repository (lib/watch-paths.ts).
+      const watchProblem = parsed.data.repo.watch.map((line) => (line.trim() ? watchRuleError(line.trim()) : null)).find(Boolean);
+      if (watchProblem) {
+        return NextResponse.json(
+          { error: watchProblem, details: [{ path: ["builderConfig", "repo", "watch"], message: watchProblem }] },
           { status: 400 }
         );
       }
@@ -454,7 +516,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     // Another GitHub account may be the one that can register the hook the
     // previous one could not: asked again with it.
     const accountChanged = githubAccountId !== undefined && githubAccountId !== project.github_account_id;
-    if (autoDeploy !== undefined || deployTrigger !== undefined || accountChanged) {
+    // Waiting for the CI adds the check suite and status events to the hook,
+    // which make a waiting push look again as soon as a check finishes.
+    const ciAfter = ciSettings !== undefined ? parseCiSettings(updates.ci_settings ?? null) : ciBefore;
+    const ciEventsChanged = ciAfter.enabled !== ciBefore.enabled;
+    if (autoDeploy !== undefined || deployTrigger !== undefined || accountChanged || ciEventsChanged) {
       const row = await db
         .selectFrom("projects")
         .selectAll()
@@ -464,6 +530,17 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       if (row) {
         const sync = await syncAutoDeploy(row, request);
         if (sync && !sync.ok) webhookWarning = sync.message;
+      }
+    }
+
+    // Turned on with a token that cannot read the CI, every push would end
+    // «Saltato»: said now, next to a switch that did move.
+    let ciWarning: string | null = null;
+    if (ciSettings !== undefined && ciAfter.enabled) {
+      const row = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
+      if (row && row.source_type === "github") {
+        const probe = await probeCiAccess(row);
+        if (!probe.ok) ciWarning = probe.message;
       }
     }
 
@@ -493,6 +570,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       accessWarning: restartError,
       // Same contract for the webhook: the flag is saved, GitHub may not agree.
       webhookWarning,
+      // And for the CI: saved, but the token may not be able to read it.
+      ciWarning,
     });
   });
 }

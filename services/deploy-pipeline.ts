@@ -29,6 +29,7 @@ import { buildStartOpts } from "./start-opts";
 import { detectPreset, readRepoContract, RUNPANEL_CONFIG_FILE } from "./deploy-presets";
 import {
   detectedPresetLayer,
+  normalizeContractInput,
   parseContractJson,
   preflight,
   resolveContract,
@@ -37,6 +38,8 @@ import {
   selectBuildEnv,
   stripPanelOnlyFields,
 } from "@/lib/deploy-contract";
+import { dockerBuildPaths, normalizeRoot } from "@/lib/watch-paths";
+import { resolveInside } from "@/lib/fs-safe";
 import { checkLoopbackLeak, listenPort, readAccess, syncGate } from "./access";
 import { closeGate } from "./access-gate";
 import { injectLinkedServiceEnv } from "./service-injection";
@@ -83,6 +86,12 @@ interface DeployOptions {
   mode?: "deploy" | "rebuild";
   /** Aborted when the operator stops the deploy. */
   signal?: AbortSignal;
+  /**
+   * Build this commit rather than the head of the branch, without holding the
+   * project at it: a push whose CI went green (services/ci-gate.ts). A pin
+   * still wins — it is the operator's explicit choice.
+   */
+  exactCommit?: string;
 }
 
 const CANCELLED_MESSAGE = "Deploy interrotto dall'operatore";
@@ -94,6 +103,17 @@ function parsePanelConfig(json: string | null): unknown {
   } catch {
     return {};
   }
+}
+
+/**
+ * Whether the operator set this field, rather than a default filling it in:
+ * the parsed contract cannot tell, and a monorepo's Docker build follows the
+ * app's folder only where the operator said nothing.
+ */
+function panelWrote(json: string | null, parent: string, child: string): boolean {
+  const raw = normalizeContractInput(parsePanelConfig(json));
+  const branch = raw[parent];
+  return typeof branch === "object" && branch !== null && Object.hasOwn(branch, child) && (branch as Record<string, unknown>)[child] !== undefined;
 }
 
 /** Directories wiped by a rebuild, by runtime. */
@@ -160,6 +180,7 @@ async function announce(project: Project, deploymentId: string): Promise<void> {
         "started_at",
         "finished_at",
         "error_message",
+        "ci_state",
       ])
       .where("id", "=", deploymentId)
       .executeTakeFirst();
@@ -173,7 +194,9 @@ async function announce(project: Project, deploymentId: string): Promise<void> {
     void import("./previews").then((m) => m.previewDeployFinished(project, ok, row.commit_sha)).catch(() => undefined);
 
     const trigger = (row.trigger_type ?? "manual") as DeployTrigger;
-    if (!shouldAnnounceDeploy(trigger, ok)) return;
+    // A deploy that waited for its CI is news even when somebody asked for it
+    // by hand: they asked and went away (services/ci-gate.ts).
+    if (!shouldAnnounceDeploy(trigger, ok, row.ci_state !== null)) return;
 
     const started = Date.parse(row.started_at ?? "");
     const finished = Date.parse(row.finished_at ?? "");
@@ -259,6 +282,20 @@ async function runDeploy(
   // A project going back to building in place hands its last version's data
   // to the project folder; its version folders are removed once that worked.
   let leftReleases = false;
+
+  /*
+    «Cartella dell'app» (lib/watch-paths.ts): the folder of the repository
+    the app is built from, "" for the root. Panel-only, so the panel's own
+    settings are the whole answer, known before the source is. Install, build,
+    start, the release command, the one-time commands and the .env file run in
+    it; the rest of the repository stays on disk around it, for the
+    workspaces. Empty, every path below is exactly what it always was.
+  */
+  const appRoot = normalizeRoot(contract.repo.root);
+  /** The app's folder inside a version's folder or the checkout, refused if it leads out of it. */
+  const appFolderIn = (dir: string): string | null => (appRoot ? resolveInside(dir, appRoot) : dir);
+  // Where the version being deployed keeps the app: follows `deployDir`.
+  let appDir = appFolderIn(deployDir) ?? deployDir;
 
   async function updateDeployment(fields: Partial<DeploymentsTable>) {
     await db.updateTable("deployments").set(fields).where("id", "=", deploymentId).execute();
@@ -354,7 +391,9 @@ async function runDeploy(
     const phaseCtx = (image: string | null): PhaseContext => ({
       runtimeType: project.runtime_type,
       slug: project.slug,
-      projectDir: deployDir,
+      // The app's folder of that version; before the source, the version
+      // running now may not have it yet, and then its own folder.
+      projectDir: fs.existsSync(appDir) ? appDir : deployDir,
       image,
       env: envVars,
       hostEnv: commandEnv ?? undefined,
@@ -393,7 +432,9 @@ async function runDeploy(
           : "\n--- Cleaning build artifacts ---"
       );
       const cleanDir = getRepoPath(project.slug);
-      for (const dir of cleanDirs) {
+      for (const name of cleanDirs) {
+        // In the app's folder, where its install and build wrote them.
+        const dir = appRoot ? `${appRoot}/${name}` : name;
         const fullPath = path.join(cleanDir, dir);
         if (fs.existsSync(fullPath)) {
           try {
@@ -449,6 +490,23 @@ async function runDeploy(
         commitSha = commit.sha;
         await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });
         appendLog(`Commit: ${commit.sha.slice(0, 7)} - ${commit.message}`);
+      } else if (opts.exactCommit) {
+        /*
+          The commit whose CI went green, not the head of the branch: the
+          branch may have moved on while the checks ran, and what goes online
+          has to be what was tested. The same checkout a pin uses, without
+          the pin — the next push deploys as usual.
+        */
+        appendLog(`Fetching commit ${opts.exactCommit.slice(0, 7)} from ${project.source_branch}...`);
+        const commit = await gitCheckoutCommit(
+          project.slug,
+          project.source_branch,
+          opts.exactCommit,
+          { repoUrl: project.source_url, onLog: appendLog, accountId: project.github_account_id }
+        );
+        commitSha = commit.sha;
+        await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });
+        appendLog(`Commit: ${commit.sha.slice(0, 7)} - ${commit.message}`);
       } else if (repoExists(project.slug)) {
         appendLog(`Pulling latest from ${project.source_branch}...`);
         const commit = await gitPull(project.slug, project.source_branch, project.github_account_id);
@@ -488,6 +546,25 @@ async function runDeploy(
     */
     const sourceDir = mode === "rebuild" ? projectWorkDir(project.slug) : projectDir;
 
+    /*
+      The app's own folder in what was fetched. It has to be there, and inside
+      the checkout: `resolveInside` refuses a symbolic link that leads out of
+      it just as it refuses a path that does. Said before anything is built,
+      with the commit, so a folder renamed in the repository reads as that.
+    */
+    let appSource = sourceDir;
+    if (appRoot) {
+      const inside = resolveInside(sourceDir, appRoot);
+      if (!inside || !fs.existsSync(inside) || !fs.statSync(inside).isDirectory()) {
+        throw new Error(
+          `La cartella dell'app «${appRoot}» non c'è${commitSha ? ` nel commit ${commitSha.slice(0, 7)}` : " nei file del progetto"}: ` +
+            "controllala in Impostazioni › Build e avvio."
+        );
+      }
+      appSource = inside;
+      appendLog(`App folder: ${appRoot}`);
+    }
+
     // Now that the source is on disk, work out the rest of the contract.
     //
     // Precedence, lowest first: a preset detected from the repository's shape,
@@ -497,10 +574,12 @@ async function runDeploy(
     // The repository's contract is untrusted input: it arrives with whatever
     // was pushed. Strip the fields that would let it reach outside its own
     // container before it takes part in the merge at all.
-    const rawRepoContract = readRepoContract(sourceDir);
+    // Both from the app's folder: in a monorepo that is where its runpanel.json
+    // and its shape are.
+    const rawRepoContract = readRepoContract(appSource);
     const stripped = rawRepoContract === null ? null : stripPanelOnlyFields(rawRepoContract);
     const repoContract = stripped?.contract ?? null;
-    const preset = detectPreset(sourceDir, project.runtime_type);
+    const preset = detectPreset(appSource, project.runtime_type);
 
     if (preset) {
       appendLog(`Detected project shape: ${preset.label}`);
@@ -522,7 +601,14 @@ async function runDeploy(
         appendLog(`Found ${RUNPANEL_CONFIG_FILE} in the repository — merged under the panel settings.`);
       }
       const sealed = stripped?.rejected.filter((field) => field.startsWith("buildEnv.")) ?? [];
-      const hostly = stripped?.rejected.filter((field) => !field.startsWith("buildEnv.")) ?? [];
+      const monorepo = stripped?.rejected.filter((field) => field.startsWith("repo.")) ?? [];
+      const hostly = stripped?.rejected.filter((field) => !field.startsWith("buildEnv.") && !field.startsWith("repo.")) ?? [];
+      if (monorepo.length > 0) {
+        appendLog(
+          `Ignored ${monorepo.join(", ")} from ${RUNPANEL_CONFIG_FILE}: ` +
+            `the app's folder and the watched folders are set only from the panel.`
+        );
+      }
       if (hostly.length > 0) {
         appendLog(
           `Ignored ${hostly.join(", ")} from ${RUNPANEL_CONFIG_FILE}: ` +
@@ -604,6 +690,16 @@ async function runDeploy(
       // stop is all it would do — and without downtime nothing stops.
       if (mode === "rebuild" && !zeroDowntime) await cleanForRebuild();
     }
+    // The app's folder in the version this deploy builds: checked again in the
+    // folder it is in now, which a version folder copied from the checkout.
+    appDir = deployDir;
+    if (appRoot) {
+      const inside = appFolderIn(deployDir);
+      if (!inside || !fs.existsSync(inside)) {
+        throw new Error(`La cartella dell'app «${appRoot}» non c'è nella cartella della versione: controllala in Impostazioni › Build e avvio.`);
+      }
+      appDir = inside;
+    }
     checkpoint();
 
     // Auto-inject service connection URLs (DB, Redis, etc.).
@@ -620,7 +716,10 @@ async function runDeploy(
     // service by container name or — entirely on `network_mode: host` — like a
     // native process would.
     let composePlan: ComposeNetworkPlan | null = null;
-    const composeCtx = project.runtime_type === "compose" ? composeContext(project.slug, projectDir) : null;
+    // From the app's folder, with it as the project directory. The process
+    // driver starts the stack from the same folder (the artifact directory)
+    // and remembers it for the commands that come later (`composeAppDir`).
+    const composeCtx = project.runtime_type === "compose" ? composeContext(project.slug, appDir) : null;
     if (composeCtx) {
       composePlan = await planComposeNetwork(composeCtx, envVars);
     }
@@ -734,8 +833,9 @@ async function runDeploy(
     // it back.
     // Into the version's own folder: a release gets its own file rather than a
     // link to one, see `envFileEntry`.
+    // In the app's folder, which is where the app looks for it.
     if (contract.envFile.enabled && !isDockerApp) {
-      const written = writeEnvFileInto(deployDir, contract.envFile.path, envVars);
+      const written = writeEnvFileInto(appDir, contract.envFile.path, envVars);
       appendLog(`Wrote env file to ${path.relative(deployDir, written)}`);
     }
 
@@ -789,16 +889,35 @@ async function runDeploy(
     // this phase; see above for why Windows cannot.
     appendLog("\n--- Building ---");
 
-    const buildResult = await buildProject(deployDir, project.runtime_type, {
+    /*
+      Docker builds from the checkout, as always, so the context and the
+      Dockerfile the panel set stay relative to the root of the repository and
+      win: that is the monorepo that builds with the whole repository as its
+      context. Left unset, they follow the app's folder: its own context and
+      its own Dockerfile. Every other runtime builds in the app's folder.
+    */
+    const { context: dockerContext, dockerfile } = dockerBuildPaths({
+      root: appRoot ?? "",
+      panelSet: {
+        context: panelWrote(project.builder_config, "docker", "context"),
+        dockerfile: panelWrote(project.builder_config, "docker", "dockerfile"),
+      },
+      context: contract.docker.context,
+      dockerfile: contract.docker.dockerfile,
+    });
+
+    const buildResult = await buildProject(isDockerApp ? deployDir : appDir, project.runtime_type, {
       slug: project.slug,
       deploymentId,
       buildCmd: contract.commands.build,
       startCmd: contract.commands.start,
       installCmd: contract.commands.install,
       packageManager: contract.packageManager,
+      // The root of the repository, for a lockfile the app's folder does not have (a workspace).
+      workspaceDir: appRoot ? deployDir : undefined,
       dockerImage: contract.docker.image,
-      dockerfile: contract.docker.dockerfile,
-      buildContext: contract.docker.context,
+      dockerfile,
+      buildContext: dockerContext,
       target: contract.docker.target,
       buildArgs: buildEnv,
       buildTimeout: contract.build.timeoutSec * 1000,
@@ -849,8 +968,9 @@ async function runDeploy(
         // The version's folder, as the settings promise and the one-time phases
         // use: a static build's artifactDir is dist/, where repo-relative paths
         // and the written .env are not. In a release folder the data the app
-        // keeps is linked in, so a migration reaches the live database.
-        projectDir: deployDir,
+        // keeps is linked in, so a migration reaches the live database. The
+        // app's folder in it, for a monorepo.
+        projectDir: appDir,
         image: buildResult.startCmd.replace(/^docker:/, ""),
         // In the image for docker, on the project network: the names resolve there.
         env: composeCtx ? (commandEnv ?? envVars) : envVars,
@@ -1131,7 +1251,12 @@ async function runDeploy(
     if (release || leftReleases) {
       try {
         await pruneReleases(project, contract, appendLog, { keepNone: !release });
-        if (release) await freeCheckoutBuildDirs(projectDir, appendLog);
+        if (release) {
+          await freeCheckoutBuildDirs(projectDir, appendLog);
+          // And the app's folder of the checkout, where a monorepo's install wrote them.
+          const checkoutApp = appRoot ? resolveInside(projectDir, appRoot) : null;
+          if (checkoutApp && fs.existsSync(checkoutApp)) await freeCheckoutBuildDirs(checkoutApp, appendLog);
+        }
       } catch (err) {
         appendLog(`Old release folders not cleaned up: ${err instanceof Error ? err.message : String(err)}`);
       }

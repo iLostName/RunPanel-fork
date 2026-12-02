@@ -84,6 +84,27 @@ export async function run({ repoRoot }) {
     r.check("the operator's opt-in is a valid contract", deployContractSchema.safeParse({ rollback: { native: true } }).success && isContractInput({ rollback: { native: true } }));
   }
   {
+    // A monorepo (lib/watch-paths.ts): the app's folder and the watched folders are the panel's alone.
+    const plain = parseContractJson("{}");
+    r.check("no app folder and no watched folder by default", plain.repo.root === undefined && plain.repo.watch.length === 0, JSON.stringify(plain.repo));
+    const repo = stripPanelOnlyFields({ repo: { root: "../..", watch: ["nothing/**"] }, commands: { build: "make" } });
+    r.check(
+      "a runpanel.json can set neither the app's folder nor the watched folders, and the log is told",
+      repo.rejected.includes("repo.root") && repo.rejected.includes("repo.watch") && repo.contract.repo?.root === undefined && repo.contract.repo?.watch === undefined,
+      repo.rejected.join()
+    );
+    const merged = resolveContract({ repo: { root: "apps/web", watch: ["apps/web/**"] } }, repo.contract);
+    r.check("the panel's are what count, with the rest of the repository's contract", merged.repo.root === "apps/web" && merged.repo.watch.join() === "apps/web/**" && merged.commands.build === "make", JSON.stringify(merged.repo));
+    r.check("an app folder that leaves the repository is refused", !deployContractSchema.safeParse({ repo: { root: "../etc" } }).success && !deployContractSchema.safeParse({ repo: { root: "apps\\web" } }).success);
+    r.check("so is the git folder", !deployContractSchema.safeParse({ repo: { root: ".git" } }).success);
+    r.check("a folder inside it is fine, the root too", deployContractSchema.safeParse({ repo: { root: "apps/web" } }).success && deployContractSchema.safeParse({ repo: { root: "" } }).success);
+    r.check(
+      "at most fifty rules of two hundred characters",
+      !deployContractSchema.safeParse({ repo: { watch: Array.from({ length: 51 }, (_, i) => `d${i}`) } }).success &&
+        !deployContractSchema.safeParse({ repo: { watch: ["x".repeat(201)] } }).success
+    );
+  }
+  {
     // Deploys without downtime: off unless the operator asks, and never from the repository.
     const plain = parseContractJson("{}");
     r.check("deploys without downtime are off by default, with a 15 s drain", plain.zeroDowntime.enabled === false && plain.zeroDowntime.drainSec === 15);

@@ -69,6 +69,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "audit.settings": "Registro configurato",
   "audit.export": "Registro esportato",
   "project.deploy": "Deploy",
+  "project.deploy.ci-now": "Deploy senza aspettare la CI",
+  "project.deploy.ci-cancel": "Attesa della CI annullata",
   "project.control": "Avvio / stop / riavvio",
   "project.terminal": "Terminale aperto",
   "project.update": "Impostazioni progetto",

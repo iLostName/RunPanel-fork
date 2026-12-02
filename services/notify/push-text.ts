@@ -79,6 +79,17 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
     case "deploy.finished": {
       const how = TRIGGER[event.trigger] ?? "Deploy";
       const took = duration(event.durationMs);
+      if (event.ci) {
+        const failed = event.ci.failed.slice(0, 3).join(", ");
+        return text(
+          message.title,
+          event.ci.outcome === "failed"
+            ? `La CI non è passata${failed ? ` (${failed})` : ""}: l'app online non è cambiata.`
+            : event.ci.outcome === "timeout"
+              ? "La CI non ha finito in tempo: l'app online non è cambiata."
+              : "Il token GitHub non legge la CI: l'app online non è cambiata."
+        );
+      }
       return event.ok
         ? text(message.title, `${how}${took ? `, in ${took}` : ""}: l'app risponde.`)
         : text(message.title, `${how}. Il motivo e il log sono nella pagina del progetto.`);

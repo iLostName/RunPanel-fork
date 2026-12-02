@@ -7,6 +7,7 @@ import { githubEndpoints } from "@/lib/github-oauth";
 import { resolveGithub, usableAccounts } from "@/services/github-accounts";
 import { isBranchName } from "@/lib/git-ref";
 import { DETECT_FILES, detectApp, type DetectInput } from "@/lib/app-detect";
+import { normalizeRoot } from "@/lib/watch-paths";
 
 /**
  * What a repository is, before a project exists: the new project wizard's
@@ -30,6 +31,8 @@ const bodySchema = z.discriminatedUnion("source", [
     branch: z.string().max(255).optional(),
     /** The account whose list the repository was picked from, when it was. */
     account: z.string().max(40).nullable().optional(),
+    /** «Cartella dell'app» (lib/watch-paths.ts): look in this folder of the repository instead of its root. */
+    path: z.string().max(200).optional(),
   }),
   z.object({
     source: z.literal("files"),
@@ -104,6 +107,12 @@ export async function POST(request: NextRequest) {
   if (branch && !isBranchName(branch)) {
     return NextResponse.json({ error: "Nome del branch non valido" }, { status: 400 });
   }
+  // A folder of the repository, held to what the deploy itself accepts.
+  const folder = normalizeRoot(parsed.data.path ?? "");
+  if (folder === null) {
+    return NextResponse.json({ error: "Cartella dell'app non valida: un percorso dentro il repository, con / come separatore" }, { status: 400 });
+  }
+  const inFolder = folder ? `/${folder.split("/").map(encodeURIComponent).join("/")}` : "";
 
   // The panel's tokens read private repositories, so only for whoever may use them.
   const tries: Candidate[] = hasPermission(denied.principal, "github")
@@ -117,7 +126,7 @@ export async function POST(request: NextRequest) {
   let used: Candidate = tries[0];
   for (const candidate of tries) {
     try {
-      listing = await fetch(`${apiBase}/repos/${slug.full}/contents${ref}`, {
+      listing = await fetch(`${apiBase}/repos/${slug.full}/contents${inFolder}${ref}`, {
         headers: githubHeaders(candidate.token),
         cache: "no-store",
       });
@@ -133,9 +142,11 @@ export async function POST(request: NextRequest) {
   if (listing.status === 404) {
     return NextResponse.json({
       supported: true,
-      error: token
-        ? "Repository o branch non trovato: controlla l'indirizzo e il nome del branch."
-        : "Repository non trovato. Se è privato, collega prima GitHub dal pannello.",
+      error: folder
+        ? `La cartella ${folder} non c'è nel repository, o il repository non è raggiungibile: controlla il percorso e il branch.`
+        : token
+          ? "Repository o branch non trovato: controlla l'indirizzo e il nome del branch."
+          : "Repository non trovato. Se è privato, collega prima GitHub dal pannello.",
     });
   }
   if (listing.status === 403 || listing.status === 429) {
@@ -157,7 +168,7 @@ export async function POST(request: NextRequest) {
   await Promise.all(
     DETECT_FILES.filter((name) => files.includes(name)).map(async (name) => {
       try {
-        const res = await fetch(`${apiBase}/repos/${slug.full}/contents/${name}${ref}`, {
+        const res = await fetch(`${apiBase}/repos/${slug.full}/contents${inFolder}/${name}${ref}`, {
           headers: { ...headers, Accept: "application/vnd.github.raw+json" },
           cache: "no-store",
         });
@@ -171,5 +182,12 @@ export async function POST(request: NextRequest) {
   );
 
   // `account`: the one that could read it, for the project to go through.
-  return NextResponse.json({ supported: true, repo: slug.full, account: used.account, detection: detectApp({ files, contents }) });
+  return NextResponse.json({
+    supported: true,
+    repo: slug.full,
+    account: used.account,
+    // The folder looked in, when one was asked for.
+    ...(folder ? { path: folder } : {}),
+    detection: detectApp({ files, contents }),
+  });
 }

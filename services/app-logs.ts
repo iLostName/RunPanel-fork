@@ -27,7 +27,7 @@ import { RotatingLogFile, isLogId, readNewLines, truncateLogFile, type FileCurso
 import { dockerTry } from "./docker/cli";
 import { dockerConfigEnv } from "./docker/registry";
 import { LABEL_KIND, LABEL_PROJECT, appContainerName, ownedFilters, parseLabels } from "./docker/labels";
-import { composeContext, composeLogs } from "./docker/compose";
+import { composeAppDir, composeContext, composeLogs } from "./docker/compose";
 import { getRepoPath } from "./git-manager";
 import { pm2LogFile } from "./process-drivers/pm2-driver";
 
@@ -375,7 +375,8 @@ async function collectDocker(project: ProjectRow): Promise<number> {
 }
 
 async function collectCompose(project: ProjectRow): Promise<number> {
-  const ctx = composeContext(project.slug, getRepoPath(project.slug));
+  // The folder the stack runs from: the checkout, or the app's folder in it.
+  const ctx = composeContext(project.slug, composeAppDir(project.slug, getRepoPath(project.slug)));
   if (!ctx) return 0;
 
   const cursor = readCursor(project.id);

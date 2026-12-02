@@ -170,7 +170,46 @@ export const deployContractSchema = z.object({
       drainSec: z.number().int().min(0).max(300).default(15),
     })
     .default({ enabled: false, drainSec: 15 }),
+
+  /**
+   * A monorepo (lib/watch-paths.ts).
+   *
+   * `root`, «Cartella dell'app»: install, build, start, the release command
+   * and the .env file run from this folder of the repository, which stays
+   * whole on disk for the workspaces. Absent or empty is the root, as always.
+   *
+   * `watch`, «Cartelle osservate»: an automatic deploy starts only when the
+   * push changes a file one of these rules matches. Empty is every push, as
+   * always. A deploy by hand starts regardless.
+   *
+   * Both panel-only (`PANEL_ONLY_FIELDS`): a pushed `runpanel.json` cannot
+   * move the build elsewhere or silence the deploys.
+   */
+  repo: z
+    .object({
+      root: z
+        .string()
+        .max(200)
+        .refine((value) => isSafeRoot(value), "La cartella dell'app deve stare dentro il repository, con / come separatore")
+        .optional(),
+      watch: z.array(z.string().max(200, "Regole di al massimo 200 caratteri")).max(50, "Al massimo 50 regole").default([]),
+    })
+    .default({ watch: [] }),
 });
+
+/**
+ * A folder inside the repository, written the only way the pipeline takes it:
+ * relative, `/` between the parts, no `..`, no `.git`, no part starting with a
+ * dash. The same rule as `normalizeRoot` in lib/watch-paths.ts, which this
+ * file cannot import: it imports nothing but zod.
+ */
+function isSafeRoot(value: string): boolean {
+  const parts = value.trim().replace(/^(?:\.\/|\/)+/, "").split("/").filter((part) => part !== "");
+  if (value.includes("\\") || value.includes("\0")) return false;
+  return parts.every(
+    (part) => part !== "." && part !== ".." && part.toLowerCase() !== ".git" && !part.startsWith("-") && /^[A-Za-z0-9._@+-]+$/.test(part)
+  );
+}
 
 export type DeployContract = z.infer<typeof deployContractSchema>;
 
@@ -363,6 +402,11 @@ export function parseContractJson(json: string | null | undefined): DeployContra
  * the host and runs two copies of it at once, sharing its volumes. The drain
  * goes with the switch, so the operator's figure is the only one.
  *
+ * `repo.root` and `repo.watch` because they decide what gets built and
+ * whether a push deploys at all: a pushed file that moved the build to
+ * another folder, or silenced every deploy, would be the repository
+ * overruling the operator.
+ *
  * A project starts life with `builder_config` of `"{}"`, so without this every
  * one of these fields would come from the repository until an operator happened
  * to set it by hand.
@@ -381,6 +425,8 @@ const PANEL_ONLY_FIELDS: readonly (readonly [string, string])[] = [
   ["rollback", "native"],
   ["zeroDowntime", "enabled"],
   ["zeroDowntime", "drainSec"],
+  ["repo", "root"],
+  ["repo", "watch"],
 ];
 
 export interface StrippedContract {

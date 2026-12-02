@@ -302,6 +302,8 @@ const GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** History worth keeping for a panel nobody is auditing. */
 const DEPLOYMENT_RETENTION_DAYS = 90;
+/** Pushes skipped by the watched folders: no deploy, nothing to go back to. */
+const SKIPPED_RETENTION_DAYS = 7;
 const WEBHOOK_RETENTION_DAYS = 30;
 /** Spent one-time commands. Long enough to answer "did that chore run?". */
 const ONE_TIME_RETENTION_DAYS = 90;
@@ -362,6 +364,18 @@ async function pruneStore(): Promise<void> {
 
   const deployed = rowCount(await deployments.executeTakeFirst());
 
+  // Pushes skipped because they touched no watched folder (lib/watch-paths.ts):
+  // a monorepo with busy neighbours makes many, and a week of them is history
+  // enough. The newest of each project stays, being the one «Deploy comunque»
+  // works on; skips of the CI (with `ci_state`) follow the deploys' retention.
+  let quietSkips = db
+    .deleteFrom("deployments")
+    .where("status", "=", "skipped")
+    .where("ci_state", "is", null)
+    .where("started_at", "<", cutoff(SKIPPED_RETENTION_DAYS));
+  if (keep.length > 0) quietSkips = quietSkips.where("id", "not in", keep);
+  const skipped = rowCount(await quietSkips.executeTakeFirst());
+
   const webhooks = rowCount(
     await db
       .deleteFrom("webhook_deliveries")
@@ -383,9 +397,9 @@ async function pruneStore(): Promise<void> {
   // The activity log keeps what the owner chose in the settings, 90 days by default.
   const audited = await pruneAudit();
 
-  if (rateLimits + deployed + webhooks + oneTime + audited > 0) {
+  if (rateLimits + deployed + skipped + webhooks + oneTime + audited > 0) {
     console.log(
-      `[gc] Store: ${deployed} deployment(s), ${webhooks} webhook delivery(ies), ` +
+      `[gc] Store: ${deployed} deployment(s), ${skipped} skipped push(es), ${webhooks} webhook delivery(ies), ` +
         `${oneTime} spent one-time command(s), ${rateLimits} rate-limit window(s), ${audited} audit entry(ies)`
     );
   }

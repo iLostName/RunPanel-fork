@@ -79,6 +79,12 @@ export interface PullRequest {
   headRepo: string | null;
   baseRef: string;
   baseRepo: string | null;
+  /**
+   * The commit of the base the pull request is compared with — what the
+   * watched folders compare its head against (lib/watch-paths.ts). Null when
+   * GitHub did not give a full one.
+   */
+  baseSha: string | null;
   /** The head lives somewhere else than the base: a fork, whose code is a stranger's. */
   fork: boolean;
   state: "open" | "closed";
@@ -111,6 +117,7 @@ export function parsePullRequest(raw: unknown): PullRequest | null {
   if (headRef.includes("..") || baseRef.includes("..")) return null;
   const headRepo = typeof pr.head?.repo?.full_name === "string" ? pr.head.repo.full_name : null;
   const baseRepo = typeof pr.base?.repo?.full_name === "string" ? pr.base.repo.full_name : null;
+  const baseSha = typeof pr.base?.sha === "string" ? pr.base.sha.toLowerCase() : "";
   return {
     number,
     title: text(pr.title, 200) || `#${number}`,
@@ -121,6 +128,7 @@ export function parsePullRequest(raw: unknown): PullRequest | null {
     headRepo,
     baseRef,
     baseRepo,
+    baseSha: SHA.test(baseSha) ? baseSha : null,
     // No head repository at all is a fork that was deleted: still not ours.
     fork: headRepo === null || baseRepo === null || headRepo.toLowerCase() !== baseRepo.toLowerCase(),
     state: pr.state === "closed" ? "closed" : "open",

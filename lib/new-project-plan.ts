@@ -28,6 +28,27 @@ export interface NewProjectChoices {
   env: { key: string; value: string }[];
   database: WizardDatabase | null;
   address: { domainId: string; subdomain: string } | null;
+  /**
+   * «Cartella dell'app» (lib/watch-paths.ts): the folder of a monorepo the
+   * app is built from. Absent or empty is the root of the repository.
+   */
+  appRoot?: string;
+}
+
+/**
+ * A folder inside the repository, as the deploy contract accepts it: the
+ * rule of `normalizeRoot` in lib/watch-paths.ts, written again because this
+ * file imports nothing. "" for the root, null when it cannot be one.
+ */
+export function wizardAppRoot(raw: string | undefined): string | null {
+  const value = (raw ?? "").trim();
+  if (value.includes("\\") || value.length > 200) return null;
+  const parts = value.replace(/^(?:\.\/|\/)+/, "").split("/").filter((part) => part !== "");
+  if (parts.length === 0 || (parts.length === 1 && parts[0] === ".")) return "";
+  const safe = parts.every(
+    (part) => part !== "." && part !== ".." && part.toLowerCase() !== ".git" && !part.startsWith("-") && /^[A-Za-z0-9._@+-]+$/.test(part)
+  );
+  return safe ? parts.join("/") : null;
 }
 
 export type LaunchStep = "create" | "configure" | "upload" | "env" | "database" | "address" | "deploy";
@@ -98,6 +119,8 @@ export function configureBody(choices: NewProjectChoices): Record<string, unknow
   // A bot or a worker answers no HTTP request: the default check would wait
   // thirty seconds for one and fail a deploy that worked.
   if (!choices.web) contract.healthcheck = { enabled: false };
+  const root = wizardAppRoot(choices.appRoot);
+  if (root) contract.repo = { root };
   if (Object.keys(contract).length > 0) body.builderConfig = { version: 1, ...contract };
 
   return body;
@@ -125,6 +148,7 @@ export function choicesProblem(choices: NewProjectChoices, name: string): string
     return "Scegli il dominio per l'indirizzo";
   }
   if (choices.env.length > 500) return "Al massimo 500 variabili";
+  if (wizardAppRoot(choices.appRoot) === null) return "La cartella dell'app deve stare dentro il repository, con / come separatore";
   return null;
 }
 

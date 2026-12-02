@@ -28,6 +28,9 @@ export async function run({ repoRoot }) {
   r.check("a status nothing knows reads as unknown, not as stopped", statusMeta("chi lo sa").label === "Sconosciuto" && statusMeta("chi lo sa").tone === "neutral");
   r.check("an inherited property name is not a status", statusMeta("toString").label === "Sconosciuto");
   r.check("a known status keeps its label", statusMeta("stopped").label === "Fermo" && statusMeta("running").label === "In esecuzione");
+  // A push waiting for its CI, and one that was not deployed (lib/ci-gate.ts).
+  r.check("a push waiting for its CI reads as such, in progress", statusMeta("waiting").label === "In attesa della CI" && statusMeta("waiting").tone === "warning" && statusMeta("waiting").active === true);
+  r.check("a push not deployed reads as skipped, neutral", statusMeta("skipped").label === "Saltato" && statusMeta("skipped").tone === "neutral");
   for (const action of ["start", "stop", "restart"]) {
     const text = serviceControlText(action);
     r.check(`the outcome of "${action}" does not show the API token`, !text.done.includes(action) && !text.failed.includes(action), JSON.stringify(text));

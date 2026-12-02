@@ -74,6 +74,7 @@ export type DeployErrorCode =
   | "cancelled"
   | "env-unresolved"
   | "no-source"
+  | "app-folder-missing"
   | "branch-missing"
   | "repo-access"
   | "start-command-missing"
@@ -133,6 +134,16 @@ const RULES: Rule[] = [
     }),
   },
   {
+    // «Cartella dell'app» (lib/watch-paths.ts) that the commit does not have.
+    code: "app-folder-missing",
+    test: /La cartella dell'app «([^»]+)» non c'è/,
+    explain: (m) => ({
+      title: `Manca la cartella dell'app «${m[1]}»`,
+      hint: "Il commit non ha questa cartella: controlla il nome in Impostazioni › Build e avvio, o lascialo vuoto se l'app è nella radice del repository.",
+      fixes: ["runtime"],
+    }),
+  },
+  {
     code: "branch-missing",
     test: /Il branch "([^"]+)" non esiste sul remote/,
     explain: (m) => ({
@@ -166,7 +177,7 @@ const RULES: Rule[] = [
     inLog: true,
     explain: () => ({
       title: "Manca package.json",
-      hint: "Il runtime Node lo cerca nella cartella principale. Se l'app sta in una sottocartella indicala in Build e avvio; se non è un'app Node, scegli un altro runtime.",
+      hint: "Il runtime Node lo cerca nella cartella dell'app, che di solito è la radice del repository. Se l'app sta in una sottocartella, scrivila in «Cartella dell'app» (Impostazioni › Build e avvio); se non è un'app Node, scegli un altro runtime.",
       fixes: ["runtime"],
     }),
   },

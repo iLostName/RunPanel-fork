@@ -22,9 +22,10 @@ export const nodeBuilder: IBuilder = {
     // build failure rather than as an exception. That is fine: its message
     // already names the command, and the row's lifecycle was settled before it
     // threw — see `runPhase`.
+    // In a monorepo, the app's folder's own lockfile, else the workspace's.
     const pm = packageManager && packageManager !== "auto"
       ? { cmd: packageManager, install: `${packageManager} install` }
-      : detectPackageManager(projectDir);
+      : detectPackageManager(projectDir, ctx.workspaceDir);
 
     try {
       await ctx.onPhase?.("pre-install");

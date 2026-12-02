@@ -50,6 +50,11 @@ Three steps, and the project is created only at the end: source (GitHub, or a ZI
 
 The **GitHub** page connects several accounts (personal, work, an organisation's): the wizard lists the repositories of all of them, and each project goes through the one chosen in **Impostazioni › Sorgente**, or automatically through the one that owns the repository, or the default one. The token that was already there becomes the default account, with nothing to do. See [More than one GitHub account](deploy.md#more-than-one-github-account).
 
+## Automatic deploys: green CI and monorepos
+
+- **Wait for the CI, new** (**Impostazioni › Automazioni › Deploy automatico**, off by default): a push is deployed only when GitHub's checks on the commit are all green, and exactly that commit goes online. Meanwhile the Deploy tab shows it **In attesa della CI** (waiting for the CI), with **Deploy adesso** and **Annulla**; with a red CI or a timeout it becomes **Saltato** (skipped), with the failed checks and a "Deploy non eseguito" notification. **Deploy quando la CI è verde**, in the **Altro** menu, makes a manual deploy wait too. It needs a token that can read the CI: the section says whether it does. See [Waiting for the CI](automation.md#waiting-for-the-ci).
+- **Monorepos, new**: **Cartella dell'app** (app folder; **Impostazioni › Build e avvio**, and in the wizard under **Personalizza**) builds and starts the app from a subfolder of the repository, for example `apps/web`, with every runtime. **Cartelle osservate** (watched folders, in **Deploy automatico**) starts the automatic deploy only when the push changes the app: the other pushes become **Saltato** rows with the reason. Empty, everything stays as before. See [Monorepo](deploy.md#monorepo-the-app-folder) and [Watched folders](automation.md#watched-folders).
+
 ## Staging and pull request previews
 
 - **Staging** (**Altro › Crea staging**): a copy of production on another branch (`staging` or `develop`), created in one step with its own port, address and resources. It inherits production's variables under its own — never those reading production's databases — and follows production's permissions. The project page shows the environments as a switch at the top.

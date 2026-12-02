@@ -1,10 +1,12 @@
 import fs from "fs";
 import { getDb } from "@/lib/db";
 import { parseContractJson } from "@/lib/deploy-contract";
+import { normalizeRoot } from "@/lib/watch-paths";
+import { resolveInside } from "@/lib/fs-safe";
 import { connectionOrigin } from "@/lib/service-env";
 import type { ProjectTasksTable, ProjectsTable } from "@/lib/db/schema";
 import { SKIP_REASONS, type SkipCode } from "@/lib/tasks-rules";
-import { composeContext, composePs } from "../docker/compose";
+import { composeAppDir, composeContext, composePs } from "../docker/compose";
 import { appContainerName } from "../docker/labels";
 import { getRepoPath } from "../git-manager";
 import { projectWorkDir } from "../project-releases";
@@ -67,7 +69,7 @@ async function composeTarget(project: ProjectsTable, service: string | null): Pr
   if (!service) {
     return skip("context-changed", "manca il servizio dello stack in cui far girare il comando: apri l'attività e sceglilo");
   }
-  const ctx = composeContext(project.slug, getRepoPath(project.slug));
+  const ctx = composeContext(project.slug, composeAppDir(project.slug, getRepoPath(project.slug)));
   if (!ctx) return skip("no-directory", "il progetto non ha ancora un file compose sul server: fai prima un deploy");
 
   // Listed under the stack's own project name, so a container found here is
@@ -79,12 +81,32 @@ async function composeTarget(project: ProjectsTable, service: string | null): Pr
   return { ok: true, target: { kind: "container", container: found.container, where: `nel servizio ${service} (${found.container})` } };
 }
 
+/**
+ * «Cartella dell'app» of the version that runs (lib/watch-paths.ts): from the
+ * contract its deploy recorded, else the settings. "" for the root.
+ */
+async function runningAppRoot(project: ProjectsTable): Promise<string> {
+  const db = await getDb();
+  const last = await db
+    .selectFrom("deployments")
+    .select("resolved_contract")
+    .where("project_id", "=", project.id)
+    .where("status", "in", ["running", "superseded"])
+    .orderBy("started_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return normalizeRoot(parseContractJson(last?.resolved_contract ?? project.builder_config).repo.root) ?? "";
+}
+
 async function hostTarget(project: ProjectsTable): Promise<TargetResult> {
   // The version the app runs from — its release folder when it has one, where
   // its node_modules are and its data is linked in — not the project folder,
-  // which a deploy that failed may already have moved to another commit.
-  const cwd = projectWorkDir(project.slug);
-  if (!fs.existsSync(cwd)) return skip("no-directory");
+  // which a deploy that failed may already have moved to another commit. In
+  // it, the app's own folder, where it was installed and built.
+  const base = projectWorkDir(project.slug);
+  const root = await runningAppRoot(project);
+  const cwd = root ? resolveInside(base, root) : base;
+  if (!cwd || !fs.existsSync(cwd)) return skip("no-directory");
   try {
     return { ok: true, target: { kind: "host", cwd, env: await taskEnv(project), where: `sull'host, in ${cwd}` } };
   } catch (err) {
@@ -132,7 +154,7 @@ async function taskEnv(project: ProjectsTable): Promise<Record<string, string>> 
 
 /** The services of a Compose stack, for the editor: empty while the stack is down. */
 export async function composeServiceNames(project: Pick<ProjectsTable, "slug">): Promise<string[]> {
-  const ctx = composeContext(project.slug, getRepoPath(project.slug));
+  const ctx = composeContext(project.slug, composeAppDir(project.slug, getRepoPath(project.slug)));
   if (!ctx) return [];
   const services = await composePs(ctx).catch(() => []);
   return [...new Set(services.map((entry) => entry.name))].sort((a, b) => a.localeCompare(b));

@@ -56,8 +56,9 @@ export interface CopyRowInput {
   /**
    * The source's settings as well, for an environment that is meant to behave
    * like its production: who may reach the port (with a loopback port of its
-   * own), the start at boot, the scheduled restart, and how auto-deploy hears
-   * about a push. A plain copy starts with none of them.
+   * own), the start at boot, the scheduled restart, how auto-deploy hears
+   * about a push and whether it waits for the CI. A plain copy starts with
+   * none of them.
    */
   settings?: boolean;
   /**
@@ -115,6 +116,8 @@ export async function insertProjectCopy(input: CopyRowInput): Promise<ProjectsTa
         : {}),
       ...(input.settings
         ? {
+            // Whether a push waits for its CI: staging follows production's choice.
+            ci_settings: source.ci_settings,
             autostart: source.autostart,
             autostart_order: source.autostart_order,
             autostart_delay_s: source.autostart_delay_s,

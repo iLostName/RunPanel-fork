@@ -13,7 +13,13 @@
  */
 
 export type ProjectStatus = "stopped" | "running" | "deploying" | "error";
-export type DeploymentStatus = "pending" | "building" | "running" | "failed" | "superseded";
+/**
+ * `waiting` and `skipped` are not deploys (migration 066): a push waiting for
+ * its CI, and a push that was not deployed — a red CI, a CI that never
+ * finished, or none of the watched folders touched. Nothing that counts or
+ * draws deploys reads them as one.
+ */
+export type DeploymentStatus = "pending" | "building" | "running" | "failed" | "superseded" | "waiting" | "skipped";
 export type ServiceStatus = "stopped" | "running" | "error";
 export type SourceType = "github" | "upload";
 export type RuntimeType = "node" | "static" | "docker" | "compose" | "custom";
@@ -181,6 +187,11 @@ export interface ProjectsTable {
    * reads as NULL. Migration 056.
    */
   github_account_id: string | null;
+  /**
+   * JSON — `CiSettings` in lib/ci-gate.ts: whether an automatic deploy waits
+   * for a green CI. NULL is every default, which is off. Migration 066.
+   */
+  ci_settings: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -321,6 +332,11 @@ export interface DeploymentsTable {
    * column existed; see migration 017 for why the restart needs it.
    */
   resolved_contract: string | null;
+  /**
+   * JSON — `CiState` in lib/ci-gate.ts: what the wait for the CI saw, for a
+   * row that waited. NULL otherwise. Migration 066.
+   */
+  ci_state: string | null;
 }
 
 /**

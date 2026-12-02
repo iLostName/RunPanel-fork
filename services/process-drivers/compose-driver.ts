@@ -4,7 +4,9 @@ import { containerStats } from "../docker/stats";
 import { markRunStart, sinceArgs } from "./run-log";
 import { sumContainerUsage } from "@/lib/docker-snapshot";
 import {
+  composeAppDir,
   composeContext,
+  recordComposeRoot,
   composeDown,
   composeFollow,
   composeLogs,
@@ -24,13 +26,20 @@ import {
  * the same name, which act on the containers that already exist.
  */
 function contextFor(slug: string) {
-  const ctx = composeContext(slug, getRepoPath(slug));
+  // The folder the stack was started from: the checkout, or the app's folder
+  // in it for a monorepo («Cartella dell'app»), as the last start recorded.
+  const ctx = composeContext(slug, composeAppDir(slug, getRepoPath(slug)));
   if (!ctx) throw new Error(`No compose file found for ${slug}`);
   return ctx;
 }
 
 export const composeDriver: IProcessDriver = {
   async start(slug: string, _startCmd: string, opts: StartOpts): Promise<void> {
+    // Started from where the build was: the artifact directory, which is the
+    // checkout or the app's folder in it. Remembered for stop, status and logs.
+    const checkout = getRepoPath(slug);
+    const dir = opts.cwd && composeContext(slug, opts.cwd) ? opts.cwd : checkout;
+    recordComposeRoot(slug, checkout, dir);
     const ctx = contextFor(slug);
     // The override declares the project network as external, so `up` refuses
     // to start until it exists. A deploy has created it already; a restart
@@ -56,6 +65,7 @@ export const composeDriver: IProcessDriver = {
     await composeDown(contextFor(slug), { removeImages: true });
     const { removeComposeOverride } = await import("../compose-network");
     removeComposeOverride(slug);
+    recordComposeRoot(slug, getRepoPath(slug), getRepoPath(slug));
   },
 
   async restart(slug: string): Promise<void> {

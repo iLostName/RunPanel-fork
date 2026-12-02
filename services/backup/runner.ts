@@ -501,7 +501,14 @@ function retentionLine(pruned: { copies: number; runs: number }): string {
 async function hasCodeToCopy(project: ProjectsTable): Promise<boolean> {
   if (fs.existsSync(projectRepoDir(project.slug))) return true;
   const db = await getDb();
-  const deployed = await db.selectFrom("deployments").select("id").where("project_id", "=", project.id).limit(1).executeTakeFirst();
+  // A push waiting for its CI or skipped (lib/ci-gate.ts) never fetched any code.
+  const deployed = await db
+    .selectFrom("deployments")
+    .select("id")
+    .where("project_id", "=", project.id)
+    .where("status", "not in", ["waiting", "skipped"])
+    .limit(1)
+    .executeTakeFirst();
   return deployed !== undefined;
 }
 

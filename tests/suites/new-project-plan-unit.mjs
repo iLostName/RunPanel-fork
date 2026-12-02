@@ -48,6 +48,10 @@ export async function run({ repoRoot }) {
   const zip = configureBody({ ...base, source: { kind: "zip" }, autoDeploy: true });
   r.check("a ZIP sends no source fields and no auto-deploy", !("sourceType" in zip) && !("sourceUrl" in zip) && !("sourceBranch" in zip) && !("autoDeploy" in zip));
   r.check("an empty branch means main", configureBody({ ...base, source: { kind: "github", url: "https://github.com/me/app", branch: " " } }).sourceBranch === "main");
+  // «Cartella dell'app» (lib/watch-paths.ts): into the contract, only when there is one.
+  r.check("an app folder goes into the contract", configureBody({ ...base, appRoot: "/apps/web/" }).builderConfig?.repo?.root === "apps/web", JSON.stringify(configureBody({ ...base, appRoot: "/apps/web/" }).builderConfig));
+  r.check("no app folder, no repo in the contract", configureBody({ ...base, appRoot: " " }).builderConfig?.repo === undefined);
+  r.check("an app folder outside the repository stops the launch", /dentro il repository/.test(choicesProblem({ ...base, appRoot: "../x" }, "app") ?? ""));
 
   r.check("no name", choicesProblem(base, " ") !== null);
   r.check("a valid set has no problem", choicesProblem(base, "app") === null);

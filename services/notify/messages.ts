@@ -360,6 +360,13 @@ export type NotifyEvent =
       commitMessage: string | null;
       durationMs: number | null;
       error: string | null;
+      /**
+       * Set when the push was not deployed at all because of its CI
+       * (services/ci-gate.ts): red, not finished in time, or not readable
+       * with the token. `ok` is false. The first red check's page, when
+       * GitHub gave one.
+       */
+      ci?: { outcome: "failed" | "timeout" | "unreadable"; failed: string[]; link?: string | null };
     }
   | {
       key: "backup.finished";
@@ -454,8 +461,10 @@ export type NotifyEvent =
  * you what you are looking at. Unless it failed: a failure is worth having on
  * your phone even if you started it, because you have probably closed the tab.
  */
-export function shouldAnnounceDeploy(trigger: DeployTrigger, ok: boolean): boolean {
-  return trigger !== "manual" || !ok;
+export function shouldAnnounceDeploy(trigger: DeployTrigger, ok: boolean, waitedForCi = false): boolean {
+  // «Deploy quando la CI è verde»: asked by hand, started minutes later by
+  // the panel, while whoever asked was doing something else.
+  return trigger !== "manual" || !ok || waitedForCi;
 }
 
 /**
@@ -547,6 +556,12 @@ const TRIGGERS: Record<DeployTrigger, Html> = {
   manual: html`manuale`,
   webhook: html`webhook`,
   poll: html`controllo periodico`,
+};
+
+const CI_OUTCOMES: Record<"failed" | "timeout" | "unreadable", Html> = {
+  failed: html`non è passata`,
+  timeout: html`non ha finito in tempo`,
+  unreadable: html`il token GitHub non la legge`,
 };
 
 /** "1 saltato", "2 saltati" — one artefact is not "1 saltati". */
@@ -722,6 +737,23 @@ export function describe(event: NotifyEvent): NotifyMessage {
         line("Trigger", TRIGGERS[event.trigger]),
         line("Durata", duration(event.durationMs)),
       ]);
+
+      // Not a deploy that failed: one that never started, because the CI
+      // said no or did not say. The app online is the one it was.
+      if (event.ci) {
+        const failed = event.ci.failed.slice(0, 10);
+        return {
+          level: "warn",
+          title: `Deploy non eseguito — ${event.slug}`,
+          body: join([
+            details,
+            line("CI", CI_OUTCOMES[event.ci.outcome]),
+            failed.length > 0 ? line("Controlli falliti", escapeHtml(failed.join(", "))) : null,
+            event.ci.link ? link(event.ci.link, "Vedi su GitHub") : null,
+            html`L'app online non è cambiata.`,
+          ]),
+        };
+      }
 
       return event.ok
         ? {

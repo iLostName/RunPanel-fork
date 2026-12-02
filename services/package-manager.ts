@@ -42,12 +42,25 @@ export interface PackageManager {
   frozenInstall: string;
 }
 
+const LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"];
+
+function hasLockfile(dir: string): boolean {
+  return LOCKFILES.some((name) => fs.existsSync(path.join(dir, name)));
+}
+
 /**
  * The order is the historical one and is deliberately not "best first": a
  * project with two lockfiles has already made a choice, and changing which one
  * wins would change how existing projects build.
  */
-export function detectPackageManager(projectDir: string): PackageManager {
+export function detectPackageManager(projectDir: string, workspaceDir?: string): PackageManager {
+  /*
+    A folder with no lockfile of its own, inside a repository that has one at
+    its root, is a workspace member («Cartella dell'app»): the root's lockfile
+    is the one that says how it installs. Asked only when the folder has none,
+    so an app with its own lockfile keeps its own answer.
+  */
+  if (workspaceDir && !hasLockfile(projectDir) && hasLockfile(workspaceDir)) return detectPackageManager(workspaceDir);
   if (fs.existsSync(path.join(projectDir, "pnpm-lock.yaml"))) {
     return { cmd: "pnpm", install: "pnpm install", frozenInstall: "pnpm install --frozen-lockfile" };
   }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@heroui/react";
+import { Button, Input, TextField } from "@heroui/react";
+import { normalizeRoot } from "@/lib/watch-paths";
 import { toast } from "@/lib/toast";
 import { useResource } from "@/lib/hooks/useResource";
 import { useNodeApi } from "@/lib/hooks/useNode";
@@ -36,6 +37,48 @@ const RUNTIMES: { id: RuntimeType; label: string; hint: string; icon: string }[]
   { id: "compose", label: "Compose", hint: "Avvia lo stack del file compose", icon: "solar:layers-linear" },
   { id: "custom", label: "Personalizzato", hint: "Comandi tuoi, qualsiasi linguaggio", icon: "solar:command-linear" },
 ];
+
+/**
+ * «Cartella dell'app» (lib/watch-paths.ts): the folder of a monorepo the app
+ * is built from. Saved with the rest of the form; once saved, a line says
+ * whether the version online has the folder.
+ */
+function AppFolderField({ form, project }: { form: DeployForm; project: Project }) {
+  const { contract } = form.values;
+  const value = contract.repo.root ?? "";
+  const normalized = normalizeRoot(value);
+  const saved = project.app_root ?? null;
+  const unchanged = (normalized ?? "") === (saved?.root ?? "");
+  const isDocker = form.values.runtimeType === "docker";
+  return (
+    <Field
+      label="Cartella dell'app"
+      error={normalized === null ? "Un percorso dentro il repository, con / come separatore: per esempio apps/web" : null}
+      hint={
+        isDocker
+          ? "La build usa il Dockerfile di questa cartella, con la cartella come contesto. Vuota: la radice del repository."
+          : "Install, build e avvio partono da qui. Il resto del repository resta disponibile per i workspace. Vuota: la radice del repository."
+      }
+    >
+      <TextField
+        value={value}
+        onChange={(next) => form.patchContract({ repo: { ...contract.repo, root: next.trim() ? next : undefined } })}
+        aria-label="Cartella dell'app"
+      >
+        <Input placeholder="apps/web" className="font-mono text-sm" />
+      </TextField>
+      {saved && unchanged && (
+        <p className={saved.found === false ? "text-warning text-meta mt-1" : "text-muted text-meta mt-1"}>
+          {saved.found === true
+            ? `${saved.root} c'è nella versione online.`
+            : saved.found === false
+              ? `${saved.root} non c'è nella versione online: il prossimo deploy fallirà se il commit non ha questa cartella.`
+              : "Si controlla al primo deploy."}
+        </p>
+      )}
+    </Field>
+  );
+}
 
 /**
  * How the app is built, started and judged healthy.
@@ -113,6 +156,7 @@ export function BuildSection({
             Dockerfile per Docker, un package.json per Node).
           </Hint>
         )}
+        <AppFolderField form={form} project={project} />
       </Panel>
 
       {!isCompose && (

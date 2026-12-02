@@ -51,7 +51,8 @@ export default function NewProjectPage() {
   // the previous repository must not land on the next one.
   const detectRun = useRef(0);
 
-  async function runDetection(picked: PickedSource) {
+  /** `folder`: «Cartella dell'app», where a monorepo keeps this app — GitHub only. */
+  async function runDetection(picked: PickedSource, folder?: string) {
     const run = ++detectRun.current;
     const settle = (state: DetectState) => {
       if (run === detectRun.current) setDetect(state);
@@ -60,7 +61,7 @@ export default function NewProjectPage() {
     try {
       let body: unknown;
       if (picked.kind === "github") {
-        body = { source: "github", url: picked.url, branch: picked.branch || undefined, account: picked.accountId };
+        body = { source: "github", url: picked.url, branch: picked.branch || undefined, account: picked.accountId, ...(folder ? { path: folder } : {}) };
       } else {
         const listing = await listZipRoot(await picked.file.arrayBuffer(), DETECT_FILES);
         body = { source: "files", files: listing.files.slice(0, 5000), contents: listing.contents };
@@ -171,7 +172,7 @@ export default function NewProjectPage() {
             detect={detect}
             githubConnected={githubConnected}
             onGithubConnected={() => setGithubConnected(true)}
-            onRetryDetect={() => void runDetection(source)}
+            onRetryDetect={(folder) => void runDetection(source, folder)}
             onBack={() => setStep("source")}
             onLaunch={start}
           />

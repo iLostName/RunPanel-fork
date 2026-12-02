@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requireProject } from "@/lib/auth-guard";
 import { getDb } from "@/lib/db";
+import { parseCiState } from "@/lib/ci-gate";
 import { processManager } from "@/services/process-manager";
 
 type Params = { params: Promise<{ projectId: string }> };
@@ -45,11 +46,13 @@ export async function GET(request: NextRequest, { params }: Params) {
       "started_at",
       "finished_at",
       "error_message",
+      // What a push waiting for its CI has seen (lib/ci-gate.ts); null otherwise.
+      "ci_state",
     ])
     .where("project_id", "=", projectId)
     .orderBy("started_at", "desc")
     .limit(50)
     .execute();
 
-  return NextResponse.json(deployments);
+  return NextResponse.json(deployments.map((row) => ({ ...row, ci_state: parseCiState(row.ci_state) })));
 }
