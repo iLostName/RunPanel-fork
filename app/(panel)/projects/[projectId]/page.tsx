@@ -250,7 +250,7 @@ export default function ProjectDetailPage() {
    */
   const sourceBranch = project?.source_branch;
   const startDeploy = useCallback(
-    async (mode: "deploy" | "rebuild", options: { commitSha?: string; branch?: string } = {}) => {
+    async (mode: "deploy" | "rebuild", options: { commitSha?: string; branch?: string; waitForCi?: boolean } = {}) => {
       setDeploying(true);
       try {
         if (options.branch && options.branch !== sourceBranch) {
@@ -270,7 +270,11 @@ export default function ProjectDetailPage() {
         const res = await fetch(api(`/api/projects/${projectId}/deploy`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode, ...(options.commitSha ? { commitSha: options.commitSha } : {}) }),
+          body: JSON.stringify({
+            mode,
+            ...(options.commitSha ? { commitSha: options.commitSha } : {}),
+            ...(options.waitForCi ? { waitForCi: true } : {}),
+          }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -278,13 +282,17 @@ export default function ProjectDetailPage() {
           return;
         }
         toast.success(
-          data.status === "queued"
-            ? "Messo in coda dopo il deploy in corso"
-            : options.commitSha
-              ? `Deploy di ${options.commitSha.slice(0, 7)} avviato`
-              : "Deploy avviato"
+          data.status === "waiting"
+            ? (data.message ?? "Il deploy parte quando la CI è verde")
+            : data.status === "queued"
+              ? "Messo in coda dopo il deploy in corso"
+              : options.commitSha
+                ? `Deploy di ${options.commitSha.slice(0, 7)} avviato`
+                : "Deploy avviato"
         );
-        if (data.status !== "queued") setProject((p) => (p ? { ...p, status: "deploying" } : p));
+        // Waiting for the CI changes nothing yet: the app online stays as it is.
+        if (data.status !== "queued" && data.status !== "waiting") setProject((p) => (p ? { ...p, status: "deploying" } : p));
+        void refreshDeploymentsRef.current?.();
         // The pin and the new deployment live on the row: read it again.
         void refreshProject();
       } catch {
@@ -299,7 +307,32 @@ export default function ProjectDetailPage() {
   // Stable, like everything the memo()'d header and tabs receive: one inline
   // arrow would re-render them on every log line.
   const handleDeploy = useCallback((mode: "deploy" | "rebuild") => void startDeploy(mode), [startDeploy]);
+  const handleDeployWhenGreen = useCallback(() => void startDeploy("deploy", { waitForCi: true }), [startDeploy]);
   const handleRestore = useCallback((commitSha: string) => void startDeploy("deploy", { commitSha }), [startDeploy]);
+
+  /** «Deploy adesso», «Deploy comunque», «Annulla» on a push gated by its CI. */
+  const handleCiAction = useCallback(
+    async (deploymentId: string, action: "deploy-now" | "cancel") => {
+      try {
+        const res = await fetch(api(`/api/deployments/${deploymentId}/ci`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(data.error ?? MSG.updateFailed);
+          return;
+        }
+        toast.success(data.message ?? (action === "cancel" ? "Attesa annullata" : "Deploy avviato"));
+        void refreshProject();
+        void refreshDeploymentsRef.current?.();
+      } catch {
+        toast.error(MSG.unreachable);
+      }
+    },
+    [api, refreshProject]
+  );
 
   // Not closed here: the dialog closes itself once this settles.
   async function handleDeployCommit(commitSha: string, branch: string) {
@@ -443,6 +476,7 @@ export default function ProjectDetailPage() {
         family={family}
         busy={deploying}
         onDeploy={handleDeploy}
+        onDeployWhenGreen={handleDeployWhenGreen}
         onControl={handleControl}
         onRename={handleRename}
         onOpenVersions={openVersions}
@@ -478,6 +512,7 @@ export default function ProjectDetailPage() {
           onReleasePin={handleReleasePin}
           onRestore={handleRestore}
           onCancel={handleCancelDeploy}
+          onCiAction={handleCiAction}
         />
       )}
 

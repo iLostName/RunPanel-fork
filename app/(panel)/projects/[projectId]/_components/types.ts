@@ -1,5 +1,6 @@
 import type { AccessValue, GateValue } from "@/components/AccessSection";
 import type { DeployPhase } from "@/lib/deploy-phases";
+import type { CiState } from "@/lib/ci-gate";
 
 /**
  * A command waiting to run once, at a chosen point of the next deploy.
@@ -119,6 +120,12 @@ export interface Project {
    * maintenance page. Null when there is none; absent from older servers.
    */
   maintenance?: { until: string | null; since: string | null } | null;
+  /** JSON `CiSettings` (lib/ci-gate.ts): whether an automatic deploy waits for a green CI. Null is off. */
+  ci_settings?: string | null;
+  /** JSON `PreviewSettings` (lib/previews.ts); null is off. */
+  preview_settings?: string | null;
+  /** The push waiting for its CI, if one is; absent from older servers. */
+  ci_wait?: { deploymentId: string; commitSha: string | null; done: number; total: number; deadline: string | null } | null;
 }
 
 /** One member of a project's family — `GET /api/projects/{id}/environments`. */
@@ -255,6 +262,11 @@ export interface Deployment {
   started_at: string;
   finished_at: string | null;
   error_message: string | null;
+  /**
+   * What the wait for the CI saw (lib/ci-gate.ts), for a push that waited or
+   * was skipped by it; null otherwise, and absent from an older server.
+   */
+  ci_state?: CiState | null;
 }
 
 export interface EnvVar {

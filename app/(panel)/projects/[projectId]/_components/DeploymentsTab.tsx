@@ -9,10 +9,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
-import { Advanced } from "@/components/ui/Technical";
+import { Advanced, Technical } from "@/components/ui/Technical";
 import { LiveDeploy } from "@/components/deploy/LiveDeploy";
 import { formatDurationBetween, formatRelative } from "@/lib/format";
 import { deploymentActive, deploymentSucceeded, explainDeployError } from "@/lib/deploy-explain";
+import { ciProgressText } from "@/lib/ci-gate";
+import { cn } from "@/lib/utils";
 import { type Deployment, type Project } from "./types";
 import { useNodeApi } from "@/lib/hooks/useNode";
 
@@ -29,15 +31,111 @@ const TRIGGER_LABEL: Record<string, string> = {
   poll: "Deploy da un push (controllo periodico)",
 };
 
+/** "14:32": when a wait for the CI runs out, in the browser's own time. */
+function clock(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? null : at.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+}
+
+const CHECK_TONE: Record<string, string> = { success: "text-success", failure: "text-danger", pending: "text-muted" };
+const CHECK_LABEL: Record<string, string> = { success: "verde", failure: "rosso", pending: "in corso" };
+
+/**
+ * A push waiting for its CI, or one that was not deployed (lib/ci-gate.ts,
+ * lib/watch-paths.ts): what the CI said, and what can be done about it.
+ */
+function CiLine({
+  deployment,
+  canOperate,
+  isNewest,
+  onCiAction,
+}: {
+  deployment: Deployment;
+  canOperate: boolean;
+  /** The newest row of the history: a skipped push can be deployed anyway only then. */
+  isNewest: boolean;
+  onCiAction: (deploymentId: string, action: "deploy-now" | "cancel") => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const ci = deployment.ci_state ?? null;
+  const waiting = deployment.status === "waiting";
+  const link = ci?.failed.find((check) => check.url)?.url ?? null;
+  const act = async (action: "deploy-now" | "cancel") => {
+    setBusy(action);
+    try {
+      await onCiAction(deployment.id, action);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className={cn("mt-3 space-y-2 rounded-[var(--radius)] px-3 py-2", waiting ? "bg-warning/10" : "bg-default")}>
+      <p className="text-foreground/90 text-sm">
+        {waiting
+          ? [ci ? ciProgressText(ci) : "In attesa della CI", ci?.deadline ? `scade alle ${clock(ci.deadline)}` : null].filter(Boolean).join(" · ")
+          : `Saltato: ${deployment.error_message ?? "il push non è stato distribuito"}`}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {link && (
+          <a href={link} target="_blank" rel="noreferrer" className="text-accent text-sm hover:underline">
+            Vedi su GitHub
+          </a>
+        )}
+        {canOperate && waiting && (
+          <>
+            <Button size="sm" variant="secondary" isPending={busy === "deploy-now"} onPress={() => void act("deploy-now")}>
+              Deploy adesso
+            </Button>
+            <Button size="sm" variant="ghost" isPending={busy === "cancel"} onPress={() => void act("cancel")}>
+              Annulla
+            </Button>
+          </>
+        )}
+        {canOperate && !waiting && isNewest && deployment.commit_sha && (
+          <Button size="sm" variant="secondary" isPending={busy === "deploy-now"} onPress={() => void act("deploy-now")}>
+            Deploy comunque
+          </Button>
+        )}
+      </div>
+      {ci && ci.checks.length > 0 && (
+        <Technical>
+          <ul className="divide-border divide-y text-xs">
+            {ci.checks.map((check, index) => (
+              <li key={`${check.name}-${index}`} className="flex items-center justify-between gap-3 py-1">
+                {check.url ? (
+                  <a href={check.url} target="_blank" rel="noreferrer" className="text-accent min-w-0 truncate hover:underline">
+                    {check.name}
+                  </a>
+                ) : (
+                  <span className="min-w-0 truncate">{check.name}</span>
+                )}
+                <span className={CHECK_TONE[check.state] ?? "text-muted"}>{CHECK_LABEL[check.state] ?? check.state}</span>
+              </li>
+            ))}
+          </ul>
+        </Technical>
+      )}
+    </div>
+  );
+}
+
 const DeploymentCard = memo(function DeploymentCard({
   deployment,
   canRestore,
   onRestore,
+  canOperate,
+  isNewest,
+  onCiAction,
 }: {
   deployment: Deployment;
   /** A GitHub project, an operator, and a commit to go back to. */
   canRestore: boolean;
   onRestore: (commitSha: string) => void;
+  canOperate: boolean;
+  isNewest: boolean;
+  onCiAction: (deploymentId: string, action: "deploy-now" | "cancel") => Promise<void>;
 }) {
   const api = useNodeApi();
   const [buildLog, setBuildLog] = useState<string | null>(null);
@@ -48,6 +146,7 @@ const DeploymentCard = memo(function DeploymentCard({
   const explanation = failed ? explainDeployError(deployment.error_message) : null;
   const live = deployment.status === "running";
   const restorable = canRestore && deployment.status === "superseded" && Boolean(deployment.commit_sha);
+  const gated = deployment.status === "waiting" || deployment.status === "skipped";
 
   async function toggleLog() {
     if (buildLog !== null) {
@@ -114,6 +213,8 @@ const DeploymentCard = memo(function DeploymentCard({
           </Button>
         </div>
       </div>
+
+      {gated && <CiLine deployment={deployment} canOperate={canOperate} isNewest={isNewest} onCiAction={onCiAction} />}
 
       {explanation && (
         <div className="bg-danger/10 mt-3 space-y-1 rounded-[var(--radius)] px-3 py-2">
@@ -198,6 +299,43 @@ const PinnedBanner = memo(function PinnedBanner({
   );
 });
 
+type HistoryRow = { kind: "one"; deployment: Deployment } | { kind: "skipped"; items: Deployment[] };
+
+/**
+ * Pushes skipped in a row because they touched no watched folder
+ * (lib/watch-paths.ts) read as one entry, «5 push saltati»: a monorepo with
+ * busy neighbours would otherwise bury its own deploys. Skips of the CI keep
+ * a row each — each of those is news.
+ */
+function groupSkipped(list: Deployment[]): HistoryRow[] {
+  const rows: HistoryRow[] = [];
+  for (const deployment of list) {
+    const quiet = deployment.status === "skipped" && !deployment.ci_state;
+    const last = rows[rows.length - 1];
+    if (quiet && last?.kind === "skipped") last.items.push(deployment);
+    else if (quiet) rows.push({ kind: "skipped", items: [deployment] });
+    else rows.push({ kind: "one", deployment });
+  }
+  return rows.flatMap((row) => (row.kind === "skipped" && row.items.length === 1 ? [{ kind: "one" as const, deployment: row.items[0] }] : [row]));
+}
+
+function SkippedGroup({ items, children }: { items: Deployment[]; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Panel padding="compact">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 text-left">
+        <span className="flex min-w-0 items-center gap-3">
+          <StatusBadge status="skipped" className="shrink-0" />
+          <span className="text-foreground text-sm">{items.length} push saltati</span>
+          <span className="text-muted truncate text-xs">non toccano le cartelle osservate · {formatRelative(items[0].started_at)}</span>
+        </span>
+        <Icon icon={open ? "solar:alt-arrow-up-linear" : "solar:alt-arrow-down-linear"} width={16} className="text-muted shrink-0" aria-hidden />
+      </button>
+      {open && <div className="mt-3 space-y-2">{children}</div>}
+    </Panel>
+  );
+}
+
 /**
  * Every deploy, newest first, with the one in progress followed live.
  *
@@ -213,6 +351,7 @@ export const DeploymentsTab = memo(function DeploymentsTab({
   onReleasePin,
   onRestore,
   onCancel,
+  onCiAction,
 }: {
   project: Project;
   deployments: Deployment[];
@@ -221,6 +360,8 @@ export const DeploymentsTab = memo(function DeploymentsTab({
   onReleasePin: () => void;
   onRestore: (commitSha: string) => void;
   onCancel: () => void;
+  /** «Deploy adesso», «Deploy comunque» and «Annulla» on a push gated by its CI. */
+  onCiAction: (deploymentId: string, action: "deploy-now" | "cancel") => Promise<void>;
 }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const canOperate = project.permission?.level !== "read";
@@ -228,6 +369,18 @@ export const DeploymentsTab = memo(function DeploymentsTab({
   const current = project.last_deployment && deploymentActive(project.last_deployment.status) ? project.last_deployment : null;
   const history = current ? deployments.filter((d) => d.id !== current.id) : deployments;
   const anySucceeded = deployments.some((d) => deploymentSucceeded(d.status));
+  const newestId = deployments[0]?.id ?? null;
+  const card = (d: Deployment) => (
+    <DeploymentCard
+      key={d.id}
+      deployment={d}
+      canRestore={canRestore && anySucceeded}
+      onRestore={onRestore}
+      canOperate={canOperate}
+      isNewest={d.id === newestId}
+      onCiAction={onCiAction}
+    />
+  );
 
   return (
     <div className="space-y-3">
@@ -259,7 +412,15 @@ export const DeploymentsTab = memo(function DeploymentsTab({
           <EmptyState icon="solar:history-linear" title="Nessun deploy" description="La cronologia comparirà qui dopo il primo deploy del progetto." />
         </Panel>
       ) : (
-        history.map((d) => <DeploymentCard key={d.id} deployment={d} canRestore={canRestore && anySucceeded} onRestore={onRestore} />)
+        groupSkipped(history).map((row) =>
+          row.kind === "one" ? (
+            card(row.deployment)
+          ) : (
+            <SkippedGroup key={row.items[0].id} items={row.items}>
+              {row.items.map(card)}
+            </SkippedGroup>
+          )
+        )
       )}
 
       <ConfirmDialog

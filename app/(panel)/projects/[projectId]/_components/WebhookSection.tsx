@@ -13,6 +13,8 @@ import { formatRelative } from "@/lib/format";
 import { MSG } from "@/lib/copy";
 import type { Project } from "./types";
 import { useNodeApi } from "@/lib/hooks/useNode";
+import { CiWaitPanel } from "./settings/CiWaitPanel";
+import { parseCiSettings } from "@/lib/ci-gate";
 
 /**
  * Auto-deploy, and whether it is actually going to happen.
@@ -216,11 +218,13 @@ export function WebhookSection({
           : manual
             ? "Attivo · webhook da configurare a mano su GitHub"
             : "Attivo · webhook non collegato";
+  // Said in the line too: a push that waits is not one that goes at once.
+  const waitsForCi = Boolean(project.auto_deploy) && !project.pinned_sha && parseCiSettings(project.ci_settings ?? null).enabled;
 
   return (
     <Section
       title="Deploy automatico"
-      summary={summary}
+      summary={waitsForCi ? `${summary} · aspetta la CI` : summary}
       onExpandedChange={handleExpanded}
       actions={
         <SettingToggle
@@ -255,6 +259,17 @@ export function WebhookSection({
               : "GitHub avvisa RunPanel a ogni push, e il deploy parte subito. Richiede che il pannello sia raggiungibile da internet."}
           </FieldHint>
         </div>
+      )}
+
+      {/* When a push becomes a deploy: at once, or once its CI is green. */}
+      {status && project.source_type === "github" && (
+        <CiWaitPanel
+          project={project}
+          onSaved={(updated) => {
+            onProjectChange(updated);
+            void load();
+          }}
+        />
       )}
 
       {status && status.checks.length > 0 && <CheckList checks={status.checks} onChanged={load} />}

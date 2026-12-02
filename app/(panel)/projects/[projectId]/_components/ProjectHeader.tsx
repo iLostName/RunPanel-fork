@@ -30,6 +30,7 @@ export const ProjectHeader = memo(function ProjectHeader({
   family,
   busy,
   onDeploy,
+  onDeployWhenGreen,
   onControl,
   onRename,
   onOpenVersions,
@@ -41,6 +42,8 @@ export const ProjectHeader = memo(function ProjectHeader({
   family: Family | null;
   busy: boolean;
   onDeploy: (mode: "deploy" | "rebuild") => void;
+  /** «Deploy quando la CI è verde»: the head of the branch waits for its checks (lib/ci-gate.ts). */
+  onDeployWhenGreen: () => void;
   onControl: (action: "start" | "stop" | "restart") => void;
   onRename: (name: string) => Promise<boolean>;
   onOpenVersions: () => void;
@@ -88,6 +91,10 @@ export const ProjectHeader = memo(function ProjectHeader({
         // On a phone the header is a row of four tiles, and stopping is the
         // rarest of its actions: it moves in here, still asking first.
         ...(phone && canStop ? [{ id: "stop", label: "Ferma", icon: "solar:stop-linear", onAction: () => setStopOpen(true) }] : []),
+        // The second way to press Deploy: the same commit, once its CI is green.
+        ...(canPickVersion && hasSource
+          ? [{ id: "deploy-green", label: "Deploy quando la CI è verde", icon: "solar:shield-check-linear", disabled: busy || deploying, onAction: onDeployWhenGreen }]
+          : []),
         ...(canPickVersion
           ? [{ id: "versions", label: "Scegli la versione da distribuire", icon: "solar:branching-paths-up-linear", disabled: busy || deploying, onAction: onOpenVersions }]
           : []),
@@ -144,6 +151,23 @@ export const ProjectHeader = memo(function ProjectHeader({
                 <Icon icon="solar:pin-linear" width={12} aria-hidden />
                 Fermo su <span className="font-mono">{project.pinned_sha.slice(0, 7)}</span>
               </span>
+            )}
+            {/* A push waiting for its CI: the app online stays as it is until
+                the checks are green, so the status beside it does not move. */}
+            {project.ci_wait && (
+              <button
+                type="button"
+                onClick={() => onGoTo("deployments")}
+                title={
+                  project.ci_wait.commitSha
+                    ? `Il deploy di ${project.ci_wait.commitSha.slice(0, 7)} parte quando i controlli di GitHub sono verdi`
+                    : undefined
+                }
+                className="border-warning/35 text-warning text-meta hover:bg-warning/10 inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5 transition-colors"
+              >
+                <Icon icon="solar:hourglass-linear" width={12} aria-hidden />
+                In attesa della CI
+              </button>
             )}
             {/* The site is closed to its visitors on purpose: said up here, or a
                 maintenance started on Friday is still on on Monday. */}
