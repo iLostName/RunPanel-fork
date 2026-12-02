@@ -74,6 +74,7 @@ export interface LaunchRequest {
  */
 export function ReviewStep({
   source,
+  runtimeHint = null,
   detect,
   githubConnected,
   onGithubConnected,
@@ -82,6 +83,8 @@ export function ReviewStep({
   onLaunch,
 }: {
   source: PickedSource;
+  /** A «Deploy su RunPanel» link's runtime: the starting answer, which a sure detection replaces. */
+  runtimeHint?: WizardRuntime | null;
   detect: DetectState;
   githubConnected: boolean;
   onGithubConnected: () => void;
@@ -101,7 +104,7 @@ export function ReviewStep({
     suggestProjectName(source.kind === "github" ? (source.repo?.name ?? source.url) : source.file.name)
   );
   const [web, setWeb] = useState(true);
-  const [runtime, setRuntime] = useState<WizardRuntime>("node");
+  const [runtime, setRuntime] = useState<WizardRuntime>(runtimeHint ?? "node");
   const [presetId, setPresetId] = useState<string | null>(null);
   const [portTyped, setPortTyped] = useState<string | null>(null);
   const [install, setInstall] = useState("");

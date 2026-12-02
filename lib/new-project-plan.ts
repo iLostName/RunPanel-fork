@@ -80,6 +80,24 @@ export const DATABASE_LABEL: Record<WizardDatabase, string> = {
   valkey: "Valkey",
 };
 
+/**
+ * The first step's answer, from a «Deploy su RunPanel» link already checked
+ * by `parseDeployLink` (lib/deploy-link.ts): the repository's address on
+ * GitHub and its branch, as if typed by hand, with the account left to the
+ * panel. Only a starting point: the step shows it, and nothing goes on until
+ * someone presses «Continua».
+ */
+export function sourceFromDeployLink(link: { repo: string; branch: string | null }): {
+  kind: "github";
+  url: string;
+  branch: string;
+  repo: null;
+  accountId: null;
+  accountLogin: null;
+} {
+  return { kind: "github", url: `https://github.com/${link.repo}`, branch: link.branch ?? "", repo: null, accountId: null, accountLogin: null };
+}
+
 /** Runtimes whose app the panel starts itself and hands a PORT to. */
 export function isNativeRuntime(runtime: WizardRuntime): boolean {
   return runtime === "node" || runtime === "static" || runtime === "custom";
