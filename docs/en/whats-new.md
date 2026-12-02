@@ -63,6 +63,14 @@ The **GitHub** page connects several accounts (personal, work, an organisation's
 - **References**: a value can read another one — `${{ shared.smtp.HOST }}`, `${{ db.cache.url }}`, `${{ project.api.url }}` — resolved at every deploy and restart. One that does not resolve stops the deploy before anything is touched, naming the variable: an empty value never reaches the app.
 - A new **Variabili condivise** permission reads, edits and attaches groups; a reference may only point at what whoever writes it could read. Groups belong to one server: a project uses those of the server it runs on. See [Shared variables](deploy.md#shared-variables).
 
+## Variables history
+
+- Every save that changes the variables of a project, of its previews or of a shared group leaves a version. **Cronologia** (history), in the Variables tab (and on a group's page, and in Settings › Anteprime), says who changed what and when; a change made by an assistant with a token carries the token's name.
+- An open version shows the names added, removed and changed, with the values before and after hidden; **Mostra i valori** (show values) only for whoever may already see them.
+- **Ripristina questa versione** (restore this version) shows what changes compared with now and becomes a new version, with the same checks as a save. It applies from the next deploy or restart.
+- The last 50 versions are kept, encrypted. **Svuota la cronologia** (empty the history) also removes from there a secret you deleted from the variables.
+- Nothing to do after the update: on the first change the panel also records the variables as they were. See [Variables history](deploy.md#variables-history).
+
 ## The database page
 
 The same header as the project page and tabs Panoramica, Connessione, Console, **Dati** (data), Database interni, Backup, Impostazioni. **Dati** shows tables and rows (PostgreSQL, MySQL), keys (Redis) and documents (MongoDB), and runs queries: always read-only, with a row and a time limit, and every read goes to the activity log. On creation the panel proposes the name and a free port. The Nginx, Apache and Caddy cards, which did nothing, are gone.

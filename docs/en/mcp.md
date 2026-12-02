@@ -39,7 +39,7 @@ A token stops working at once when it is revoked or expires, when its account is
 | `list_services`, `get_service` | Databases and caches |
 | `deploy_project` | Deploy or rebuild, also of a given commit |
 | `control_project`, `control_service` | Start, stop, restart |
-| `set_project_env` | Add, change or remove single variables, keeping the rest |
+| `set_project_env` | Add, change or remove single variables, keeping the rest; the change stays in the [history](deploy.md#variables-history) with the token's name |
 | `list_notes`, `update_note`, `add_note` | The projects' [notes](#notes): read them, say where each stands, add new ones |
 | `list_endpoints` | The catalog of the whole API: method, path, query and body |
 | `api_get`, `api_request` | Any endpoint, to read or to write |

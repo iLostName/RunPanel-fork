@@ -123,6 +123,22 @@ Managed in the **Variabili** (variables) tab and encrypted at rest. They apply f
 
 RunPanel adds `NODE_ENV=production` and, for native runtimes, `PORT` (3000 if not set). Variables from a [linked service](databases.md) take precedence over those with the same name: the tab lists them read-only under **Dai database collegati** (from the linked databases), with the database each comes from, and flags your variable that would be replaced.
 
+### Variables history
+
+Every save that changes something leaves a version. **Cronologia** (history), at the top of the Variables tab, says who changed what and when: "anna@example.com · 3 ore fa · 2 aggiunte, 1 tolta, 3 cambiate" (3 hours ago, 2 added, 1 removed, 3 changed). A change that came in with an API token carries the token's name, for example "Claude Code (anna@example.com)". It holds for every way variables are written: the tab, the API and MCP, duplicating a project, creating a staging copy, the catalogue and restoring a backup. A save that changes nothing makes no version.
+
+- An open version shows the names added, removed and changed, with the value before and after, hidden. **Mostra i valori** (show values) is there only for whoever may already see them: whoever manages the project.
+- **Ripristina questa versione** (restore this version) first shows what changes compared with now. The variables go back to how they were after that change, from the next deploy or restart. The restore is a new version and goes through the same checks as a save: a reference you could not write by hand is refused, and a project that runs on the host needs **Accesso all'host** (host access).
+- On the first change, if the project already had variables, the panel first records how they were (**Stato iniziale**, initial state): you can go back to before that change too.
+- The last 50 versions are kept, fewer if together they weigh more than 10 MB. They are encrypted with a key of the panel used for nothing else.
+- A value you removed stays in the old versions. **Svuota la cronologia** (empty the history) deletes them all: it is for a secret that must not stay anywhere. The variables stay as they are.
+- Restores and emptying the history go into the activity log, with the version number and the names, never the values.
+- In expert mode every version shows its number, the reason (edit, restore, copy, catalogue, backup, initial state) and, for a restore, the version it started from.
+
+The same history exists for **Variabili delle anteprime** (the previews' variables, Settings › Anteprime) and for every shared group, where reading it, seeing its values and restoring need the **Variabili condivise** permission. Attaching or detaching a group from a project makes no version: the activity log records it.
+
+Over the API: `GET`/`DELETE /api/projects/<id>/env/history`, `GET /api/projects/<id>/env/history/<version>` (with `?reveal=true` and `?against=current`) and `POST …/<version>/restore`; the same under `/api/projects/<id>/previews/env/history` and `/api/env-groups/<id>/history`.
+
 ### Shared variables
 
 **Variabili condivise** (shared variables, in the menu next to Database) are named groups of encrypted variables that several projects receive: SMTP credentials, a Stripe key, a common domain. A group is changed in one place and every project that uses it picks the change up at its next deploy or restart; after a change the group's page offers **Ridistribuisci i progetti interessati** (redeploy the affected projects), which deploys those that are running and leaves stopped ones alone. The page also lists which projects use the group, directly or through a reference.
