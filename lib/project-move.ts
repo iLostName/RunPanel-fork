@@ -597,6 +597,11 @@ export interface SourceHost {
   current: AddressSet;
   /** `*.esempio.it` when the name answers through a wildcard. */
   wildcard: string | null;
+  /**
+   * Its domain is on this server's Cloudflare account, whose token can change
+   * the record: the server the project leaves drives the move, and changes it.
+   */
+  cloudflare: boolean;
 }
 
 export interface SourceFacts {
@@ -769,8 +774,13 @@ export function planMove(input: { source: SourceFacts; target: TargetFacts; from
     add(
       `reader:${reader.service}:${reader.project}`,
       "confirm",
-      `Il database «${reader.service}» è letto da «${reader.project}», che resta qui: quel riferimento smetterà di funzionare.`
+      reader.service
+        ? `Il database «${reader.service}» è letto da «${reader.project}», che resta qui: quel riferimento smetterà di funzionare.`
+        : `«${reader.project}», che resta qui, legge l'indirizzo di «${source.name}»: quel riferimento smetterà di funzionare.`
     );
+  }
+  if (source.volumes.length > 0 && slug !== source.slug) {
+    add("slug-volumes", "block", `I volumi del progetto portano nel nome «${source.slug}», che su «${to}» è già usato: liberalo prima.`);
   }
   for (const mount of source.mounts) add(`mount:${mount}`, "confirm", `Il progetto monta ${mount} dall'host: la cartella non viene copiata.`);
   for (const check of source.heartbeats) {
@@ -808,7 +818,7 @@ export function planMove(input: { source: SourceFacts; target: TargetFacts; from
         add(`domain:${host.domain}`, "block", `Il dominio ${host.domain} non c'è su «${to}», e non hai il permesso di aggiungerlo: chiedi al proprietario.`);
       }
     }
-    if (domain?.cloudflare) {
+    if (host.cloudflare && target.addresses.v4.length + target.addresses.v6.length > 0) {
       cloudflare++;
       add(`dns:${host.hostname}`, "ok", `${host.domain} è su Cloudflare: il record di ${host.hostname} lo cambia il pannello.`);
     } else {

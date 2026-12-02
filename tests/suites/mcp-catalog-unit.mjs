@@ -31,6 +31,8 @@ const INTERNAL = [
   /^cluster\/badge$/,
   // Another server keeping its backups here: signed member to member, never a user's.
   /^cluster\/peer-backups(\/.*)?$/,
+  // A project moving here from another server: signed by that server for the account that moves it.
+  /^cluster\/moves(\/.*)?$/,
   // The data browser: rows are not for an assistant's context (services/mcp/panel-api.ts).
   /^services\/\[serviceId\]\/browse$/,
 ];

@@ -114,6 +114,14 @@ export async function run({ repoRoot }) {
         item(readers, "reader:main:Report")?.text === "Il database «main» è letto da «Report», che resta qui: quel riferimento smetterà di funzionare."
     );
     r.check("a confirmation not given is missing, a given one is not", m.missingConfirms(readers, []).join() === "reader:main:Report" && m.missingConfirms(readers, ["reader:main:Report"]).length === 0);
+    const addressReader = plan({ readers: [{ service: "", project: "Report" }] });
+    r.check(
+      "a project that reads this one's address asks too",
+      item(addressReader, "reader::Report")?.text === "«Report», che resta qui, legge l'indirizzo di «Negozio»: quel riferimento smetterà di funzionare."
+    );
+    const volumes = plan({ runtime: "docker", needsHost: false, volumes: ["runpanel-negozio-data"] }, { slugs: ["negozio"] });
+    r.check("volumes carry the slug in their name: one taken there blocks", volumes.blocked && item(volumes, "slug-volumes")?.level === "block");
+    r.check("and a free one does not", !plan({ runtime: "docker", needsHost: false, volumes: ["runpanel-negozio-data"] }).blocked);
 
     const mounts = plan({ mounts: ["/srv/foto"] });
     r.check("a host folder mounted asks to be confirmed", item(mounts, "mount:/srv/foto")?.level === "confirm" && item(mounts, "mount:/srv/foto")?.text === "Il progetto monta /srv/foto dall'host: la cartella non viene copiata.");
@@ -132,9 +140,9 @@ export async function run({ repoRoot }) {
     r.check("the host permission missing there blocks a project that reaches the host", plan({ needsHost: true }, { canHost: false }).blocked && !plan({ needsHost: false }, { canHost: false }).blocked);
 
     // Names.
-    const host = (hostname, domain, extra = {}) => ({ hostname, domain, instant: false, current: { v4: ["203.0.113.7"], v6: [] }, wildcard: null, ...extra });
-    const cf = plan({ hosts: [host("shop.esempio.it", "esempio.it")] }, { domains: [{ name: "esempio.it", cloudflare: true }] });
-    r.check("a domain on Cloudflare: the panel changes the record", cf.dns === "cloudflare" && item(cf, "dns:shop.esempio.it")?.text === "esempio.it è su Cloudflare: il record di shop.esempio.it lo cambia il pannello.");
+    const host = (hostname, domain, extra = {}) => ({ hostname, domain, instant: false, current: { v4: ["203.0.113.7"], v6: [] }, wildcard: null, cloudflare: false, ...extra });
+    const cf = plan({ hosts: [host("shop.esempio.it", "esempio.it", { cloudflare: true })] }, { domains: [{ name: "esempio.it", cloudflare: false }] });
+    r.check("a domain on this server's Cloudflare: the panel changes the record", cf.dns === "cloudflare" && item(cf, "dns:shop.esempio.it")?.text === "esempio.it è su Cloudflare: il record di shop.esempio.it lo cambia il pannello.");
     const byHand = plan({ hosts: [host("shop.esempio.it", "esempio.it")] }, { domains: [{ name: "esempio.it", cloudflare: false }] });
     r.check("one elsewhere: a record to change by hand, and which is said later", byHand.dns === "manual" && item(byHand, "dns-manual")?.text === "Alla fine dovrai cambiare un record DNS: ti diciamo quale.");
     r.check("with the advice to lower the TTL the day before", item(byHand, "ttl")?.level === "ok");
