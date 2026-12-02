@@ -296,6 +296,65 @@ export async function run({ repoRoot }) {
     );
   }
 
+  // --- MariaDB and Valkey: their own programs, the password by name ------------
+  // MariaDB 11 images have no `mysql*` programs and Valkey's are `valkey-*`, so
+  // a call that named a client by hand would fail on them — `canSignIn` worst of
+  // all, reading every good restore as «the dump replaced the users». Every
+  // call reads the program from the engine table, and the table is held here.
+  {
+    const { SERVICE_ENGINES, clientAuthEnv } = await load("lib", "service-versions.ts");
+    const programs = (type) => {
+      const { client, dump, admin, server } = SERVICE_ENGINES[type].binaries;
+      return [client, ...dump, admin, server];
+    };
+    r.check(
+      "mariadb runs only mariadb* programs",
+      programs("mariadb").every((p) => p.startsWith("mariadb")),
+      programs("mariadb").join(",")
+    );
+    r.check("valkey runs only valkey-* programs", programs("valkey").every((p) => p.startsWith("valkey-")), programs("valkey").join(","));
+    r.check(
+      "mysql and redis keep the programs they always ran",
+      programs("mysql").join(",") === "mysql,mysqldump,mariadb-dump,mysqladmin,mysqld" &&
+        programs("redis").join(",") === "redis-cli,redis-cli,redis-cli,redis-server"
+    );
+
+    for (const type of ["mysql", "mariadb", "redis", "valkey"]) {
+      const env = clientAuthEnv(type, SECRET);
+      const argv = [...execArgs(target, env), SERVICE_ENGINES[type].binaries.client, "-u", "root"];
+      r.check(`${type}: the password is not on argv`, !onArgv(argv, SECRET), argv.join(" "));
+      r.check(
+        `${type}: it travels under the client's own variables`,
+        Object.keys(env).join(",") === SERVICE_ENGINES[type].passwordEnv.join(",") && Object.values(env).every((v) => v === SECRET),
+        Object.keys(env).join(",")
+      );
+    }
+    r.check("valkey's client finds it under either name", clientAuthEnv("valkey", "pw").VALKEYCLI_AUTH === "pw" && clientAuthEnv("valkey", "pw").REDISCLI_AUTH === "pw");
+    // As before the table: MySQL's variable even when empty, Redis's only when set.
+    r.check("mysql gets its variable even with no password", JSON.stringify(clientAuthEnv("mysql", "")) === '{"MYSQL_PWD":""}');
+    r.check("redis without a password gets none", JSON.stringify(clientAuthEnv("redis", "")) === "{}" && JSON.stringify(clientAuthEnv("valkey", "")) === "{}");
+    r.check("an engine the panel does not know gets nothing", JSON.stringify(clientAuthEnv("cassandra", SECRET)) === "{}");
+
+    // No program of either family is named by hand in a call any more: a code
+    // line (comments aside) that quotes one, or that puts `mysql`/`mariadb` in
+    // front of a flag, would run it on every engine of the family.
+    const code = (text) =>
+      text
+        .replace(/^\s*\/\*[\s\S]*?\*\//gm, "")
+        .split("\n")
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join("\n");
+    const named = sourceFiles(join(repoRoot, "services"))
+      .map((file) => ({ name: relative(repoRoot, file).split(sep).join("/"), text: code(fs.readFileSync(file, "utf8")) }))
+      .filter(
+        ({ text }) =>
+          /["'`](?:mysqldump|mysqladmin|mariadb-dump|mariadb-admin|redis-cli|redis-server|valkey-cli|valkey-server)["'`]/.test(text) ||
+          /["'](?:mysql|mariadb)["']\s*,\s*["']-/.test(text) ||
+          /docker-entrypoint\.sh (?:redis|valkey)-server/.test(text)
+      );
+    r.check("no call names a MySQL or Redis program by hand", named.length === 0, named.map((f) => f.name).join(", "));
+  }
+
   // --- no caller goes back to the old shape ------------------------------------
   {
     const files = sourceFiles(join(repoRoot, "services")).map((file) => ({

@@ -39,6 +39,16 @@ export async function run({ repoRoot }) {
   r.check("Express listens on 3000", express.framework === "Express" && express.port === 3000);
   r.check("every database signal, in order", JSON.stringify(express.databases) === JSON.stringify(["mongodb", "redis"]));
 
+  // MariaDB and Valkey only for their own drivers: mysql2 and ioredis keep
+  // getting the engine they were written for.
+  const maria = detectApp({ files: ["package.json"], contents: { "package.json": pkg({ express: "4", mariadb: "3", iovalkey: "0.3" }) } });
+  r.check("the mariadb driver suggests MariaDB, iovalkey Valkey", JSON.stringify(maria.databases) === JSON.stringify(["mariadb", "valkey"]), JSON.stringify(maria.databases));
+  const glide = detectApp({ files: ["package.json"], contents: { "package.json": pkg({ express: "4", "@valkey/valkey-glide": "1" }) } });
+  r.check("so does Valkey GLIDE", JSON.stringify(glide.databases) === JSON.stringify(["valkey"]), JSON.stringify(glide.databases));
+  const pyMaria = detectApp({ files: ["requirements.txt"], contents: { "requirements.txt": "flask\nmariadb==1.1\nvalkey-glide\n" } });
+  r.check("and their Python packages", pyMaria.databases.includes("mariadb") && pyMaria.databases.includes("valkey"), JSON.stringify(pyMaria.databases));
+  r.check("mysql2 and ioredis stay MySQL and Redis", JSON.stringify(detectApp({ files: ["package.json"], contents: { "package.json": pkg({ mysql2: "3", ioredis: "5" }) } }).databases) === JSON.stringify(["mysql", "redis"]));
+
   const fastapi = detectApp({ files: ["requirements.txt", "main.py"], contents: { "requirements.txt": "fastapi==0.115\nuvicorn[standard]\npsycopg2-binary>=2.9\n# a comment\n" } });
   r.check("FastAPI is recognised with the Python preset on 8000", fastapi.framework === "FastAPI" && fastapi.runtime === "custom" && fastapi.presetId === "python" && fastapi.port === 8000);
   r.check("psycopg suggests PostgreSQL", fastapi.databases.includes("postgresql"));

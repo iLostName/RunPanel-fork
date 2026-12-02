@@ -52,7 +52,13 @@ export async function run({ repoRoot }) {
   // --- the lists -------------------------------------------------------------
   {
     const engines = Object.keys(SERVICE_VERSIONS);
-    r.check("all four engines are listed", engines.length === 4, engines.join(","));
+    // The four of always, then MariaDB and Valkey.
+    r.check("all six engines are listed", engines.length === 6, engines.join(","));
+    r.check(
+      "in the order of the type list",
+      engines.join(",") === "postgresql,mysql,redis,mongodb,mariadb,valkey",
+      engines.join(",")
+    );
 
     for (const engine of engines) {
       const { default: fallback, available } = SERVICE_VERSIONS[engine];
@@ -94,6 +100,20 @@ export async function run({ repoRoot }) {
     // compares a stored version against this list.
     r.check("postgres 13 is no longer offered", !SERVICE_VERSIONS.postgresql.available.includes("13"));
     r.check("mysql 5.7 is no longer offered", !SERVICE_VERSIONS.mysql.available.includes("5.7"));
+
+    // `mariadb:11` follows the newest 11.x, short-term releases included: only
+    // the long-term ones, each with its minor.
+    r.check(
+      "mariadb is minor-qualified, since a bare major moves",
+      SERVICE_VERSIONS.mariadb.available.every((v) => /^\d+\.\d+$/.test(v)),
+      SERVICE_VERSIONS.mariadb.available.join(",")
+    );
+    r.check(
+      "mariadb offers its long-term releases",
+      SERVICE_VERSIONS.mariadb.available.join(",") === "11.8,11.4,10.11",
+      SERVICE_VERSIONS.mariadb.available.join(",")
+    );
+    r.check("valkey offers its stable majors", SERVICE_VERSIONS.valkey.available.join(",") === "9,8");
   }
 
   return r.result();
