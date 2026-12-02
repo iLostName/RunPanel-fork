@@ -351,7 +351,7 @@ export async function run({ base, dataDir, repoRoot }) {
 
   // --- a note, a test error, a new key ------------------------------------------------------------------
   res = await owner.call(`/api/projects/${projectId}/errors/${range?.id}/note`, { method: "POST" });
-  r.check("«Crea un appunto»: a fix note signed RunPanel", res.status === 201 && res.body?.note?.kind === "fix" && res.body?.note?.createdBy === "RunPanel" && res.body?.note?.origin === "error", JSON.stringify(res.body).slice(0, 300));
+  r.check("«Crea un appunto»: a fix note signed by whoever pressed it", res.status === 201 && res.body?.note?.kind === "fix" && res.body?.note?.createdBy === "owner@runpanel.test" && res.body?.note?.origin === "error", JSON.stringify(res.body).slice(0, 300));
   r.check("with the title, where and the link", /RangeError: Invalid array length/.test(res.body?.note?.body ?? "") && /build\(\) · app\/src\/report\.js/.test(res.body?.note?.body ?? "") && /tab=errors&issue=/.test(res.body?.note?.body ?? ""), res.body?.note?.body);
   res = await owner.call(`/api/projects/${projectId}/errors/${range?.id}/note`, { method: "POST" });
   r.check("asked again, the same note", res.status === 200 && res.body?.existing === true);

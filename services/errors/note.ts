@@ -1,17 +1,18 @@
 import { redactValues } from "@/lib/redact";
 import { NOTE_BODY_MAX } from "@/lib/project-notes";
 import { isAppFrame, normalizeFile } from "@/lib/error-grouping";
-import { createPanelNote, pendingNoteOf, type NoteWrite } from "@/services/project-notes";
+import { createNote, pendingNoteOf, type NoteWrite } from "@/services/project-notes";
 import { knownValues } from "@/services/project-env";
 import type { IssueDetail } from "./view";
 
 /**
- * «Crea un appunto» on an app's error: a «fix» note signed RunPanel with
- * what an AI assistant needs to start — the title, where, the app's frames
- * nearest the error, and the link back to the error. Written from the event
- * as it was stored, already cleaned (lib/error-scrub.ts), and cleaned again
- * of the project's values as they are now. One open note per error: asking
- * twice gives the same one back.
+ * «Crea un appunto» on an app's error: a «fix» note with what an AI
+ * assistant needs to start — the title, where, the app's frames nearest the
+ * error, and the link back to the error. A person's action, so it is signed
+ * by whoever pressed it; the panel only writes the words. Written from the
+ * event as it was stored, already cleaned (lib/error-scrub.ts), and cleaned
+ * again of the project's values as they are now. One open note per error,
+ * found by its origin: asking twice gives the same one back.
  */
 
 export function errorOrigin(issueId: string): string {
@@ -49,18 +50,21 @@ export function noteBody(detail: IssueDetail, link: string | null, values: reado
   return redactValues(lines.filter((l): l is string => l !== null).join("\n"), values).slice(0, NOTE_BODY_MAX);
 }
 
+/** `by`: who pressed «Crea un appunto», as the notes route says it (`actorLabel`). */
 export async function createErrorNote(
   project: { id: string; environment_of: string | null },
   detail: IssueDetail,
-  link: string | null
+  link: string | null,
+  by: string | null
 ): Promise<NoteWrite & { existing?: boolean }> {
   const origin = errorOrigin(detail.issue.id);
   const pending = await pendingNoteOf(project, origin);
   if (pending) return { ok: true, note: pending.note, existing: true };
   const values = await knownValues(project.id).catch(() => [] as string[]);
-  return createPanelNote(
+  return createNote(
     project,
     { kind: "fix", body: noteBody(detail, link, values), urgent: detail.issue.status === "regressed" },
+    by,
     { origin, meta: JSON.stringify({ issueId: detail.issue.id }) }
   );
 }
