@@ -1063,6 +1063,7 @@ async function run(moveId: string, driver: Driver): Promise<void> {
     const project = await readProject(move.project_id);
     if (!project) {
       await store.updateMove(moveId, { state: "failed", error: "Il progetto non c'è più", finished_at: nowIso() });
+      await store.syncMoveBackupPins([move.project_id]).catch(() => 0);
       return;
     }
     let member: TargetMember;
@@ -1263,6 +1264,8 @@ async function rollback(move: MoveRow, journal: OutJournal, driver: Driver): Pro
   const error = problems.length > 0 ? `${reason}. Non tutto è tornato a posto: ${problems.join("; ")}` : reason;
   line(journal, step, problems.length > 0 ? "Trasloco annullato, con qualcosa da sistemare a mano" : "Trasloco annullato: il progetto è com'era");
   await store.updateMove(move.id, { state: "aborted", error: error.slice(0, 1000), finished_at: nowIso(), journal: store.sealJournal(journal) });
+  // Undone, its backup is no longer the point to come back to: the pin goes, the archive stays.
+  await store.syncMoveBackupPins([move.project_id]).catch(() => 0);
   await audit({
     userId: driver.abortBy,
     category: "config",

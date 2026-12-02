@@ -1,7 +1,8 @@
 import { encrypt, tryDecrypt } from "@/lib/crypto";
 import { getDb, nowIso } from "@/lib/db";
 import type { ProjectMovesTable } from "@/lib/db/schema";
-import { inMaintenanceWindow, isActiveState, isMoveStep, type MoveStep } from "@/lib/project-move";
+import { inMaintenanceWindow, isActiveState, isMoveStep, moveBackupPinned, type MoveStep } from "@/lib/project-move";
+import { itemHolding } from "../trash/store";
 
 /**
  * The moves' rows (migration 074): reading and writing `project_moves`, the
@@ -103,6 +104,43 @@ export function openJournal<T>(row: Pick<MoveRow, "journal">): T | null {
 export async function setProjectMove(projectId: string, moveId: string | null): Promise<void> {
   const db = await getDb();
   await db.updateTable("projects").set({ move_id: moveId, updated_at: nowIso() }).where("id", "=", projectId).execute();
+}
+
+/**
+ * The pins of the backups the moves of these projects took, as
+ * `moveBackupPinned` says: kept while a move runs or the copy it left waits in
+ * the trash, dropped once it is undone, purged or restored. Only the pin: the
+ * archive is never deleted here. A trash entry counts for the move that made
+ * it — put in between its start and its end — and only one left by a move.
+ */
+export async function syncMoveBackupPins(projectIds: readonly string[]): Promise<number> {
+  if (projectIds.length === 0) return 0;
+  const db = await getDb();
+  const moves = await db.selectFrom("project_moves").selectAll().where("direction", "=", "out").where("project_id", "in", [...projectIds]).execute();
+  let changed = 0;
+  for (const move of moves) {
+    const runId = openJournal<{ export?: { runId?: string } }>(move)?.export?.runId;
+    if (!runId) continue;
+    const held = await itemHolding("project", move.project_id);
+    const own = held && held.reason === "moved" && held.trashed_at >= move.started_at && (!move.finished_at || held.trashed_at <= move.finished_at) ? held : null;
+    const pinned = moveBackupPinned({ moveState: move.state, trashState: own?.state ?? null }) ? 1 : 0;
+    const result = await db
+      .updateTable("backup_runs")
+      .set({ pinned })
+      .where("id", "=", runId)
+      .where("trigger", "=", "move")
+      .where("pinned", "!=", pinned)
+      .executeTakeFirst();
+    changed += Number(result.numUpdatedRows ?? 0);
+  }
+  return changed;
+}
+
+/** The same for every move this server drove that has ended: at boot, so a restart between a purge and its unpin leaves no pin behind. */
+export async function syncEndedMoveBackupPins(): Promise<number> {
+  const db = await getDb();
+  const rows = await db.selectFrom("project_moves").select("project_id").distinct().where("direction", "=", "out").where("finished_at", "is not", null).execute();
+  return syncMoveBackupPins(rows.map((row) => row.project_id));
 }
 
 /**

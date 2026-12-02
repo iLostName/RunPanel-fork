@@ -48,6 +48,7 @@ import { appIsUp, restartFromLastDeployment } from "../project-restart";
 import { applyProxy, forgetCertificate } from "../proxy";
 import { restartScheduleColumns } from "../restart-scheduler";
 import { removeService, startService, stopService } from "../service-provisioner";
+import { syncMoveBackupPins } from "../project-move/store";
 import { measureItem } from "./size";
 import * as store from "./store";
 import type { TrashItem } from "./store";
@@ -584,6 +585,7 @@ async function runRestore(itemId: string): Promise<void> {
     if (item.kind === "service") await restoreServices(snapshot.services, lines);
     else await restoreProjects(item, snapshot, lines);
     await store.updateItem(item.id, { state: "restored", outcome: JSON.stringify(lines), error: null });
+    await releaseMoveBackups(item);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[trash] Ripristino di «${item.name}» non riuscito:`, message);
@@ -842,6 +844,7 @@ export async function runPurge(itemId: string, userId: string | null): Promise<{
     if (item.kind === "service") await purgeService(item);
     else await purgeProjects(item);
     await store.deleteItem(item.id);
+    await releaseMoveBackups(item);
     await audit({
       userId,
       category: "delete",
@@ -857,6 +860,17 @@ export async function runPurge(itemId: string, userId: string | null): Promise<{
     await store.updateItem(item.id, { state: "failed", error: message }).catch(() => undefined);
     return { ok: false, error: message };
   }
+}
+
+/**
+ * The copy a move left behind is no longer waiting: the backup the move took
+ * loses its pin, and its destination's retention decides from now on
+ * (services/project-move). Only for an entry left by a move; never fatal.
+ */
+async function releaseMoveBackups(item: TrashItem): Promise<void> {
+  if (item.kind !== "project" || item.reason !== "moved") return;
+  const members = store.membersOf(item);
+  await syncMoveBackupPins(members.projects.length > 0 ? members.projects : [item.ref_id]).catch(() => 0);
 }
 
 /** A database for good: exactly what its DELETE did before the trash. */

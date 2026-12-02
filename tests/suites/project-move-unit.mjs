@@ -232,6 +232,15 @@ export async function run({ repoRoot }) {
       m.canAbort({ state: "running", step: "export" }) && m.canAbort({ state: "waiting", step: "dns" }) && !m.canAbort({ state: "running", step: "finish" }) && !m.canAbort({ state: "done", step: "dns" })
     );
     r.check("resume only a pause", m.canResume({ state: "paused" }) && !m.canResume({ state: "running" }));
+    const pinned = (moveState, trashState) => m.moveBackupPinned({ moveState, trashState });
+    r.check(
+      "the move's backup stays pinned while the move runs, and while its copy waits in the trash",
+      pinned("running", null) && pinned("paused", null) && pinned("waiting", null) && pinned("done", "trashed") && pinned("done", "failed") && pinned("done", "purging")
+    );
+    r.check(
+      "undone, or its copy purged or restored, the pin goes",
+      !pinned("aborted", null) && !pinned("failed", null) && !pinned("done", null) && !pinned("done", "restored")
+    );
     r.check(
       "a failure before the switch undoes it all, from the switch on it pauses",
       ["check", "prepare", "window", "export", "transfer", "import", "deploy"].every((step) => m.onFailure(step) === "rollback") &&

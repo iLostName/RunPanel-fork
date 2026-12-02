@@ -184,6 +184,13 @@ export async function run({ base, dataDir, repoRoot }) {
     res = await until(() => a.call(`/api/projects/${projectId}/move`), (x) => x.body?.move?.state === "aborted");
     move = res.body?.move;
     r.check("the move is undone", move?.state === "aborted", show(res));
+    const moveRuns = async () => {
+      const list = await a.call("/api/backups/runs");
+      return (list.body?.runs ?? list.body ?? []).filter?.((run) => run.trigger === "move") ?? [];
+    };
+    const isPinned = (run) => run.pinned === 1 || run.pinned === true;
+    let ownRuns = await moveRuns();
+    r.check("undone, its backup stays on A, no longer pinned", ownRuns.length === 1 && !isPinned(ownRuns[0]), JSON.stringify(ownRuns).slice(0, 300));
 
     res = await a.call(`/api/projects/${projectId}`);
     r.check("A has the project as it was", res.status === 200 && res.body?.move === null && res.body?.status === "stopped" && res.body?.name === "Negozio", show(res));
@@ -292,9 +299,12 @@ export async function run({ base, dataDir, repoRoot }) {
     r.check("the cron check stays on A, with no project, still watching", check && (check.projectId ?? check.project_id ?? null) === null, JSON.stringify(check));
     res = await a.call(`/api/cluster/locate?kind=project&id=${projectId}`);
     r.check("a link to it finds it on B", res.body?.memberId === memberB.id, show(res));
-    res = await a.call("/api/backups/runs");
-    const runs = res.body?.runs ?? res.body ?? [];
-    r.check("A keeps the move's backup, pinned, as the point to come back to", Array.isArray(runs) && runs.some((run) => run.trigger === "move" && (run.pinned === 1 || run.pinned === true)), JSON.stringify(runs).slice(0, 300));
+    ownRuns = await moveRuns();
+    r.check(
+      "A keeps the move's backup, pinned while its copy waits in the trash; the undone ones' are not",
+      ownRuns.length === 3 && ownRuns.filter(isPinned).length === 1,
+      JSON.stringify(ownRuns).slice(0, 300)
+    );
     res = await a.call("/api/audit?scope=project&scopeId=" + projectId);
     const finalAudit = JSON.stringify(res.body);
     r.check("A's activity: the move finished and the trash «spostato su»", finalAudit.includes("project.move.finish") && finalAudit.includes("spostato su «nodo-b»"), finalAudit.slice(0, 400));
@@ -317,6 +327,8 @@ export async function run({ base, dataDir, repoRoot }) {
     r.check("the copy left on A is deleted for good, from the browser", res.status === 202, show(res));
     res = await until(() => a.call(`/api/trash/${trashId}`), (x) => x.status === 404, 60_000);
     r.check("and goes", res.status === 404, show(res));
+    ownRuns = await moveRuns();
+    r.check("its purge unpins the move's backup, and deletes none: from now on the retention decides", ownRuns.length === 3 && !ownRuns.some(isPinned), JSON.stringify(ownRuns).slice(0, 300));
     res = await a.call(`/api/users/${devId}`);
     r.check(
       "its purge leaves the account's grant alone: it holds for the project on B",

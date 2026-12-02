@@ -122,6 +122,19 @@ export function onFailure(step: MoveStep): "rollback" | "pause" {
   return isBefore(step, "switch") ? "rollback" : "pause";
 }
 
+/**
+ * Whether the backup a move took stays pinned: while the move is under way,
+ * and once it is done for as long as the copy it left behind waits in the
+ * trash — it is the point to come back to. Undone, or its trash entry purged
+ * or restored, the pin goes and the archive is a run like any other: never
+ * deleted here. `trashState` is the entry's, null once it is gone.
+ */
+export function moveBackupPinned(input: { moveState: string; trashState: string | null }): boolean {
+  if (isActiveState(input.moveState)) return true;
+  if (input.moveState !== "done") return false;
+  return input.trashState === "trashed" || input.trashState === "failed" || input.trashState === "restoring" || input.trashState === "purging";
+}
+
 /** A move paused inside the window, past its ten minutes. */
 export function autoRollbackDue(input: { state: string; step: MoveStep; switched: boolean; pausedAt: string | null }, now: number): boolean {
   if (input.state !== "paused" || !input.pausedAt) return false;
