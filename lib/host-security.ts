@@ -1360,6 +1360,7 @@ function portsItems(facts: SecurityFacts): SecurityItem[] {
     groups.set(key, [...(groups.get(key) ?? []), l]);
   }
   const expected: string[] = [];
+  const foreignWeb: number[] = [];
   for (const [key, group] of [...groups.entries()].sort((a, b) => a[1][0].port - b[1][0].port)) {
     const { proto, port } = group[0];
     const evidence = group.map(listenerLine);
@@ -1374,8 +1375,11 @@ function portsItems(facts: SecurityFacts): SecurityItem[] {
       expected.push(`${port} pannello`);
       continue;
     }
-    if (proto === "tcp" && (port === 80 || port === 443) && (facts.nginxReady || process === "nginx")) {
-      expected.push(`${port} nginx`);
+    // 80 and 443 are a web server's, whoever runs it: the panel's nginx, or
+    // another one (Caddy, Traefik, Apache), which the proof names in one line.
+    if (proto === "tcp" && (port === 80 || port === 443)) {
+      if (facts.nginxReady) expected.push(`${port} nginx`);
+      else foreignWeb.push(port);
       continue;
     }
     if (owner?.kind === "service") {
@@ -1450,6 +1454,9 @@ function portsItems(facts: SecurityFacts): SecurityItem[] {
     }
   }
 
+  if (foreignWeb.length > 0) {
+    expected.push(`${foreignWeb.length === 1 ? "Porta" : "Porte"} ${foreignWeb.join(" e ")}: un server web che non è il nginx del pannello.`);
+  }
   if (listeners === null && items.length === 0) {
     return [unverifiable("ports", "Non verificabile: manca il comando ss.")];
   }

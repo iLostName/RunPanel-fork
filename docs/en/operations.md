@@ -62,7 +62,7 @@ What it checks:
 
 - SSH login as root and with a password;
 - the firewall (ufw, firewalld, nftables);
-- ports open to the outside, against the expected ones: SSH, the panel, 80 and 443 when nginx is ready, the projects, databases behind access rules. A database open to everyone is red, even one the panel created: Docker opens the port even when the firewall closes it, and the fix is **Chi può collegarsi** (who can connect) on the database's page;
+- ports open to the outside, against the expected ones: SSH, the panel, 80 and 443 (a web server, the panel's nginx or another), the projects, databases behind access rules. A database open to everyone is red, even one the panel created: Docker opens the port even when the firewall closes it, and the fix is **Chi può collegarsi** (who can connect) on the database's page;
 - pending security updates, and a reboot an update asked for;
 - fail2ban and automatic updates;
 - the panel in clear text: a public address in `http://`, the panel's port open on a public IP, the page itself opened over http from outside;

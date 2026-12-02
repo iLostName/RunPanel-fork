@@ -62,7 +62,7 @@ Cosa controlla:
 
 - l'accesso SSH come root e con la password;
 - il firewall (ufw, firewalld, nftables);
-- le porte aperte verso l'esterno, confrontate con quelle attese: SSH, il pannello, 80 e 443 se nginx è pronto, i progetti, i database con le regole d'accesso. Un database aperto a tutti è rosso, anche se l'ha creato il pannello: Docker apre la porta anche se il firewall la chiude, e si sistema da **Chi può collegarsi**, nella pagina del database;
+- le porte aperte verso l'esterno, confrontate con quelle attese: SSH, il pannello, 80 e 443 (un server web, quello del pannello o un altro), i progetti, i database con le regole d'accesso. Un database aperto a tutti è rosso, anche se l'ha creato il pannello: Docker apre la porta anche se il firewall la chiude, e si sistema da **Chi può collegarsi**, nella pagina del database;
 - gli aggiornamenti di sicurezza in attesa, e un riavvio richiesto da un aggiornamento;
 - fail2ban e gli aggiornamenti automatici;
 - il pannello in chiaro: un indirizzo pubblico in `http://`, la porta del pannello aperta su un IP pubblico, la pagina stessa aperta in http da fuori;

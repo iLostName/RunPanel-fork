@@ -484,6 +484,23 @@ export async function run({ repoRoot }) {
     r.check("an unknown port: amber", by("tcp/9999")?.tone === "warn");
     r.check("a project's internal port open to everyone: amber", by("tcp/3005")?.tone === "warn" && /porta interna/.test(by("tcp/3005")?.text ?? ""));
     r.check("DHCP, loopback and private addresses say nothing", !by("udp/68") && !by("tcp/11211") && !by("tcp/9100"));
+    const caddy = h.evaluateSecurity(
+      base({
+        nginxReady: false,
+        listeners: [
+          { proto: "tcp", address: "0.0.0.0", port: 22, scope: "any", process: "sshd" },
+          { proto: "tcp", address: "0.0.0.0", port: 80, scope: "any", process: "caddy" },
+          { proto: "tcp", address: "::", port: 443, scope: "any", process: null },
+        ],
+      })
+    ).items.filter((entry) => entry.check === "ports");
+    r.check("80 and 443 are a web server's even without the panel's nginx: not amber", caddy.length === 1 && caddy[0].state === "ok", JSON.stringify(caddy));
+    r.check(
+      "and the proof says so in one plain line",
+      caddy[0]?.evidence.filter((line) => /server web che non è il nginx del pannello/.test(line)).length === 1 && caddy[0].evidence.includes("Porte 80 e 443: un server web che non è il nginx del pannello."),
+      JSON.stringify(caddy[0]?.evidence)
+    );
+    r.check("with the panel's nginx, no such line", !clean.items.find((entry) => entry.check === "ports")?.evidence.some((line) => /non è il nginx del pannello/.test(line)));
     const hidden = h.evaluateSecurity(base({ owners: [{ port: 5432, kind: "service", name: "shop-db", id: "s1", restricted: false, running: true, docker: true, dbType: "postgresql" }] }));
     r.check("an open database Docker publishes without its proxy is said even when ss does not see it", hidden.items.some((entry) => entry.subject === "tcp/5432" && entry.tone === "danger"));
     const stopped = h.evaluateSecurity(base({ owners: [{ port: 5432, kind: "service", name: "shop-db", id: "s1", restricted: false, running: false, docker: true, dbType: "postgresql" }] }));
