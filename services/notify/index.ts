@@ -137,8 +137,12 @@ async function panelLink(href: string | null): Promise<string | null> {
   }
 }
 
-/** The message as every channel receives it: the server's name in front, a link at the end. */
-async function deliveryFor(
+/**
+ * The message as every channel receives it: the server's name in front, a
+ * link at the end. Also the weekly summary's (`weekly.ts`), which goes to the
+ * channels that asked for it without passing through `notify`.
+ */
+export async function deliveryFor(
   id: string,
   event: { key: string } & Record<string, unknown>,
   message: NotifyMessage,

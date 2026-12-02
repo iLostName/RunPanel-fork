@@ -54,6 +54,7 @@ import * as sleep from "./059-sleep";
 import * as badges from "./060-badges";
 import * as notifyActions from "./061-notify-actions";
 import * as heartbeats from "./062-heartbeats";
+import * as weeklySummary from "./063-weekly-summary";
 import * as security from "./064-security";
 import * as ciGate from "./066-ci-gate";
 import * as envCheck from "./068-env-check";
@@ -123,6 +124,7 @@ export const migrations: Record<string, Migration> = {
   "060-badges": badges,
   "061-notify-actions": notifyActions,
   "062-heartbeats": heartbeats,
+  "063-weekly-summary": weeklySummary,
   "064-security": security,
   "066-ci-gate": ciGate,
   "068-env-check": envCheck,

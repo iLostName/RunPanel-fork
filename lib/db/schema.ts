@@ -852,6 +852,15 @@ export interface NotificationChannelsTable {
   bot_seen_at: string | null;
   /** Why the bot is not listening, in words and without the token. */
   bot_error: string | null;
+  /**
+   * The weekly summary (migration 063): one day a week as a cron line in the
+   * panel's zone (`0 9 * * 1`), NULL when off. See lib/weekly-summary.ts.
+   */
+  weekly_cron: string | null;
+  /** When the next summary is due, in UTC; the scheduler's claim token. */
+  weekly_next_at: string | null;
+  /** When the last scheduled summary went out. */
+  weekly_last_at: string | null;
 }
 
 /**

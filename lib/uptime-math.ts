@@ -144,6 +144,27 @@ export function stepUptime(state: UptimeState, check: CheckResult): { state: Upt
 
 // --- Saying it ---------------------------------------------------------------------------
 
+/**
+ * The average of one field over stored rows, weighted by the checks each row
+ * stands for (`n`: 1 for a check, more for a minute or a quarter of an hour
+ * rolled up); a row with no value is left out. The uptime card's day and
+ * month, and the weekly summary's week.
+ */
+export function weightedAverage(
+  rows: readonly { n: number; up: number | null; latency: number | null }[],
+  field: "up" | "latency"
+): { value: number | null; n: number } {
+  let sum = 0;
+  let n = 0;
+  for (const row of rows) {
+    const value = row[field];
+    if (value === null) continue;
+    sum += value * row.n;
+    n += row.n;
+  }
+  return { value: n > 0 ? sum / n : null, n };
+}
+
 /** Up over total, or null when nothing was checked. */
 export function uptimeRatio(up: number, total: number): number | null {
   if (!(total > 0)) return null;

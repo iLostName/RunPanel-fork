@@ -24,6 +24,8 @@ interface ChannelsResponse {
   channels: PublicChannel[];
   mailReady: boolean;
   max: number;
+  /** The panel's zone, which a weekly summary's day and hour are read in. */
+  timeZone?: string;
 }
 
 const HEALTH: Record<ChannelHealth, { label: string; tone: BadgeTone }> = {
@@ -182,6 +184,7 @@ export function NotificationSettings() {
                     <>
                       <Badge>{info.label}</Badge>
                       {channel.filter === "problems" && <Badge tone="warning">Solo problemi</Badge>}
+                      {channel.weekly && <Badge icon="solar:calendar-linear">Riepilogo settimanale</Badge>}
                       {!channel.secretsReadable && <Badge tone="danger">Segreti da reinserire</Badge>}
                       {noMail && <Badge tone="warning">Manca il server di posta</Badge>}
                     </>
@@ -262,6 +265,7 @@ export function NotificationSettings() {
           channel={dialog.channel}
           mailReady={data.mailReady}
           isOwner={me.isOwner}
+          timeZone={data.timeZone ?? "UTC"}
           onSaved={() => void refresh()}
         />
       )}

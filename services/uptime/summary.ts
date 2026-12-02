@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import { TIER_MINUTE, TIER_QUARTER, TIER_RAW, toSeries, type SeriesPayload } from "@/lib/metrics-math";
-import { UPTIME_INTERVAL_MS, dailyRatios, upSince } from "@/lib/uptime-math";
-import { readSamples, type TieredSample } from "../metrics/store";
+import { UPTIME_INTERVAL_MS, dailyRatios, upSince, weightedAverage } from "@/lib/uptime-math";
+import { readSamples } from "../metrics/store";
 
 const DAY = 86_400_000;
 
@@ -33,19 +33,6 @@ export interface UptimeSummary {
   incidents: UptimeIncident[];
 }
 
-/** Weighted by the checks each row stands for; a row with no value is left out. */
-function weighted(samples: readonly TieredSample[], field: "up" | "latency"): { value: number | null; n: number } {
-  let sum = 0;
-  let n = 0;
-  for (const sample of samples) {
-    const value = sample[field];
-    if (value === null) continue;
-    sum += value * sample.n;
-    n += sample.n;
-  }
-  return { value: n > 0 ? sum / n : null, n };
-}
-
 /**
  * Everything the uptime card shows about one project, from the samples and
  * the incident rows. A month of quarter-hours and a day of minutes: a few
@@ -60,7 +47,8 @@ export async function uptimeSummary(projectId: string, now: number, offsetMinute
     readSamples("uptime", projectId, now - DAY, now, [TIER_MINUTE, TIER_RAW]),
   ]);
 
-  const up24 = weighted(day, "up");
+  // Weighted by the checks each row stands for (lib/uptime-math.ts).
+  const up24 = weightedAverage(day, "up");
   const newest = [...day].reverse().find((sample) => sample.tier === TIER_RAW) ?? null;
 
   const db = await getDb();
@@ -87,9 +75,9 @@ export async function uptimeSummary(projectId: string, now: number, offsetMinute
 
   return {
     up24h: up24.value,
-    up30d: weighted(month, "up").value,
+    up30d: weightedAverage(month, "up").value,
     checks24h: up24.n,
-    latency24h: weighted(day, "latency").value,
+    latency24h: weightedAverage(day, "latency").value,
     last:
       newest && newest.up !== null && now - newest.ts <= 3 * UPTIME_INTERVAL_MS
         ? { at: newest.ts, ok: newest.up >= 1, latencyMs: newest.latency }

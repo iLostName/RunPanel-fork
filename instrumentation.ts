@@ -265,6 +265,13 @@ export async function register() {
   const { startNotifyWatch } = await import("./services/notify/watch");
   startNotifyWatch();
 
+  // The weekly summary of the channels that asked for one: a look a minute
+  // for a summary due, sent up to 12 hours late (a panel that was off at the
+  // time) and skipped to the next week beyond. No channel has it on until
+  // somebody turns it on (services/notify/weekly.ts).
+  const { startWeeklySummary } = await import("./services/notify/weekly");
+  startWeeklySummary();
+
   // The Telegram bot that answers commands and buttons, for the one channel
   // with «Comandi e bottoni» on: a question kept open with Telegram, never a
   // webhook. Off, which is every channel until someone turns it on, it asks

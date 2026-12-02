@@ -105,6 +105,31 @@ For each one you choose a name, the **events** it receives, and **what to send**
 
 A new channel is tested as soon as it is saved; **Invia una prova** sends another test at any time. Secrets (bot token, webhook URLs, the signing secret, header values, the ntfy token) are encrypted at rest with the panel's key and never shown again: on edit the field reads *configurato*, and leaving it empty keeps what is stored. The list shows, per channel, the outcome of the last delivery — *Ultimo invio non riuscito: …* with the reason, every secret removed.
 
+### Weekly summary
+
+In each channel's dialog, **Riepilogo settimanale** (weekly summary), off by default: once a week, on the day and at the time you choose (Monday at 09:00 if you change nothing), one message with how the week went. Under it, when the next one goes, for example «Prossimo invio: lunedì 8 dicembre alle 09:00». Day and time are in the panel's zone (**Impostazioni › Generale**). The channel list marks it with **Riepilogo settimanale**.
+
+What it says about the last seven days:
+
+| Line | What |
+|---|---|
+| **Deploy** | How many, and the projects of the failed ones. Pushes waiting for the CI and skipped ones are not counted: they are not deploys |
+| **Disponibilità** (uptime) | The apps with a health check: all at 100%, or the worst ones with their outages and how long they lasted. The time an [app sleeps](domains.md#apps-that-sleep) is not an outage |
+| **Backup** | Succeeded, partial, failed (with the policy) and how much they weigh |
+| **Disco** (disk) | How much is used and how much it grew (from the Monitor's history), how much is left to write, and, when it grows, how soon it fills at this pace |
+| **Allarmi** (alarms) | High CPU or memory, apps or databases that stopped by themselves, Docker unreachable, low disk, failed tasks: how many times |
+| **Cron** | The [cron checks](automation.md#cron-checks) that did not make themselves heard |
+| **Traffico** (traffic) | Requests and visitors, against the week before, and the busiest project, when the [traffic statistics](domains.md#traffic-statistics) are on |
+| **Sicurezza** (security) | How many points of the [security check](operations.md#security-check) are left to fix |
+
+- **A line with nothing to say is left out.** A quiet week is a single line, «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.», with the traffic's under it when there is any.
+- **Its colour**: red when a backup failed or an app was down for more than an hour; amber when a deploy failed, a backup was only partial, an app had an outage, a cron went quiet, an alarm went off or security points are left to fix (accepted ones do not count); green otherwise.
+- **Short lists**: five names at most, then «e altri 3» (and 3 more); everything under 2,500 characters, so it arrives whole on Slack too.
+- **Vedi l'anteprima** (see the preview) shows the summary as of now in the dialog, without sending it; in expert mode also the raw numbers, skipped pushes included. **Invia ora un'anteprima** (send a preview now), for a saved channel, sends it to that channel at once (5 a minute at most) and says how it went; the scheduled summary still goes on its day. In the activity log: *Riepilogo settimanale inviato a mano*.
+- **If the panel is off** at the time, the summary goes as soon as it is back, if that is within 12 hours; beyond that it skips to the next week. It never arrives twice in the same week: moving the day or the hour right after a summary takes effect the following week.
+- It does not go through the bell nor is it joined with other alerts: it belongs to the channel. A channel set to *Solo quando qualcosa va storto* still receives it, green included. A webhook receives it with `event` set to `weekly.summary` and the numbers in `data` (see below).
+- **With several servers** each server sends its own summary on its own channels, with its name in the title.
+
 ### The mail server
 
 **Impostazioni › Generale › Server di posta**, the owner's alone: the same server will carry invitations and password resets, and whoever controls it reads them. Pick a provider (Gmail, Outlook, Microsoft 365, iCloud, Aruba, Brevo, Mailgun) or type your own; host, port and security are under *Avanzate*.
@@ -136,7 +161,7 @@ Every notification is a `POST` with a JSON body:
 }
 ```
 
-`event` is the event key (`test` for a test); `level` is `ok`, `info`, `warn` or `danger`; `url` is set when the panel's public address is (**Impostazioni › Generale**); `server` is the server's name in a cluster. `data` carries the event's own fields and may grow between releases. A webhook gets every event on its own, never joined, up to 30 every 10 minutes.
+`event` is the event key (`test` for a test, `weekly.summary` for the [weekly summary](#weekly-summary), with the week's numbers in `data`: deploys, uptime per app, backups, disk, alarms, crons, traffic and security); `level` is `ok`, `info`, `warn` or `danger`; `url` is set when the panel's public address is (**Impostazioni › Generale**); `server` is the server's name in a cluster. `data` carries the event's own fields and may grow between releases. A webhook gets every event on its own, never joined, up to 30 every 10 minutes.
 
 Headers:
 

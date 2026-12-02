@@ -105,6 +105,31 @@ Per ognuno scegli un nome, gli **eventi** che riceve e **cosa inviare**: *Tutto*
 
 Un canale nuovo viene provato appena salvato; **Invia una prova** ne manda un'altra quando vuoi. I segreti (token del bot, URL dei webhook, segreto della firma, valori delle intestazioni, token di ntfy) sono cifrati a riposo con la chiave del pannello e non vengono più mostrati: in modifica il campo dice *configurato*, e lasciarlo vuoto tiene quello salvato. L'elenco mostra, per ogni canale, l'esito dell'ultimo invio — *Ultimo invio non riuscito: …* con il motivo, senza nessun segreto.
 
+### Riepilogo settimanale
+
+Nel dialogo di ogni canale, **Riepilogo settimanale**, spento di serie: una volta a settimana, il giorno e all'ora che scegli (lunedì alle 09:00 se non cambi niente), un messaggio con com'è andata la settimana. Sotto c'è quando arriva il prossimo, per esempio «Prossimo invio: lunedì 8 dicembre alle 09:00». Giorno e ora sono quelli del fuso del pannello (**Impostazioni › Generale**). L'elenco dei canali lo segna con **Riepilogo settimanale**.
+
+Cosa dice, degli ultimi sette giorni:
+
+| Riga | Cosa |
+|---|---|
+| **Deploy** | Quanti, e i progetti di quelli falliti. Non conta i push in attesa della CI né quelli saltati: non sono deploy |
+| **Disponibilità** | Le app con il controllo di salute: tutte al 100%, o le peggiori con le interruzioni e quanto sono durate. Il tempo in cui un'[app dormiente](domains.md#app-dormienti) dorme non conta come interruzione |
+| **Backup** | Riusciti, parziali, falliti (con la pianificazione) e quanto pesano |
+| **Disco** | Quanto è occupato e quanto è cresciuto (dallo storico del Monitor), quanto resta da scrivere, e, se cresce, tra quanto si riempie a questo ritmo |
+| **Allarmi** | CPU o memoria alte, app o database fermati da soli, Docker irraggiungibile, disco basso, attività non riuscite: quante volte |
+| **Cron** | I [controlli dei cron](automation.md#controllo-dei-cron) che non si sono fatti sentire |
+| **Traffico** | Richieste e visitatori, rispetto alla settimana prima, e il progetto con più richieste, se le [statistiche del traffico](domains.md#statistiche-del-traffico) sono accese |
+| **Sicurezza** | Quanti punti del [controllo di sicurezza](operations.md#controllo-di-sicurezza) sono da sistemare |
+
+- **Una riga che non ha niente da dire sparisce.** Una settimana tranquilla è una riga sola, «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.», con sotto quella del traffico se c'è.
+- **Il colore**: rosso se un backup è fallito o un'app è rimasta giù più di un'ora; ambra se un deploy è fallito, un backup è riuscito solo in parte, un'app si è interrotta, un cron non si è fatto sentire, è scattato un allarme o restano punti di sicurezza da sistemare (quelli accettati non contano); verde altrimenti.
+- **Elenchi corti**: al massimo cinque nomi, poi «e altri 3»; tutto sotto i 2.500 caratteri, così arriva intero anche su Slack.
+- **Vedi l'anteprima** mostra nel dialogo il riepilogo di adesso, senza inviarlo; in modalità esperto anche i numeri grezzi, compresi i push saltati. **Invia ora un'anteprima**, per un canale già salvato, lo manda subito su quel canale (al massimo 5 al minuto) e dice com'è andata; il riepilogo programmato parte comunque nel suo giorno. Nel registro attività: *Riepilogo settimanale inviato a mano*.
+- **Se il pannello è spento** all'ora dell'invio, il riepilogo parte appena torna, se il ritardo è entro 12 ore; oltre, salta alla settimana dopo. Non arriva mai due volte nella stessa settimana: spostare giorno o ora subito dopo un invio vale dalla settimana successiva.
+- Non passa dalla campanella né si unisce agli altri avvisi: è del canale. Un canale con *Solo quando qualcosa va storto* lo riceve lo stesso, anche verde. Un webhook lo riceve con `event` uguale a `weekly.summary` e i numeri in `data` (vedi sotto).
+- **Con più server** ogni server manda il suo riepilogo sui suoi canali, con il suo nome nel titolo.
+
 ### Il server di posta
 
 **Impostazioni › Generale › Server di posta**, solo per il proprietario: lo stesso server porterà inviti e recupero della password, e chi lo controlla li legge. Scegli un servizio (Gmail, Outlook, Microsoft 365, iCloud, Aruba, Brevo, Mailgun) o scrivi il tuo; server, porta e sicurezza sono in *Avanzate*.
@@ -136,7 +161,7 @@ Ogni notifica è una `POST` con un corpo JSON:
 }
 ```
 
-`event` è la chiave dell'evento (`test` per una prova); `level` è `ok`, `info`, `warn` o `danger`; `url` c'è quando è impostato l'indirizzo pubblico del pannello (**Impostazioni › Generale**); `server` è il nome del server in un cluster. `data` porta i campi dell'evento e può crescere da una versione all'altra. Un webhook riceve ogni evento da solo, mai raggruppato, fino a 30 ogni 10 minuti.
+`event` è la chiave dell'evento (`test` per una prova, `weekly.summary` per il [riepilogo settimanale](#riepilogo-settimanale), con in `data` i numeri della settimana: deploy, disponibilità per app, backup, disco, allarmi, cron, traffico e sicurezza); `level` è `ok`, `info`, `warn` o `danger`; `url` c'è quando è impostato l'indirizzo pubblico del pannello (**Impostazioni › Generale**); `server` è il nome del server in un cluster. `data` porta i campi dell'evento e può crescere da una versione all'altra. Un webhook riceve ogni evento da solo, mai raggruppato, fino a 30 ogni 10 minuti.
 
 Intestazioni:
 
