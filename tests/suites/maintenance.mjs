@@ -1,4 +1,4 @@
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 
 /**
  * The maintenance page through the API, on a real server.
@@ -203,7 +203,8 @@ export async function run({ base }) {
   r.check("never the maintenance in progress", res.body.planned?.on === false && res.body.planned.note === "", show(res));
 
   // --- deleting --------------------------------------------------------------------------------
-  res = await owner.call(`/api/projects/${copyId}`, { method: "DELETE" });
+  // For good: the cascade of before (in the trash the page waits with the project).
+  res = await deleteProjectForGood(owner, copyId);
   r.check("the copy is deleted", res.status === 200 || res.status === 202, show(res));
   res = await owner.call(`/api/projects/${copyId}/maintenance`);
   r.check("and its page with it", res.status === 404, show(res));

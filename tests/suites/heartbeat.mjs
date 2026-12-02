@@ -1,4 +1,4 @@
-import { client, createReporter, sleep, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, sleep, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -221,7 +221,8 @@ export async function run({ base, dataDir, repoRoot }) {
   answer = await ping(base, `/api/webhooks/hb/${renewed}`);
   r.check("the new one works", answer.status === 200, String(answer.status));
 
-  res = await owner.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  // For good: in the trash its checks keep their project (see `trash`).
+  res = await deleteProjectForGood(owner, projectId);
   r.check("the project is deleted", res.status < 400, `${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
   answer = await ping(base, `/api/webhooks/hb/${renewed}`);
   r.check("its check's address still answers", answer.status === 200, String(answer.status));

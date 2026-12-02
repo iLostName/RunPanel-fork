@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 
 const { mongoShellCall } = await import(new URL("../../lib/service-exec.ts", import.meta.url).href);
 
@@ -79,7 +79,7 @@ export async function run({ base, dataDir }) {
     });
     r.check(`${body.name} provisioned`, created.status === 201, JSON.stringify(created.body).slice(0, 200));
     if (created.status === 201) {
-      cleanup.push(() => api.call(`/api/services/${created.body.id}?deleteData=true`, { method: "DELETE" }));
+      cleanup.push(() => deleteServiceForGood(api, created.body.id, "deleteData=true"));
     }
     return created.body;
   };
@@ -204,7 +204,7 @@ export async function run({ base, dataDir }) {
     const project = await api.call("/api/projects", { method: "POST", body: JSON.stringify({ name: "Restore App" }) });
     const projectId = project.body.id;
     const slug = project.body.slug;
-    cleanup.unshift(() => api.call(`/api/projects/${projectId}`, { method: "DELETE" }));
+    cleanup.unshift(() => deleteProjectForGood(api, projectId));
 
     const linked = await service({
       name: "pgapp",

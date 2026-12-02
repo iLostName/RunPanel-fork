@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -190,7 +190,7 @@ RUN head -c 40000000 /dev/urandom > /blob && echo "${marker}-${Date.now()}" > /m
 
     // A plain delete must keep the data: dropping a database's storage is not
     // something to do as a side effect.
-    await api.call(`/api/services/${svc.body.id}`, { method: "DELETE" });
+    await deleteServiceForGood(api, svc.body.id);
     const kept = docker("volume", "ls", "--filter", `label=runpanel.project=${slug}`, "--format", "{{.Name}}");
     r.check("a plain delete KEEPS the data volume", kept.length > 0, `"${kept}"`);
 
@@ -217,7 +217,7 @@ RUN head -c 40000000 /dev/urandom > /blob && echo "${marker}-${Date.now()}" > /m
       r.check("the first one is still running",
         docker("ps", "--filter", "name=runpanel-svc-db", "--format", "{{.Names}}").includes("runpanel-svc-db"));
 
-      await api.call(`/api/services/${loose.body.id}?deleteData=true`, { method: "DELETE" });
+      await deleteServiceForGood(api, loose.body.id, "deleteData=true");
       const survivors = docker("volume", "ls", "--filter", `label=runpanel.project=${slug}`, "--format", "{{.Name}}");
       r.check("deleting it did NOT touch the project's volume of the same name",
         survivors.length > 0, `"${survivors}"`);
@@ -227,7 +227,7 @@ RUN head -c 40000000 /dev/urandom > /blob && echo "${marker}-${Date.now()}" > /m
       method: "POST",
       body: JSON.stringify({ name: "db", type: "postgresql", version: "16", port: 55480, projectId }),
     });
-    await api.call(`/api/services/${svc2.body.id}?deleteData=true`, { method: "DELETE" });
+    await deleteServiceForGood(api, svc2.body.id, "deleteData=true");
     const gone = docker("volume", "ls", "--filter", `label=runpanel.project=${slug}`, "--format", "{{.Name}}");
     r.check("deleteData=true removes the volume", gone.length === 0, `"${gone}"`);
   }
@@ -250,7 +250,7 @@ RUN head -c 40000000 /dev/urandom > /blob && echo "${marker}-${Date.now()}" > /m
   docker("volume", "rm", "runpanel-pg-db");
 
   // --- project delete takes everything ------------------------------------
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteProjectForGood(api, projectId);
   const leftImages = docker("images", "--filter", `label=runpanel.project=${slug}`, "--format", "{{.ID}}");
   const leftVolumes = docker("volume", "ls", "--filter", `label=runpanel.project=${slug}`, "--format", "{{.Name}}");
   r.check("deleting the project removed its images", leftImages.length === 0, `"${leftImages}"`);

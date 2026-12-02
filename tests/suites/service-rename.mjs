@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -192,10 +192,10 @@ export async function run({ base, dataDir }) {
     });
   } finally {
     for (const id of [serviceId, otherId].filter(Boolean)) {
-      await api.call(`/api/services/${id}?deleteData=true`, { method: "DELETE" });
+      await deleteServiceForGood(api, id, "deleteData=true");
     }
     for (const id of [projectId, secondProjectId].filter(Boolean)) {
-      await api.call(`/api/projects/${id}`, { method: "DELETE" });
+      await deleteProjectForGood(api, id);
     }
   }
 

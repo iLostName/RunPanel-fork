@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 
 /**
  * The store contract: auth, projects, env vars, cascade deletes.
@@ -316,7 +316,8 @@ export async function run({ base }) {
   r.check("unknown project returns 404", res.status === 404, String(res.status));
 
   // --- cascade delete ------------------------------------------------------
-  res = await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  // For good: the cascade of before (a plain DELETE puts it in the trash, see `trash`).
+  res = await deleteProjectForGood(api, projectId);
   r.check("project deleted", res.body.success === true, JSON.stringify(res.body));
 
   res = await api.call(`/api/projects/${projectId}/env`);

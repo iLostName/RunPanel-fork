@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, SETUP_TOKEN, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Talking to a service, and the flags that decide whether the answer is
@@ -276,9 +276,9 @@ export async function run({ base }) {
 
     pgStream.stop();
     await pgStream.reading;
-    await api.call(`/api/services/${pgId}?deleteData=true`, { method: "DELETE" });
+    await deleteServiceForGood(api, pgId, "deleteData=true");
   }
 
-  await api.call(`/api/services/${redisId}?deleteData=true`, { method: "DELETE" });
+  await deleteServiceForGood(api, redisId, "deleteData=true");
   return r.result();
 }

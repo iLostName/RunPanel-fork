@@ -1,4 +1,4 @@
-import { client, createReporter, docker, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Attaching, detaching and switching a database link — over HTTP.
@@ -145,7 +145,7 @@ export async function run({ base }) {
       });
       r.check("once the first link is off, the key is free", nowFree.status === 200, String(nowFree.status));
 
-      await api.call(`/api/services/${second.body.id}?deleteData=true`, { method: "DELETE" });
+      await deleteServiceForGood(api, second.body.id, "deleteData=true");
     }
 
     // --- a bad key is refused before it reaches the database -------------------
@@ -198,8 +198,8 @@ export async function run({ base }) {
     });
     r.check("PATCH requires a session", stranger.status === 401, String(stranger.status));
   } finally {
-    await api.call(`/api/services/${serviceId}?deleteData=true`, { method: "DELETE" });
-    await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+    await deleteServiceForGood(api, serviceId, "deleteData=true");
+    await deleteProjectForGood(api, projectId);
   }
 
   return r.result();

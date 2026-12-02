@@ -1,4 +1,4 @@
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 
 /**
  * The queue of one-time commands, as a route — nothing is deployed here.
@@ -202,7 +202,8 @@ export async function run({ base }) {
 
   // --- cascade ---------------------------------------------------------------
   await put([{ phase: "post-build", command: "echo bye", continueOnError: false }]);
-  const removed = await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  // For good: the cascade of before (in the trash the queue waits with the project).
+  const removed = await deleteProjectForGood(api, projectId);
   r.check("project deleted with a queue attached", removed.status === 200, `${removed.status} ${JSON.stringify(removed.body).slice(0, 160)}`);
 
   const gone = await api.call(url);

@@ -1,4 +1,4 @@
-import { client, createReporter, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -127,6 +127,6 @@ CMD ["sh","-c","while true; do sleep 1; done"]
 
   controller.abort();
   await reading;
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteProjectForGood(api, projectId);
   return r.result();
 }

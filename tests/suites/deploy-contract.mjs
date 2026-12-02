@@ -1,4 +1,4 @@
-import { client, createReporter, docker, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, waitForDeploy, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -127,7 +127,7 @@ http.createServer((req, res) => {
       r.note("--- build log tail ---");
       for (const line of String(full.body?.build_log ?? "").trim().split("\n")) r.note(line);
     }
-    await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+    await deleteProjectForGood(api, projectId);
     return r.result();
   }
 
@@ -172,7 +172,7 @@ http.createServer((req, res) => {
   const second = await waitForDeploy(api, projectId);
   r.check("a missing build arg fails the deploy", second === "error" || second === "stopped", `status=${second}`);
 
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteProjectForGood(api, projectId);
   rmSync(shared, { recursive: true, force: true });
   return r.result();
 }

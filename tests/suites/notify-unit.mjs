@@ -213,6 +213,9 @@ export async function run({ repoRoot }) {
     { key: "project.wake_failed", up: true, name: p, error: null, failures: 3, nextTryAt: null, projectId: p },
     // A security item's words carry a database's name, which its owner chose.
     { key: "security.issue", check: p, title: p, items: [p, p] },
+    // Whatever went into the trash is named by whoever named it, and a purge's error is a docker message.
+    { key: "trash.expiring", kind: "project", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: null, projectId: p },
+    { key: "trash.expiring", kind: "service", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: p, serviceId: p },
   ];
 
   const balanced = (s) => {
@@ -515,6 +518,9 @@ export async function run({ repoRoot }) {
     r.check("stepping down from critical says so", /sopra la soglia critica/.test(stepped.title), stepped.title);
     const inodes = describe({ key: "disk.low", up: false, level: "low", freeBytes: 20 * GB, totalBytes: 45 * GB, path: "/srv", inodes: { free: 30_000, total: 1_000_000 } });
     r.check("running out of inodes is explained", /inode/.test(inodes.body), inodes.body);
+    const trashed = describe({ key: "disk.low", up: false, level: "low", freeBytes: 3 * GB, totalBytes: 45 * GB, path: "/srv", trashBytes: 3.2 * GB });
+    r.check("a low disk says what the trash takes, which comes back when it is emptied", /cestino/.test(trashed.body) && trashed.body.includes("3.2 GB"), trashed.body);
+    r.check("and says nothing of an empty one", !/cestino/.test(stepped.body));
     const backup = describe({
       key: "disk.low",
       up: false,

@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Backing up a Redis that belongs to a project, and putting it back.
@@ -189,7 +189,7 @@ export async function run({ base }) {
     docker("volume", "ls", "--format", "{{.Name}}")
   );
 
-  await api.call(`/api/services/${serviceId}?deleteData=true`, { method: "DELETE" });
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteServiceForGood(api, serviceId, "deleteData=true");
+  await deleteProjectForGood(api, projectId);
   return r.result();
 }

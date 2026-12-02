@@ -235,6 +235,31 @@ export async function waitForDeploy(api, projectId, timeoutMs = 240_000) {
   return "timeout";
 }
 
+/**
+ * Delete a project for good, the way the suites clean up and the way DELETE
+ * worked before the trash: `?permanent=1` with its name. A plain DELETE now
+ * puts it in the trash (lib/trash.ts), which would leave its containers,
+ * images and volumes on the host for a week. `query` is the rest of the
+ * query string, `services=delete` say. From a cookie session: a token is
+ * refused.
+ */
+export async function deleteProjectForGood(api, projectId, query = "") {
+  const found = await api.call(`/api/projects/${projectId}`);
+  const name = found.body?.name;
+  if (typeof name !== "string") return found;
+  const extra = query ? `&${query}` : "";
+  return api.call(`/api/projects/${projectId}?permanent=1&confirm=${encodeURIComponent(name)}${extra}`, { method: "DELETE" });
+}
+
+/** The same for a database; `query` is `deleteData=true` to take its volume too. */
+export async function deleteServiceForGood(api, serviceId, query = "") {
+  const found = await api.call(`/api/services/${serviceId}`);
+  const name = found.body?.display_name || found.body?.name;
+  if (typeof name !== "string") return found;
+  const extra = query ? `&${query}` : "";
+  return api.call(`/api/services/${serviceId}?permanent=1&confirm=${encodeURIComponent(name)}${extra}`, { method: "DELETE" });
+}
+
 /** Collector for a suite's assertions. */
 export function createReporter(name) {
   let passed = 0;
