@@ -1,4 +1,5 @@
 import { panelBaseUrl } from "@/lib/panel-url";
+import { actionsFor } from "@/lib/notify-actions";
 import { channelWants } from "@/lib/notify-events";
 import { Cooldown } from "@/lib/notify-throttle";
 import { generateId } from "@/lib/utils";
@@ -142,6 +143,7 @@ async function deliveryFor(
 ): Promise<Delivery> {
   const server = await serverName();
   const { key, ...data } = event;
+  const actions = actionsFor(event);
   return {
     id,
     event: key,
@@ -152,6 +154,7 @@ async function deliveryFor(
     server,
     at: new Date().toISOString(),
     data,
+    ...(actions.length > 0 ? { actions } : {}),
   };
 }
 

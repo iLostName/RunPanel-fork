@@ -105,6 +105,12 @@ const telegramConfig = z
       .string()
       .trim()
       .regex(TELEGRAM_CHAT_PATTERN, "Chat non valida: un numero (negativo per i gruppi) o @nomedelcanale"),
+    /**
+     * «Comandi e bottoni»: the bot listens, answers commands and puts buttons
+     * under alerts. The bot's name that goes with it is the panel's to fill,
+     * from Telegram, never the browser's.
+     */
+    commands: z.boolean({ message: "«Comandi e bottoni» è acceso o spento" }).optional(),
   })
   .strict();
 

@@ -27,6 +27,7 @@ import {
 } from "@/lib/notify-channels";
 import type { CreateChannelInput, UpdateChannelInput } from "@/lib/notify-schema";
 import { isMailReady } from "@/services/mail";
+import { listeningFor } from "@/services/telegram-bot/state";
 
 /**
  * The notification channels, as stored.
@@ -58,6 +59,8 @@ export interface ChannelRecord {
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
+  /** The bot of «Comandi e bottoni» (migration 061): where it reads from, when it was last heard, why not. */
+  bot: { offset: number | null; seenAt: string | null; error: string | null };
 }
 
 function parseObject(raw: string | null): Record<string, unknown> {
@@ -88,6 +91,11 @@ function fromRow(row: Selectable<NotificationChannelsTable>): ChannelRecord | nu
     lastError: row.last_error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    bot: {
+      offset: row.bot_offset === null || row.bot_offset === undefined ? null : Number(row.bot_offset),
+      seenAt: row.bot_seen_at ?? null,
+      error: row.bot_error ?? null,
+    },
   };
 }
 
@@ -113,6 +121,7 @@ export function toPublic(channel: ChannelRecord): PublicChannel {
     lastError: channel.lastError,
     createdAt: channel.createdAt,
     updatedAt: channel.updatedAt,
+    ...(channel.kind === "telegram" ? { bot: { listening: listeningFor(channel.id), ...channel.bot } } : {}),
   };
 }
 
@@ -209,7 +218,11 @@ function sealSecrets(secrets: Record<string, unknown>): string | null {
   return Object.keys(secrets).length > 0 ? encrypt(JSON.stringify(secrets)) : null;
 }
 
-export async function createChannel(input: CreateChannelInput): Promise<ChannelRecord> {
+/**
+ * A new channel. `extraConfig` is what the panel adds to the settings itself —
+ * the name of a Telegram bot whose commands are on — merged over the input's.
+ */
+export async function createChannel(input: CreateChannelInput, extraConfig: Record<string, unknown> = {}): Promise<ChannelRecord> {
   const db = await getDb();
   const now = nowIso();
   const id = generateId();
@@ -222,7 +235,7 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelR
       enabled: input.enabled === false ? 0 : 1,
       events: JSON.stringify(choicesFor(input.events)),
       filter: input.filter ?? "all",
-      config: JSON.stringify(configFor(input)),
+      config: JSON.stringify({ ...configFor(input), ...extraConfig }),
       secrets: sealSecrets(secretsFor(input)),
       last_ok_at: null,
       last_error: null,
@@ -243,7 +256,7 @@ export class ChannelUpdateError extends Error {}
  * settings are merged field by field. Throws `ChannelUpdateError` with a
  * sentence for the screen when the result would be incomplete.
  */
-export async function updateChannel(current: ChannelRecord, patch: UpdateChannelInput): Promise<ChannelRecord> {
+export async function updateChannel(current: ChannelRecord, patch: UpdateChannelInput, extraConfig: Record<string, unknown> = {}): Promise<ChannelRecord> {
   const config: Record<string, unknown> = { ...current.config };
   // A channel whose secrets were unreadable starts from nothing: what is typed
   // now replaces them, and whatever is still missing is refused below.
@@ -254,6 +267,7 @@ export async function updateChannel(current: ChannelRecord, patch: UpdateChannel
       if (value !== undefined) config[key] = value;
     }
   }
+  Object.assign(config, extraConfig);
 
   const incoming = (patch.secrets ?? {}) as Record<string, unknown>;
   for (const [key, value] of Object.entries(incoming)) {
@@ -311,6 +325,12 @@ export async function updateChannel(current: ChannelRecord, patch: UpdateChannel
     .where("id", "=", current.id)
     .execute();
   return (await getChannel(current.id)) ?? next;
+}
+
+/** A bot that starts again from nothing: a new token, or the commands switched on. */
+export async function resetBotState(id: string): Promise<void> {
+  const db = await getDb();
+  await db.updateTable("notification_channels").set({ bot_offset: null, bot_seen_at: null, bot_error: null }).where("id", "=", id).execute();
 }
 
 export async function deleteChannel(id: string): Promise<boolean> {

@@ -250,6 +250,28 @@ export function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** A button under a Telegram alert. «Apri» is a link, and only with the panel's public address. */
+export function telegramLabel(button: ActionButton): string {
+  switch (button.kind) {
+    case "restart":
+      return "🔄 Riavvia";
+    case "rollback":
+      return button.commitSha ? `⏪ Torna a ${shortSha(button.commitSha)}` : "⏪ Torna indietro";
+    case "ci-deploy":
+      return "🚀 Deploy comunque";
+    case "open":
+      return "Apri";
+  }
+}
+
+/** The «Sì» of a question, which says what it does. */
+export const CONFIRM_LABELS: Record<"rollback" | "ci-deploy" | "deploy" | "restart", string> = {
+  rollback: "Sì, torna indietro",
+  "ci-deploy": "Sì, fai il deploy",
+  deploy: "Sì, fai il deploy",
+  restart: "Sì, riavvia",
+};
+
 /** How a restart asked from a notification is going, as the notification that replaces it says. */
 export function restartOutcome(name: string, state: "running" | "done" | "failed"): string {
   if (state === "running") return `Riavvio di ${name} in corso…`;
