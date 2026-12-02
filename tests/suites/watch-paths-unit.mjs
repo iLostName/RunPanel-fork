@@ -31,6 +31,17 @@ export async function run({ repoRoot }) {
   r.check("too long is refused", w.normalizeRoot("a/".repeat(150)) === null);
   r.check("something that is not text is refused", w.normalizeRoot(7) === null);
 
+  // --- a Docker build in a monorepo -----------------------------------------------------------
+  const docker = (root, panelSet, context = ".", dockerfile = undefined) => w.dockerBuildPaths({ root, panelSet, context, dockerfile });
+  const none = { context: false, dockerfile: false };
+  r.check("no folder: the contract's context and Dockerfile, as always", JSON.stringify(docker("", none, ".", "Dockerfile.prod")) === JSON.stringify({ context: ".", dockerfile: "Dockerfile.prod" }));
+  r.check("a folder: its own context and Dockerfile", JSON.stringify(docker("apps/web", none)) === JSON.stringify({ context: "apps/web", dockerfile: "apps/web/Dockerfile" }));
+  r.check(
+    "what the panel set stays relative to the root, and wins",
+    JSON.stringify(docker("apps/web", { context: true, dockerfile: true }, ".", "apps/web/Dockerfile.monorepo")) === JSON.stringify({ context: ".", dockerfile: "apps/web/Dockerfile.monorepo" })
+  );
+  r.check("one set, the other follows the folder", JSON.stringify(docker("apps/web", { context: true, dockerfile: false }, ".")) === JSON.stringify({ context: ".", dockerfile: "apps/web/Dockerfile" }));
+
   // --- the rules ----------------------------------------------------------------------------
   const watched = (rules, file) => w.isWatched(w.compileWatch(rules).rules, file);
   r.check("** matches any depth", watched(["apps/web/**"], "apps/web/src/a/b.ts") && watched(["apps/web/**"], "apps/web/package.json"));

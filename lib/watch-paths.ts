@@ -54,6 +54,29 @@ export function normalizeRoot(raw: unknown): string | null {
   return parts.join("/");
 }
 
+/**
+ * What a Docker build uses in a monorepo. Docker builds from the checkout, so
+ * a context and a Dockerfile the panel set stay relative to the root of the
+ * repository and win — the monorepo that builds with the whole repository as
+ * its context. Left unset, they follow the app's folder: the folder is the
+ * context and its own Dockerfile is the one. No folder, nothing changes.
+ */
+export function dockerBuildPaths(input: {
+  root: string;
+  /** Whether the panel's own settings name them, as opposed to a default. */
+  panelSet: { context: boolean; dockerfile: boolean };
+  /** The resolved contract's values. */
+  context: string;
+  dockerfile: string | undefined;
+}): { context: string; dockerfile: string | undefined } {
+  const { root, panelSet } = input;
+  if (!root) return { context: input.context, dockerfile: input.dockerfile };
+  return {
+    context: panelSet.context ? input.context : root,
+    dockerfile: panelSet.dockerfile ? input.dockerfile : `${root}/Dockerfile`,
+  };
+}
+
 // --- the rules ------------------------------------------------------------------------
 
 export interface WatchRule {

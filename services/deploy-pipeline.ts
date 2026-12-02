@@ -38,7 +38,7 @@ import {
   selectBuildEnv,
   stripPanelOnlyFields,
 } from "@/lib/deploy-contract";
-import { normalizeRoot } from "@/lib/watch-paths";
+import { dockerBuildPaths, normalizeRoot } from "@/lib/watch-paths";
 import { resolveInside } from "@/lib/fs-safe";
 import { checkLoopbackLeak, listenPort, readAccess, syncGate } from "./access";
 import { closeGate } from "./access-gate";
@@ -896,9 +896,15 @@ async function runDeploy(
       context. Left unset, they follow the app's folder: its own context and
       its own Dockerfile. Every other runtime builds in the app's folder.
     */
-    const dockerContext = appRoot && !panelWrote(project.builder_config, "docker", "context") ? appRoot : contract.docker.context;
-    const dockerfile =
-      appRoot && !panelWrote(project.builder_config, "docker", "dockerfile") ? `${appRoot}/Dockerfile` : contract.docker.dockerfile;
+    const { context: dockerContext, dockerfile } = dockerBuildPaths({
+      root: appRoot ?? "",
+      panelSet: {
+        context: panelWrote(project.builder_config, "docker", "context"),
+        dockerfile: panelWrote(project.builder_config, "docker", "dockerfile"),
+      },
+      context: contract.docker.context,
+      dockerfile: contract.docker.dockerfile,
+    });
 
     const buildResult = await buildProject(isDockerApp ? deployDir : appDir, project.runtime_type, {
       slug: project.slug,
