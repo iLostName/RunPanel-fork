@@ -124,6 +124,32 @@ Spenta, chi visita un'app ferma torna a vedere l'errore di nginx; la modalità m
 
 La pagina esiste solo sugli indirizzi serviti da nginx: chi apre l'app direttamente dalla sua porta (`http://IP:porta`) vede l'errore del browser, come prima.
 
+## Statistiche del traffico
+
+Quante persone visitano i tuoi indirizzi, quali pagine aprono, da dove arrivano, quanti errori ricevono e quanto risponde l'app. I numeri vengono dal log di nginx: **niente cookie e niente script nei tuoi siti**, e nessun indirizzo IP finisce nel database.
+
+**Si accendono per server**, da **Domini › Statistiche del traffico › Conta le visite dei tuoi indirizzi** (serve il permesso *Accesso all'host*). Sono spente di default, anche sui server che si aggiornano: spente, i blocchi di nginx restano identici a prima. Accese, ogni indirizzo che serve un'app scrive un log suo e il pannello lo legge ogni 15 secondi: una visita compare nella scheda entro mezzo minuto. Il cambio arriva su nginx prima della risposta, verificato con `nginx -t`, e finisce nel registro attività.
+
+**La scheda Traffico** di ogni progetto con una porta, accanto a Panoramica, mostra le ultime 24 ore, 7 giorni o 30 giorni: visitatori, pagine viste, la percentuale di errori, il grafico delle richieste con gli errori, le pagine più viste e i siti da cui arrivano le persone (solo il nome del sito). La Panoramica la riassume in una riga, e ogni indirizzo nella pagina Domini dice quante richieste ha avuto in 24 ore. In modalità esperto ci sono anche le richieste per classe (2xx, 3xx, 4xx, 5xx), i tempi di risposta dell'app (p50 e p95) con il loro grafico, i dati inviati, la quota di bot, una tabella per indirizzo, le richieste servite dalla pagina di manutenzione e lo stato della lettura dei log.
+
+**Come si conta.**
+
+- Una **pagina vista** è una `GET` a cui l'app risponde con HTML e un codice 2xx, da una persona. I file (`.js`, `.css`, immagini…) non sono pagine.
+- I **bot** sono riconosciuti dallo user agent: motori di ricerca, anteprime dei link, strumenti SEO, scanner. curl, python-requests e gli altri client delle API contano come persone: sono il modo in cui un'API si usa.
+- I **visitatori** sono stimati (±2%) e contati giorno per giorno: la stessa persona in due giorni conta due volte. Per contarli il pannello fa un hash di indirizzo e browser con un sale che cambia a mezzanotte (nel fuso del pannello) e tiene solo uno sketch HyperLogLog del giorno, che a fine giornata diventa un numero.
+- Gli **errori** sono le risposte 5xx dell'app. Le risposte della pagina di manutenzione non sono né errori né visite: si vedono a parte.
+- I percorsi delle pagine perdono la query string, e i pezzi che sembrano id, token, uuid o email diventano `:id`, `:token`, `:email`: `/ordini/1234` e `/ordini/1235` sono una riga sola, e un link segreto non viene mai scritto.
+- Non contano la verifica di Let's Encrypt, la verifica del percorso del pannello e gli altri percorsi del pannello (`/.well-known/runpanel-…`, `/_runpanel/`).
+- Contano solo le visite che passano dagli indirizzi, non quelle da `IP:porta`. Dietro la cache di Cloudflare arrivano solo le richieste che la cache non serve, e la scheda lo dice. Una WebSocket conta quando si chiude.
+
+**Cosa resta sul server.** Nel database solo numeri: per 5 minuti (48 ore), per ora (35 giorni), per giorno (400 giorni), più le pagine e i siti più frequenti di ogni giorno (35 giorni). Il log grezzo di nginx, con l'IP intero, sta in `/var/lib/runpanel-proxy/logs`, una cartella che leggono solo il pannello e root, e ci resta al massimo 24–48 ore: il pannello lo ruota da solo quando passa 64 MB o un giorno, con un solo ricaricamento di nginx all'ora al massimo. Se un logrotate tuo li rinomina o li copia e tronca, il pannello se ne accorge e non perde né conta due volte una riga. Spegnendo le statistiche, i numeri restano e i log grezzi vengono letti fino in fondo e poi cancellati.
+
+**fail2ban e il log di nginx.** Un indirizzo con il suo log non scrive più in `/var/log/nginx/access.log`. Se fail2ban o un altro strumento lo leggono, accendi **Scrivi anche nel log di nginx** (modalità esperto, nella stessa sezione).
+
+**Se nginx rifiuta i log** — per esempio con SELinux attivo, che può negare a nginx la cartella dei log — il pannello spegne da solo le statistiche, rimette la configurazione di prima e la pagina Domini dice perché. Servono nginx 1.11.8 o più recente, per i log in JSON. Ogni lettura legge al massimo 4 MB per log; un log rimasto indietro di oltre 512 MB (un pannello spento per giorni) si legge dagli ultimi 64 MB, e il salto si vede nello stato della lettura e in **Diagnostica**.
+
+**Più server.** Ogni server legge il suo nginx e tiene i suoi numeri; la scheda chiede al server del progetto, come il resto della pagina. Non si sommano i numeri di server diversi.
+
 ## Il pannello stesso in HTTPS
 
 Il pannello può aprirsi da un tuo nome, con il lucchetto — `https://pannello.esempio.it` invece di `http://203.0.113.7:3000` — con gli stessi nginx e certbot. Solo il proprietario, da **Impostazioni › Pannello › Metti il pannello su HTTPS**:

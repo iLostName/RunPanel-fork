@@ -31,6 +31,7 @@ import { SettingsTab } from "./_components/SettingsTab";
 import { VersionDialog } from "./_components/VersionDialog";
 import { FilesTab } from "./_components/FilesTab";
 import { NotesTab } from "./_components/NotesTab";
+import { TrafficTab } from "./_components/TrafficTab";
 import type { Deployment, EnvironmentsResponse, ProcessInfo, Project, SettingsSectionId, TabId } from "./_components/types";
 import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { locateMember } from "@/lib/locate-member";
@@ -41,12 +42,13 @@ import { projectControlText } from "@/lib/status";
  * state, and hands each tab exactly what it needs.
  *
  * Tabs, in order: Panoramica (the default: how it is and what to do next),
- * Deploy, Log, Variabili, Appunti (what to fix and add, for an AI assistant
- * too), File, Terminale (containers only), Impostazioni.
+ * Traffico (projects with a port only), Deploy, Log, Variabili, Appunti
+ * (what to fix and add, for an AI assistant too), File, Terminale
+ * (containers only), Impostazioni.
  */
 
 const MAX_LOG_LINES = 2000;
-const TAB_IDS: TabId[] = ["overview", "deployments", "logs", "env", "notes", "files", "terminal", "settings"];
+const TAB_IDS: TabId[] = ["overview", "traffic", "deployments", "logs", "env", "notes", "files", "terminal", "settings"];
 
 /** Monotonic ids so log rows keep a stable key when the buffer is trimmed. */
 let lineSeq = 0;
@@ -405,6 +407,8 @@ export default function ProjectDetailPage() {
     if (!project) return [];
     return [
       { id: "overview" as TabId, label: "Panoramica", icon: "solar:widget-2-linear" },
+      // Visits come through the addresses, and an address needs a port.
+      ...(project.port ? [{ id: "traffic" as TabId, label: "Traffico", icon: "solar:chart-2-linear" }] : []),
       { id: "deployments" as TabId, label: "Deploy", icon: "solar:history-linear" },
       { id: "logs" as TabId, label: "Log", icon: "solar:document-text-linear" },
       { id: "env" as TabId, label: "Variabili", icon: "solar:key-linear" },
@@ -465,6 +469,8 @@ export default function ProjectDetailPage() {
       )}
       {/* Production's pull requests and their previews, under its own overview. */}
       {shownTab === "overview" && !project.environment_of && project.source_type === "github" && <PreviewsPanel project={project} />}
+
+      {shownTab === "traffic" && <TrafficTab project={project} onGoTo={goTo} />}
 
       {shownTab === "deployments" && deploymentsError && !deploymentsData && (
         <LoadError what="i deploy" error={deploymentsError} onRetry={() => void refreshDeployments()} />

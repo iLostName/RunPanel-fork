@@ -124,6 +124,32 @@ Switched off, visitors of a stopped app see nginx's error again; maintenance mod
 
 The page only exists on the addresses nginx serves: whoever opens the app straight on its port (`http://IP:port`) sees the browser's error, as before.
 
+## Traffic statistics
+
+How many people visit your addresses, which pages they open, where they come from, how many errors they get and how fast the app answers. The numbers come from nginx's log: **no cookies and no script in your sites**, and no IP address ends up in the database.
+
+**They are turned on per server**, from **Domini › Statistiche del traffico › Conta le visite dei tuoi indirizzi** (count your addresses' visits; it needs the *Accesso all'host* permission). They are off by default, servers that update included: off, nginx's blocks stay exactly as they were. On, every address that serves an app writes a log of its own and the panel reads it every 15 seconds: a visit shows in the tab within half a minute. The change reaches nginx before the answer, checked with `nginx -t`, and goes into the activity log.
+
+**The Traffico tab** of every project with a port, next to Panoramica, shows the last 24 hours, 7 days or 30 days: visitors, page views, the share of errors, the chart of requests with errors, the most viewed pages and the sites people come from (the site's name only). The overview sums it up in one line, and every address on the Domains page says how many requests it had in 24 hours. In expert mode there are also the requests by class (2xx, 3xx, 4xx, 5xx), the app's response times (p50 and p95) with their chart, the data sent, the share of bots, a table per address, the requests answered by the maintenance page and how the reading of the logs is going.
+
+**How it counts.**
+
+- A **page view** is a `GET` the app answers with HTML and a 2xx code, from a person. Files (`.js`, `.css`, images…) are not pages.
+- **Bots** are told by their user agent: search engines, link previews, SEO tools, scanners. curl, python-requests and the other API clients count as people: they are how an API is used.
+- **Visitors** are estimated (±2%) and counted day by day: the same person on two days counts twice. To count them the panel hashes address and browser with a salt that changes at midnight (in the panel's time zone) and keeps only a HyperLogLog sketch of the day, which becomes a number when the day is over.
+- **Errors** are the app's 5xx answers. Answers of the maintenance page are neither errors nor visits: they are shown apart.
+- Page paths lose their query string, and the parts that look like ids, tokens, uuids or emails become `:id`, `:token`, `:email`: `/orders/1234` and `/orders/1235` are one line, and a secret link is never written down.
+- Let's Encrypt's check, the panel's routing check and the panel's other paths (`/.well-known/runpanel-…`, `/_runpanel/`) do not count.
+- Only visits through the addresses count, not those on `IP:port`. Behind Cloudflare's cache only the requests the cache does not answer arrive, and the tab says so. A WebSocket counts when it closes.
+
+**What stays on the server.** Only numbers in the database: per 5 minutes (48 hours), per hour (35 days), per day (400 days), plus each day's most frequent pages and sites (35 days). nginx's raw log, with the whole IP, sits in `/var/lib/runpanel-proxy/logs`, a folder only the panel and root can read, for 24–48 hours at most: the panel rotates it by itself past 64 MB or a day, with at most one nginx reload an hour. If a logrotate of yours renames them or copies and truncates them, the panel notices and neither loses nor counts a line twice. Turning the statistics off keeps the numbers, and the raw logs are read to their end and then deleted.
+
+**fail2ban and nginx's log.** An address with its own log no longer writes to `/var/log/nginx/access.log`. If fail2ban or another tool reads it, turn on **Scrivi anche nel log di nginx** (also write to nginx's log; expert mode, same section).
+
+**If nginx refuses the logs** — for instance with SELinux on, which can deny nginx the logs folder — the panel turns the statistics off by itself, puts the previous configuration back and the Domains page says why. nginx 1.11.8 or newer is needed, for JSON logs. Each look reads at most 4 MB of a log; a log more than 512 MB behind (a panel off for days) is read from its last 64 MB, and the skip shows in the reading's state and in **Diagnostica**.
+
+**Several servers.** Every server reads its own nginx and keeps its own numbers; the tab asks the project's server, like the rest of the page. Numbers of different servers are not added up.
+
 ## The panel itself over HTTPS
 
 The panel can open on a name of yours, with the padlock — `https://panel.example.com` instead of `http://203.0.113.7:3000` — through the same nginx and certbot. Owner only, from **Impostazioni › Pannello › Metti il pannello su HTTPS**:

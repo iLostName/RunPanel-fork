@@ -35,7 +35,7 @@ Three steps, and the project is created only at the end: source (GitHub, or a ZI
 ## The project page
 
 - It opens on **Panoramica** (overview): the state in one sentence and the next thing to do, the last deploy, resources and charts, uptime, addresses, linked databases.
-- Tabs **Deploy** (with **Ripristina** on earlier versions and **Annulla** on the deploy in progress), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
+- Tabs **Traffico** (traffic, for projects with a port, see below), **Deploy** (with **Ripristina** on earlier versions and **Annulla** on the deploy in progress), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
 - **Notes, new**: a list of things to fix and to add for every project, each with where it stands. An AI assistant connected over MCP reads it and does it in the code: in Claude Code, `/mcp__runpanel__appunti` in the project's folder is enough. Each note goes to **In corso** (in progress), then to **Fatto** (done) with what was changed, or to **Serve una risposta** (needs an answer) with a question. See [Notes](mcp.md#notes).
 - Settings have a side menu (Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa) and a single save bar. The old "Aggiungi al progetto › App" path is gone: the source is changed from **Impostazioni › Sorgente**.
 - A failed deploy states its cause and the fix in words; for Docker projects, when the new version does not answer, the previous one comes back online by itself. Native projects can turn it on, see below.
@@ -86,6 +86,8 @@ An address is added from the project page: the panel shows the DNS record to cre
 ## Metrics and Monitor
 
 History of CPU, memory, disk and network for the server, projects and databases, with 1-hour, 24-hour and 7-day charts; alerts when CPU or RAM stay above 90% for 5 minutes; a check every minute that apps answer, with uptime and incidents. The Monitor sorts, and shows Compose containers and the ones the panel does not manage.
+
+**Traffic statistics, new**, off by default: they are turned on per server from **Domini › Statistiche del traffico**. Every project with a port gets the **Traffico** tab, next to Panoramica: visitors, page views, errors, the most viewed pages and the sites people come from, over the last 24 hours, 7 days or 30 days; in expert mode also response times, bots and each address's numbers. All from nginx's log: no cookies and no script in your sites, no IP in the database, visitors estimated and counted day by day. Whoever uses fail2ban turns on **Scrivi anche nel log di nginx** (also write to nginx's log). See [Traffic statistics](domains.md#traffic-statistics).
 
 **Public status page**, optional and off by default: an address to give the people using the apps, which opens without signing in and says whether the apps you choose answer, with uptime over the last 24 hours and 30 days and the recent outages. It shows only the title, the message and the names you write, projects of linked servers included; while off, its address answers "Pagina non trovata" (page not found). Set it up in **Impostazioni › Generale**. See [Operations](operations.md#public-status-page).
 

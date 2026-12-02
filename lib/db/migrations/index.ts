@@ -49,6 +49,7 @@ import * as previews from "./054-previews";
 import * as maintenance from "./055-maintenance";
 import * as githubAccounts from "./056-github-accounts";
 import * as projectNotes from "./057-project-notes";
+import * as traffic from "./058-traffic";
 import * as envHistory from "./070-env-history";
 
 /**
@@ -109,6 +110,7 @@ export const migrations: Record<string, Migration> = {
   "055-maintenance": maintenance,
   "056-github-accounts": githubAccounts,
   "057-project-notes": projectNotes,
+  "058-traffic": traffic,
   "070-env-history": envHistory,
 };
 

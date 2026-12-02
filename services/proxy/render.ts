@@ -59,6 +59,18 @@ export const MAINTENANCE_RETRY_AFTER = 120;
 export const MAINTENANCE_HEADER = "X-RunPanel-Maintenance";
 /** How the token reaches the hook: certbot's environment, never a file or its renewal settings. */
 export const CLOUDFLARE_TOKEN_ENV = "RUNPANEL_CLOUDFLARE_TOKEN";
+/**
+ * Where a name writes its access log while the traffic statistics are on:
+ * outside `sites/`, which every apply swaps, and in a directory of the
+ * panel's that only it reads (0700) — the raw lines hold the visitors'
+ * addresses. nginx's master opens the files as root; the panel reads them
+ * and rotates them (`services/traffic/collector.ts`).
+ */
+export const LOGS_DIR = `${PROXY_ROOT}/logs`;
+/** nginx's own log, where the expert option keeps a copy for fail2ban and the like. */
+export const NGINX_ACCESS_LOG = "/var/log/nginx/access.log";
+/** A name's log is flushed at least this often: what the statistics lag behind by, at most. */
+export const TRAFFIC_LOG_FLUSH = "5s";
 
 /**
  * Where Cloudflare's proxy connects from, as published at
@@ -180,6 +192,22 @@ export interface SiteInput {
    * whoever opened the secret link — its cookie carries `bypassToken`.
    */
   maintenance?: SiteMaintenance | null;
+  /**
+   * The traffic statistics: a log of the name's own, in JSON, in `LOGS_DIR`.
+   * Only where the app is served — 443, or 80 until the certificate — and
+   * never on a name that only redirects. Absent or null: the block is
+   * exactly what it was before the statistics existed.
+   */
+  traffic?: SiteTraffic | null;
+}
+
+export interface SiteTraffic {
+  /**
+   * A line in nginx's own log as well. A block's own `access_log` replaces
+   * the one it would inherit, so without this the name's requests stop
+   * reaching `/var/log/nginx/access.log` — and whatever reads it there.
+   */
+  copyToNginxLog: boolean;
 }
 
 export interface SiteMaintenance {
@@ -351,6 +379,74 @@ export function retargetUpstream(block: string, port: number): string | null {
   return found ? moved : null;
 }
 
+/**
+ * What a line of a name's log holds, one JSON object a line — the shape
+ * `parseLine` in lib/traffic.ts reads. `escape=json` (nginx 1.11.8) escapes
+ * whatever a visitor sends: a quote in a user agent cannot end the value.
+ * `mt` is the maintenance page's header, so the panel's own answers are told
+ * from the app's.
+ */
+const TRAFFIC_FIELDS = [
+  '"t":$msec',
+  '"m":"$request_method"',
+  '"u":"$request_uri"',
+  '"s":$status',
+  '"b":$bytes_sent',
+  '"ut":"$upstream_response_time"',
+  '"ct":"$sent_http_content_type"',
+  `"mt":"$sent_http_${MAINTENANCE_HEADER.toLowerCase().replace(/-/g, "_")}"`,
+  '"r":"$http_referer"',
+  '"a":"$http_user_agent"',
+  '"ip":"$remote_addr"',
+].join(",");
+
+/** The log's file in `LOGS_DIR`: never a `.conf`, and never in the directory an apply swaps. */
+export function accessLogFileName(hostname: string): string {
+  if (!HOSTNAME.test(hostname)) throw new Error(`Nome non valido per nginx: ${hostname}`);
+  return `${hostname}.access.log`;
+}
+
+/**
+ * The format's name, one per name: two `log_format` with the same name are a
+ * fatal `nginx -t` error, and every name's file declares its own.
+ */
+export function logFormatName(hostname: string): string {
+  if (!HOSTNAME.test(hostname)) throw new Error(`Nome non valido per nginx: ${hostname}`);
+  return `runpanel_${hostname}`;
+}
+
+/** The format, at the top of the name's file: the include reads it at `http` level, before the server that uses it. */
+export function trafficLogFormat(hostname: string): string {
+  return `log_format ${logFormatName(hostname)} escape=json '{${TRAFFIC_FIELDS}}';`;
+}
+
+/** The server's own log lines, buffered: a write every 32 KB or every few seconds, not one a request. */
+function trafficLogLines(hostname: string, traffic: SiteTraffic): string[] {
+  return [
+    `    access_log ${LOGS_DIR}/${accessLogFileName(hostname)} ${logFormatName(hostname)} buffer=32k flush=${TRAFFIC_LOG_FLUSH};`,
+    ...(traffic.copyToNginxLog ? [`    access_log ${NGINX_ACCESS_LOG} combined;`] : []),
+    "",
+  ];
+}
+
+/** Whether this nginx can write the JSON log: `escape=json` arrived in 1.11.8. */
+export function jsonLogSupported(versionOutput: string | null): boolean {
+  const match = versionOutput?.match(/nginx\/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  return major !== 1 ? major > 1 : minor !== 11 ? minor > 11 : patch >= 8;
+}
+
+/**
+ * Whether a failed `nginx -t` is the logs' fault: an `[emerg]` that names
+ * `LOGS_DIR` — SELinux refusing the directory, a permission. Not a block's
+ * fault, so `blamedNames` sees nothing in it, and left alone it would stop
+ * every apply after it: the panel turns the statistics off instead.
+ */
+export function logPathBlamed(output: string): boolean {
+  return output.split(/\r?\n/).some((line) => line.includes("[emerg]") && line.includes(`${LOGS_DIR}/`));
+}
+
 /** A `location /` that only sends the visitor on, with the path and query they asked for. */
 function redirectLocation(target: string): string[] {
   return ["    location / {", `        return 301 ${target}$request_uri;`, "    }"];
@@ -381,6 +477,10 @@ export function renderSite(input: SiteInput): string {
     ? redirectLocation(`${input.redirect.https ? "https" : "http"}://${input.redirect.hostname}`)
     : null;
   const app = elsewhere ?? proxyLocation(input);
+  // Only on the server that serves the app; a name that redirects logs as before.
+  const traffic = input.traffic && !elsewhere ? input.traffic : null;
+  const format = traffic ? [trafficLogFormat(input.hostname), ""] : [];
+  const logs = traffic ? trafficLogLines(input.hostname, traffic) : [];
 
   const http = [
     "server {",
@@ -389,6 +489,7 @@ export function renderSite(input: SiteInput): string {
     `    server_name ${input.hostname};`,
     "",
     ...realIp,
+    ...(input.certificate ? [] : logs),
     "    location ^~ /.well-known/acme-challenge/ {",
     `        root ${WEBROOT_DIR};`,
     '        default_type "text/plain";',
@@ -414,6 +515,7 @@ export function renderSite(input: SiteInput): string {
         `    server_name ${input.hostname};`,
         "",
         ...realIp,
+        ...logs,
         `    ssl_certificate ${input.certificate.fullchain};`,
         `    ssl_certificate_key ${input.certificate.privkey};`,
         "    ssl_protocols TLSv1.2 TLSv1.3;",
@@ -423,7 +525,7 @@ export function renderSite(input: SiteInput): string {
       ]
     : [];
 
-  return [MANAGED, ...http, ...https, ""].join("\n");
+  return [MANAGED, ...format, ...http, ...https, ""].join("\n");
 }
 
 /**

@@ -31,6 +31,7 @@ import {
   CHECK_PATH,
   CLOUDFLARE_HOOK_PATH,
   CLOUDFLARE_TOKEN_ENV,
+  LOGS_DIR,
   SITES_DIR,
   blamedNames,
   certbotDeleteArgs,
@@ -40,6 +41,7 @@ import {
   certificatePaths,
   conflictingNames,
   htpasswdFileName,
+  logPathBlamed,
   maintenanceFileName,
   panelHstsMaxAge,
   renderCloudflareHook,
@@ -53,9 +55,11 @@ import {
   type Challenge,
   type PanelSiteInput,
   type SiteInput,
+  type SiteTraffic,
 } from "./render";
 import { cloudflareToken, cloudflareZones, linkDomains, type CloudflareZone } from "./cloudflare";
 import { loadAllMaintenance, sitePageFor, type SitePage } from "@/services/maintenance";
+import { loadTrafficSettings, saveTrafficSettings, trafficAvailability } from "@/services/traffic/settings";
 
 export { publicAddresses, serverAddresses } from "./dns";
 
@@ -88,6 +92,8 @@ const globalRef = globalThis as typeof globalThis & {
   __runpanelProxyRenewTimer?: NodeJS.Timeout;
   __runpanelProxyRenewFirst?: NodeJS.Timeout;
   __runpanelProxyDnsTimer?: NodeJS.Timeout;
+  /** When nginx last reloaded on the panel's word: it reopens every log then. */
+  __runpanelProxyReloadedAt?: number;
 };
 
 /** certbot only renews what is within 30 days of expiry; twice a day is what its own timer does. */
@@ -397,7 +403,8 @@ function certificateExpiry(fullchain: string): string | null {
  * one domain away from open to everyone.
  *
  * A twin that only redirects gets neither the allow list nor the password:
- * it hands out nothing but the other name, which applies both.
+ * it hands out nothing but the other name, which applies both — nor a log of
+ * its own: its visitors are counted where it sends them.
  */
 function siteFor(
   found: ProxyProbe,
@@ -405,7 +412,8 @@ function siteFor(
   withoutCertificate: boolean,
   claimed: Map<number, string | null>,
   redirect: SiteInput["redirect"] = null,
-  page: SitePage | null = null
+  page: SitePage | null = null,
+  traffic: SiteTraffic | null = null
 ): SiteInput | string {
   if (!row.port) return "Il progetto non ha una porta: non c'è niente da servire.";
   const access = readAccess(row);
@@ -432,7 +440,46 @@ function siteFor(
     redirect,
     // A twin only sends its visitors on: the page is the other name's business.
     maintenance: page && !redirect ? { planned: page.planned, bypassToken: page.bypassToken } : null,
+    traffic: traffic && !redirect ? traffic : null,
   };
+}
+
+/**
+ * The traffic statistics as this apply writes them, or null for blocks as
+ * they were before them. Their directory first: the panel owns it, 0700, and
+ * nginx's master (root) creates the files in it.
+ */
+async function trafficForApply(found: ProxyProbe): Promise<{ traffic: SiteTraffic | null; refused: string | null }> {
+  const settings = await loadTrafficSettings();
+  if (!settings.enabled || !trafficAvailability(found).supported) return { traffic: null, refused: null };
+  try {
+    fs.mkdirSync(LOGS_DIR, { recursive: true, mode: 0o700 });
+    fs.chmodSync(LOGS_DIR, 0o700);
+  } catch (err) {
+    return { traffic: null, refused: `il pannello non può creare ${LOGS_DIR} (${err instanceof Error ? err.message : String(err)})` };
+  }
+  return { traffic: { copyToNginxLog: settings.copyToNginxLog }, refused: null };
+}
+
+/**
+ * nginx would not write the logs, or their directory could not be made: the
+ * statistics go off by themselves and say why, so the next apply — any
+ * change at all — is not refused for the same reason.
+ */
+async function refuseTraffic(reason: string): Promise<string> {
+  const settings = await loadTrafficSettings();
+  const problem = `Statistiche del traffico spente: ${reason}`;
+  await saveTrafficSettings({ ...settings, enabled: false, problem });
+  return problem;
+}
+
+function markReloaded(): void {
+  globalRef.__runpanelProxyReloadedAt = Date.now();
+}
+
+/** When nginx last reloaded on the panel's word (0: not since this process started). */
+export function lastProxyReload(): number {
+  return globalRef.__runpanelProxyReloadedAt ?? 0;
 }
 
 /** Write the new set beside the live one and swap them; the old one stays until committed. */
@@ -462,6 +509,8 @@ function stage(files: Map<string, string>): { commit: () => void; rollback: () =
 export interface ApplyResult {
   ok: boolean;
   message: string;
+  /** The traffic statistics were on and this apply turned them off: why. */
+  trafficRefused?: string;
 }
 
 /** The panel's own name as the apply needs it. */
@@ -500,7 +549,15 @@ function panelSiteFor(found: ProxyProbe, panel: PanelSite, withoutCertificate: b
 const PANEL_TAKEN = "È l'indirizzo HTTPS del pannello: scegline un altro per il progetto.";
 
 async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
-  const [allRows, claimed, panel, maintenance] = await Promise.all([loadHosts(), claimedPorts(), loadPanelSite(), loadAllMaintenance()]);
+  const [allRows, claimed, panel, maintenance, logs] = await Promise.all([
+    loadHosts(),
+    claimedPorts(),
+    loadPanelSite(),
+    loadAllMaintenance(),
+    trafficForApply(found),
+  ]);
+  let traffic = logs.traffic;
+  let trafficRefused = logs.refused ? await refuseTraffic(logs.refused) : undefined;
   // One page per project, rendered once whatever the number of its names and of attempts below.
   const pages = new Map<string, SitePage | null>();
   const pageOf = (projectId: string): SitePage | null => {
@@ -527,8 +584,9 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
   // Each failed test that nginx blames on one of these names sets that name
   // aside and tries again, so one broken name cannot hold back the rest. A
   // refusal it blames on nothing of ours is the operator's nginx being broken,
-  // and nothing gets applied over it.
-  for (let attempt = 0; attempt <= ours.size; attempt++) {
+  // and nothing gets applied over it. One more try for the traffic logs, which
+  // nginx may refuse for every name at once.
+  for (let attempt = 0; attempt <= ours.size + 1; attempt++) {
     const files = new Map<string, string>();
     const written = new Map<string, SiteInput>();
     if (panel && panelName && !left.has(panelName)) {
@@ -560,7 +618,7 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
         redirect = { hostname: target.hostname, https: targetSite.certificate !== null };
       }
       const page = pageOf(row.project_id);
-      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page);
+      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page, traffic);
       if (typeof site === "string") {
         left.set(row.hostname, site);
         continue;
@@ -580,23 +638,31 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
       const reload = await nginx(found, "reload");
       if (!reload.ok) {
         swap.rollback();
-        return { ok: false, message: `nginx non si è ricaricato: ${lastLines(reload.output)}` };
+        return { ok: false, message: `nginx non si è ricaricato: ${lastLines(reload.output)}`, trafficRefused };
       }
       swap.commit();
+      markReloaded();
       await recordApplied(allRows, left, httpOnly, shadowed);
       if (panel) await recordPanelApplied(panel.row, left, httpOnly);
       return {
         ok: true,
         message: left.size === 0 ? "Configurazione applicata." : `Applicata, tranne ${[...left.keys()].join(", ")}.`,
+        trafficRefused,
       };
     }
 
     swap.rollback();
+    // The logs' directory, not a name: the statistics go, the names stay.
+    if (!test.ok && traffic && logPathBlamed(test.output)) {
+      traffic = null;
+      trafficRefused = await refuseTraffic(`nginx non può scrivere i log (${lastLines(test.output, 1)})`);
+      continue;
+    }
     const blamed = test.ok ? { blocks: [], certificates: [] } : blamedNames(test.output);
     const certificates = blamed.certificates.filter((name) => fresh(name) && !httpOnly.has(name));
     const blocks = blamed.blocks.filter(fresh);
     if (conflicts.length === 0 && certificates.length === 0 && blocks.length === 0) {
-      return { ok: false, message: `nginx ha rifiutato la configurazione: ${lastLines(test.output)}` };
+      return { ok: false, message: `nginx ha rifiutato la configurazione: ${lastLines(test.output)}`, trafficRefused };
     }
 
     for (const name of conflicts) {
@@ -614,7 +680,7 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
       left.set(name, `nginx rifiuta il blocco di questo indirizzo: ${lastLines(test.output, 1)}`);
     }
   }
-  return { ok: false, message: "nginx ha rifiutato la configurazione." };
+  return { ok: false, message: "nginx ha rifiutato la configurazione.", trafficRefused };
 }
 
 /** What the apply did to each name, and the certificate each one has on disk now. */
@@ -663,6 +729,22 @@ export function applyProxy(): Promise<ApplyResult> {
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
+  });
+}
+
+/**
+ * nginx opens the names' logs again, after the traffic reader moved them to
+ * `.1`: a reload, the one thing the panel may ask of nginx besides `-t`, in
+ * the same queue as the applies so it never lands in the middle of one.
+ */
+export function reopenAccessLogs(): Promise<ApplyResult> {
+  return serialised(async () => {
+    const found = await proxyProbe();
+    if (!canApply(found)) return { ok: false, message: found.detail };
+    const reload = await nginx(found, "reload");
+    if (!reload.ok) return { ok: false, message: `nginx non si è ricaricato: ${lastLines(reload.output)}` };
+    markReloaded();
+    return { ok: true, message: "nginx ha riaperto i log." };
   });
 }
 
@@ -761,6 +843,7 @@ export function switchProjectUpstream(projectId: string, port: number, commit: (
       return { ok: false, message: `nginx non si è ricaricato sulla nuova versione: ${lastLines(reload.output)}` };
     }
     swap.commit();
+    markReloaded();
 
     try {
       await commit();

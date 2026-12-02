@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatCount } from "@/lib/format";
 import {
   chartRuns,
   niceBytesScale,
@@ -36,14 +36,17 @@ import {
  *    nothing is only in the picture.
  */
 
-export type ChartUnit = "percent" | "bytes" | "rate" | "ms";
+export type ChartUnit = "percent" | "bytes" | "rate" | "ms" | "count";
+
+/** The periods a chart is drawn over: the metrics' three, and the traffic's month. */
+export type ChartRange = MetricRange | "30d";
 
 export interface ChartSeries {
   label: string;
   /** Aligned with `t`; null is a gap. */
   values: ReadonlyArray<number | null>;
-  /** The second series of a pair steps back. */
-  tone?: "accent" | "muted";
+  /** The second series of a pair steps back; errors stand out. */
+  tone?: "accent" | "muted" | "danger";
 }
 
 export interface ChartThreshold {
@@ -55,6 +58,8 @@ export interface ChartThreshold {
 
 const HOUR = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" });
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
+const DAY_MONTH = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
+const COUNT = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
 const FULL = new Intl.DateTimeFormat("it-IT", {
   weekday: "short",
   day: "numeric",
@@ -75,10 +80,13 @@ export function formatMetric(value: number | null | undefined, unit: ChartUnit):
       return `${formatBytes(value)}/s`;
     case "ms":
       return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
+    case "count":
+      // An average keeps its decimal; a whole number is grouped as people write it.
+      return Number.isInteger(value) ? formatCount(value) : COUNT.format(value);
   }
 }
 
-const TONE_TEXT = { accent: "text-accent", muted: "text-muted" } as const;
+const TONE_TEXT = { accent: "text-accent", muted: "text-muted", danger: "text-danger" } as const;
 const BAND_TEXT = { warning: "text-warning", danger: "text-danger" } as const;
 
 /** Virtual width of the plot; the box it is drawn in decides the real one. */
@@ -122,7 +130,7 @@ export function MetricChart({
   step: number;
   series: readonly ChartSeries[];
   unit: ChartUnit;
-  range: MetricRange;
+  range: ChartRange;
   thresholds?: readonly ChartThreshold[];
   /** One more line in the tooltip for a point: the bytes behind a percentage. */
   detail?: (index: number) => string | null;
@@ -144,7 +152,11 @@ export function MetricChart({
   const scale: Scale = useMemo(() => {
     if (unit === "percent") return niceScale(all, { ceiling: 100, ticks: 2 });
     if (unit === "bytes" || unit === "rate") return niceBytesScale(all, 2);
-    return niceScale(all, { ticks: 2 });
+    const nice = niceScale(all, { ticks: 2 });
+    // Half a request is not a thing: a count's axis keeps whole numbers.
+    if (unit !== "count" || nice.ticks.every(Number.isInteger)) return nice;
+    const half = Math.ceil(nice.max / 2);
+    return { max: half * 2, ticks: [0, half, half * 2] };
   }, [all, unit]);
 
   const runs = useMemo(
@@ -155,14 +167,15 @@ export function MetricChart({
   const hasData = summaries.some((s) => s !== null);
 
   // The offset at the end of the range: a pure function of the data, so the
-  // render stays one too.
-  const ticks = useMemo(
-    () => timeTicks(from, to, range === "7d" ? 7 : 4, new Date(to).getTimezoneOffset()).ticks,
-    [from, to, range]
-  );
+  // render stays one too. A month gets a label every few days, not every two.
+  const ticks = useMemo(() => {
+    const all = timeTicks(from, to, range === "7d" ? 7 : 4, new Date(to).getTimezoneOffset()).ticks;
+    const every = range === "30d" ? Math.ceil(all.length / 6) : 1;
+    return all.filter((_, i) => i % every === 0);
+  }, [from, to, range]);
   const xPercent = (ts: number) => ((ts - from) / (to - from || 1)) * 100;
   const yPx = (value: number) => height - (Math.max(0, Math.min(scale.max, value)) / (scale.max || 1)) * height;
-  const tickLabel = (ts: number) => (range === "7d" ? WEEKDAY.format(ts) : HOUR.format(ts));
+  const tickLabel = (ts: number) => (range === "30d" ? DAY_MONTH.format(ts) : range === "7d" ? WEEKDAY.format(ts) : HOUR.format(ts));
 
   const lastValue = summaries[0]?.last ?? null;
   const shownCurrent = current ?? formatMetric(lastValue, unit);

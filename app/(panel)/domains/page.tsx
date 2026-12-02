@@ -21,13 +21,14 @@ import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { useResource } from "@/lib/hooks/useResource";
 import { usePollInterval } from "@/lib/hooks/usePollingInterval";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
-import { formatWhen } from "@/lib/format";
+import { formatCount, formatWhen } from "@/lib/format";
 import { instantDomainAddress } from "@/lib/proxy-names";
 import { DOMAIN_RULE, domainNameSchema } from "@/lib/validation";
 import type { ProxyProbe } from "@/services/proxy/host";
 import type { HostView } from "@/services/proxy";
 import { AddressBadge, addressDetail } from "./_components/AddressStatus";
 import { PROXY_SERVES, ProxySetup } from "./_components/ProxySetup";
+import { TrafficSection, type DomainsTraffic } from "./_components/TrafficSection";
 
 /**
  * Domains this server's nginx answers for, and every address under them.
@@ -50,7 +51,8 @@ interface DomainsData {
     error: string | null;
   };
   domains: { id: string; name: string; cloudflare: boolean; hostCount: number; created_at: string }[];
-  hosts: HostView[];
+  /** `requests24h`: what the traffic statistics counted; absent from a server on an older panel. */
+  hosts: (HostView & { requests24h?: number })[];
   /** The panel's own HTTPS name; absent from a server on an older panel. */
   panelHost?: Pick<HostView, "hostname" | "status" | "certificate" | "certificateDaysLeft" | "applyError"> | null;
 }
@@ -63,6 +65,9 @@ export default function DomainsPage() {
     intervalMs: poll,
     refreshUrl: api("/api/domains?fresh=1"),
   });
+  // Its own call: a server on an older panel has no statistics, and the rest of the page still works.
+  const { data: traffic, refresh: refreshTraffic } = useResource<DomainsTraffic>(api("/api/domains/traffic"), { intervalMs: poll });
+  const counting = traffic?.settings.enabled ?? false;
 
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -396,6 +401,11 @@ export default function DomainsPage() {
                       >
                         {host.projectName}
                       </Link>
+                      {counting && !host.redirectTo && host.requests24h !== undefined && (
+                        <span className="text-muted text-xs tabular-nums">
+                          {formatCount(host.requests24h)} {host.requests24h === 1 ? "richiesta" : "richieste"} in 24 ore
+                        </span>
+                      )}
                     </div>
                     {(host.applyError || host.status === "error" || host.certificate === "expiring" || host.certificate === "expired") && (
                       <p className={host.certificate === "expiring" ? "text-warning text-xs" : "text-danger text-xs"}>
@@ -418,6 +428,15 @@ export default function DomainsPage() {
             </ul>
           )}
         </Panel>
+
+        {traffic && (
+          <TrafficSection
+            data={traffic}
+            onChanged={async () => {
+              await Promise.all([refreshTraffic(), refresh()]);
+            }}
+          />
+        )}
 
         {/* Folded away like the rest of Cloudflare, a token it refuses would stop certificates unseen. */}
         {cloudflare?.connected && cloudflare.error && (

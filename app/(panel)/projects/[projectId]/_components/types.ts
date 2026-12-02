@@ -262,7 +262,7 @@ export interface EnvVar {
   value: string;
 }
 
-export type TabId = "overview" | "deployments" | "logs" | "env" | "files" | "notes" | "terminal" | "settings";
+export type TabId = "overview" | "traffic" | "deployments" | "logs" | "env" | "files" | "notes" | "terminal" | "settings";
 
 /** The settings side menu, in order. */
 export type SettingsSectionId =

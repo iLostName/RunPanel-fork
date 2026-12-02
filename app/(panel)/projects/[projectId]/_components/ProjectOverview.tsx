@@ -21,6 +21,7 @@ import { parseContractJson } from "@/lib/deploy-contract";
 import { cn } from "@/lib/utils";
 import { projectHasSource } from "./project-facts";
 import { ProjectHealth } from "@/components/metrics/ProjectHealth";
+import { TrafficSummary } from "@/components/traffic/TrafficSummary";
 import type { ProcessInfo, Project, SettingsSectionId, TabId } from "./types";
 
 interface LinkedService {
@@ -281,6 +282,9 @@ export const ProjectOverview = memo(function ProjectOverview({
           />
         </div>
       )}
+
+      {/* The last day of visits, in one line, while the traffic statistics count them. */}
+      {project.port ? <TrafficSummary projectId={project.id} onOpen={() => onGoTo("traffic")} /> : null}
 
       {/* Uptime and the resource history, once there is something running to measure. */}
       {project.last_success_at && <ProjectHealth projectId={project.id} />}

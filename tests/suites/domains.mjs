@@ -291,6 +291,38 @@ export async function run({ base }) {
   res = await owner.call("/api/domains/settings", json("PUT", { acmeEmail: "" }));
   r.check("an empty email clears it", res.status === 200, show(res));
 
+  // --- the traffic statistics, where nginx is not there ------------------------------------------
+  res = await owner.call("/api/domains/traffic");
+  r.check(
+    "the traffic statistics start off, and say why they cannot apply here",
+    res.status === 200 && res.body.settings?.enabled === false && res.body.supported === false && typeof res.body.reason === "string",
+    show(res)
+  );
+  res = await owner.call("/api/domains");
+  r.check("each name says its requests of the last day, none while off", res.body.hosts?.every((host) => host.requests24h === 0), show(res));
+  res = await owner.call(`/api/projects/${projectId}/traffic`);
+  r.check("a project's traffic says nginx cannot write the logs here", res.status === 200 && res.body.state === "unsupported" && typeof res.body.reason === "string", show(res));
+  r.check("and that the owner may turn them on", res.body.canEnable === true && res.body.totals?.requests === 0, show(res));
+  res = await owner.call("/api/domains/traffic", json("PUT", { enabled: true, copyToNginxLog: true }));
+  r.check("turning them on is saved", res.status === 200 && res.body.settings?.enabled === true && res.body.settings.copyToNginxLog === true, show(res));
+  r.check("and not applied here, saying why", res.body.applied === null && typeof res.body.notApplied === "string" && res.body.notApplied.length > 0, show(res));
+  res = await owner.call("/api/domains/traffic");
+  r.check("the switch is read back", res.body.settings?.enabled === true && res.body.settings.problem === null, show(res));
+  res = await owner.call("/api/audit?action=domain.traffic.enable");
+  r.check("the activity log records it, with the copy into nginx's log", res.body.entries?.length === 1 && res.body.entries[0].detail === "anche nel log di nginx", show(res));
+  for (const [label, body] of [
+    ["a switch that is not a boolean", { enabled: "yes" }],
+    ["a field it does not have", { enabled: true, port: 80 }],
+    ["no switch at all", { copyToNginxLog: true }],
+  ]) {
+    res = await owner.call("/api/domains/traffic", json("PUT", body));
+    r.check(`${label} is a 400`, res.status === 400, show(res));
+  }
+  res = await owner.call("/api/domains/traffic", json("PUT", { enabled: false }));
+  r.check("turning them off keeps the copy's choice", res.status === 200 && res.body.settings?.enabled === false && res.body.settings.copyToNginxLog === true, show(res));
+  res = await owner.call("/api/audit?action=domain.traffic.disable");
+  r.check("and is recorded too", res.body.entries?.length === 1, show(res));
+
   // --- Cloudflare ---------------------------------------------------------------------------------
   // Only what never reaches Cloudflare: a well-formed token would be tried against the real API.
   res = await owner.call("/api/domains");
@@ -327,6 +359,14 @@ export async function run({ base }) {
   r.check("and connecting Cloudflare", res.status === 403, show(res));
   res = await dev.call("/api/domains/cloudflare", { method: "DELETE" });
   r.check("and disconnecting it", res.status === 403, show(res));
+  res = await dev.call("/api/domains/traffic");
+  r.check("and the traffic statistics' switch", res.status === 403, show(res));
+  res = await dev.call("/api/domains/traffic", json("PUT", { enabled: true }));
+  r.check("and turning them on", res.status === 403, show(res));
+  res = await dev.call(`/api/projects/${projectId}/traffic`);
+  r.check("reading a project shows its traffic, without the switch", res.status === 200 && res.body.canEnable === false, show(res));
+  res = await dev.call(`/api/projects/${otherId}/traffic`);
+  r.check("not a project it cannot see", res.status === 404, show(res));
   res = await dev.call(`/api/projects/${projectId}/hosts`);
   r.check("reading a project shows its names", res.status === 200 && res.body.canManageDomains === false, show(res));
   r.check("but not the commands of the setup", res.body.proxy && !("commands" in res.body.proxy) && res.body.panelHostname === null, show(res));

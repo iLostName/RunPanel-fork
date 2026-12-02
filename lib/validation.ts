@@ -1921,6 +1921,14 @@ export const acmeEmailSchema = z.object({
     }),
 });
 
+/** The traffic statistics' switch, on the Domains page. `copyToNginxLog` left out keeps what is set. */
+export const trafficSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    copyToNginxLog: z.boolean().optional(),
+  })
+  .strict();
+
 /**
  * The first problem with a variables body, as a sentence that names the variable.
  *
