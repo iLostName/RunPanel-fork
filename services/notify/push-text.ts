@@ -166,6 +166,12 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
     case "security.issue":
       // A lock screen is no place to say which door is open: the details are behind the tap.
       return text("Problema di sicurezza sul server", "Il controllo di sicurezza ha trovato qualcosa di grave. Il dettaglio è in Salute › Sicurezza.");
+
+    case "error.new":
+      // What the error says is the app's words, and may name a customer: behind the tap.
+      return text(`Nuovo errore — ${event.project}`, "L'app ha mandato un errore mai visto prima. Il dettaglio è nella scheda Errori.");
+    case "error.regressed":
+      return text(`Errore tornato — ${event.project}`, "Un errore segnato «Risolto» si è ripresentato. Il dettaglio è nella scheda Errori.");
   }
 }
 

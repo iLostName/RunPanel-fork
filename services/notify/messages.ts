@@ -307,12 +307,17 @@ export function digest(items: readonly Pick<NotifyMessage, "level" | "title">[],
  * happening: how many times, so a project that fell once and one that has
  * fallen every minute since do not read the same.
  */
-export function withRepeats(message: NotifyMessage, repeats: number): NotifyMessage {
+export function withRepeats(message: NotifyMessage, repeats: number, key?: string): NotifyMessage {
   if (repeats <= 0) return message;
+  // New errors of one project share a pause: what was held back is other errors, not this one again.
   const note =
-    repeats === 1
-      ? html`Dall'avviso precedente era successo un'altra volta.`
-      : html`Dall'avviso precedente era successo altre ${repeats} volte.`;
+    key === "error.new"
+      ? repeats === 1
+        ? html`E un altro errore nuovo dall'avviso precedente.`
+        : html`E altri ${repeats} errori nuovi dall'avviso precedente.`
+      : repeats === 1
+        ? html`Dall'avviso precedente era successo un'altra volta.`
+        : html`Dall'avviso precedente era successo altre ${repeats} volte.`;
   return { ...message, body: (message.body ? `${message.body}\n${note}` : note) as Html };
 }
 
@@ -536,6 +541,30 @@ export type NotifyEvent =
       title: string;
       /** The verdicts, a sentence each, five at most. */
       items: string[];
+    }
+  /**
+   * An app's error the panel had not seen (`error.new`), or one marked
+   * resolved that came back (`error.regressed`) — see lib/error-rules.ts.
+   * What the app sent, already cleaned before it was written
+   * (lib/error-scrub.ts): never a value of the project's variables.
+   */
+  | {
+      key: "error.new" | "error.regressed";
+      /** The project's name. */
+      project: string;
+      /** «TypeError: Cannot read…» */
+      title: string;
+      /** «checkout() · src/cart.ts», or null. */
+      culprit: string | null;
+      environment: string;
+      /** The commit, or the deploy of a ZIP; null when the app did not say. */
+      release: string | null;
+      level: string;
+      /** For the notification centre, which shows it to whoever can see this project. */
+      projectId: string;
+      issueId: string;
+      /** Where in the project the link opens: `?tab=errors&issue=…`. */
+      projectPage: string;
     };
 
 /**
@@ -1091,5 +1120,24 @@ export function describe(event: NotifyEvent): NotifyMessage {
           html`In Salute › Sicurezza c'è come sistemarlo. Se è voluto, accetta il rischio con una nota: non te lo ricordo più.`,
         ]),
       };
+
+    case "error.new":
+    case "error.regressed": {
+      const back = event.key === "error.regressed";
+      const release = event.release ? (/^[0-9a-f]{40}$/i.test(event.release) ? event.release.slice(0, 7) : event.release) : null;
+      return {
+        level: "danger",
+        title: back ? `Errore tornato in ${event.project}` : `Nuovo errore in ${event.project}`,
+        body: join([
+          html`${code(firstLine(event.title, 200))}`,
+          textLine("Dove", event.culprit),
+          line("Ambiente", event.environment && event.environment !== "production" ? code(event.environment) : null),
+          line("Versione", release ? code(release) : null),
+          back
+            ? html`Era segnato «Risolto». Il dettaglio è nella scheda Errori del progetto.`
+            : html`Il dettaglio, con lo stack e quello che è successo prima, è nella scheda Errori del progetto.`,
+        ]),
+      };
+    }
   }
 }

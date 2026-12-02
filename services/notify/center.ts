@@ -67,7 +67,16 @@ export const centerEvents = {
   },
 };
 
-const project = (id: string): Subject => ({ scope: "project", scopeId: id, permission: null, href: `/projects/${id}` });
+/**
+ * A project's page, or a place in it: `page` is a query string of the
+ * project's own page (`?tab=errors&issue=…`), and nothing else.
+ */
+const project = (id: string, page?: unknown): Subject => ({
+  scope: "project",
+  scopeId: id,
+  permission: null,
+  href: `/projects/${id}${typeof page === "string" && /^\?[\w=&%.-]{1,200}$/.test(page) ? page : ""}`,
+});
 const service = (id: string): Subject => ({ scope: "service", scopeId: id, permission: null, href: `/services/${id}` });
 
 /**
@@ -96,7 +105,7 @@ export async function resolveSubject(event: NotifyEvent): Promise<Subject> {
   if (typeof fields.projectId === "string") {
     about = true;
     const id = await projectBy("id", fields.projectId);
-    if (id) return project(id);
+    if (id) return project(id, fields.projectPage);
   }
   if (typeof fields.serviceId === "string") {
     about = true;

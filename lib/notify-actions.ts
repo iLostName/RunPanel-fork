@@ -68,8 +68,8 @@ function text(value: unknown): string | null {
  *    project from GitHub);
  *  - a push the CI held back: «Deploy comunque», which goes through the
  *    same check as the button on the Deploy tab;
- *  - a cron gone quiet, an app that did not wake: only «Apri», since the
- *    fix is not one press away.
+ *  - a cron gone quiet, an app that did not wake, an app's error new or
+ *    come back: only «Apri», since the fix is not one press away.
  *
  * Nothing for an all-clear, for an event that names no project, or for one
  * about the server itself.
@@ -104,6 +104,10 @@ export function actionsFor(event: { key: string } & Record<string, unknown>): Ac
     case "heartbeat.down":
     case "project.wake_failed":
       return event.up === false ? [open] : [];
+    // An app's error is fixed in its code: «Apri» shows it.
+    case "error.new":
+    case "error.regressed":
+      return [open];
     default:
       return [];
   }
