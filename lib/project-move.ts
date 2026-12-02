@@ -210,6 +210,8 @@ export interface OutJournal {
   dnsDone?: { at: string; by: "check" | "person" | "finish" };
   finished?: { targetDone: boolean; trashId: string | null; at: string };
   pausedAt?: string | null;
+  /** The suite's pause (`testPauseStep`) happened already: once per move. */
+  testHeld?: boolean;
   /** What happened, step by step, for expert mode: names and numbers, never a value or a password. */
   lines: { at: string; step: MoveStep; text: string }[];
 }
@@ -530,6 +532,21 @@ export function readCloudflareRecord(raw: unknown): CloudflareRecord | null {
 /** The real API, or the suite's stand-in: only on this machine's loopback, and in a production build only with the override allowed. */
 export const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 export const TEST_CLOUDFLARE_API_ENV = "RUNPANEL_CLOUDFLARE_API";
+
+/**
+ * The suite's way to hold a move before one step, as a restart of the panel
+ * would: there it pauses, once per move, and waits for «Riprendi» or
+ * «Annulla». Fenced like every test override: a production build ignores it
+ * unless `RUNPANEL_ALLOW_TEST_OVERRIDES=1` says so too. Not documented.
+ */
+export const TEST_MOVE_PAUSE_ENV = "RUNPANEL_TEST_MOVE_PAUSE";
+
+export function testPauseStep(env: Readonly<Record<string, string | undefined>>): MoveStep | null {
+  const raw = env[TEST_MOVE_PAUSE_ENV]?.trim();
+  if (!raw || !isMoveStep(raw)) return null;
+  if (env.NODE_ENV === "production" && env.RUNPANEL_ALLOW_TEST_OVERRIDES !== "1") return null;
+  return raw;
+}
 
 export function cloudflareApiBase(env: Readonly<Record<string, string | undefined>>): string {
   const raw = env[TEST_CLOUDFLARE_API_ENV]?.trim();

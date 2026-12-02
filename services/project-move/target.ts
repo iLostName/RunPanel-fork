@@ -685,7 +685,7 @@ function moveDir(moveId: string): string {
 export function archiveHost(moveId: string): PeerHost {
   const root = moveDir(moveId);
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-  return createPeerHost({ root, quotaFor: () => null, disk: () => diskSpace(root), floorBytes: FREE_SPACE_RESERVE });
+  return createPeerHost({ root, quotaFor: () => null, disk: () => diskSpace(root), floorBytes: FREE_SPACE_RESERVE, reserveBytes: FREE_SPACE_RESERVE });
 }
 
 /** An active move still receiving: the archive's routes check this before each piece. */

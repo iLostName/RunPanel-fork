@@ -35,6 +35,7 @@ import {
   planMove,
   rollbackActions,
   rollbackInputOf,
+  testPauseStep,
   viaWildcard,
   wildcardFor,
   type AddressSet,
@@ -1049,6 +1050,11 @@ async function run(moveId: string, driver: Driver): Promise<void> {
       } catch (err) {
         return fail(move, journal, driver, err);
       }
+    }
+    // The suite holds a move before a step, as a restart would (fenced: lib/project-move.ts).
+    if (testPauseStep(process.env) === step && !journal.testHeld) {
+      journal.testHeld = true;
+      return pause(move, journal, "Fermato prima di questo passo per la prova");
     }
     let outcome: StepOutcome;
     try {

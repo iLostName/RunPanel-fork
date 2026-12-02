@@ -67,6 +67,12 @@ export interface PeerHostOptions {
   disk?: () => { free: number; total: number } | null;
   /** Free space that must stay while pieces arrive, whatever was reserved: the backup runner's own floor. */
   floorBytes?: number;
+  /**
+   * What the disk keeps for this server, whatever is sent: `peerReserveBytes`
+   * by default, a tenth of the disk. A move's archive (services/project-move),
+   * checked against the room it needs before it starts, keeps the floor.
+   */
+  reserveBytes?: number;
   now?: () => number;
 }
 
@@ -365,7 +371,7 @@ export function createPeerHost(options: PeerHostOptions) {
     const stored = scan(memberId);
     const used = stored.bytes + kept.reduce((sum, record) => sum + record.bytes, 0);
     const space = disk();
-    const reserve = peerReserveBytes(space?.total ?? null);
+    const reserve = options.reserveBytes ?? peerReserveBytes(space?.total ?? null);
     const free = space ? space.free - pendingBytes() : null;
     return { quota: quota === null || quota === undefined ? null : Math.max(0, Math.floor(quota)), used, free, reserve, archives: stored.archives.length };
   }

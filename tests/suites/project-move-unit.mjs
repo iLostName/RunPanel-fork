@@ -354,6 +354,14 @@ export async function run({ repoRoot }) {
     );
     r.check("a record read from Cloudflare's answer", JSON.stringify(m.readCloudflareRecord({ id: "x", type: "A", name: "Shop.Esempio.it", content: "1.2.3.4", ttl: 120, proxied: false, extra: 1 })) === JSON.stringify({ id: "x", type: "A", name: "shop.esempio.it", content: "1.2.3.4", ttl: 120, proxied: false }));
     r.check("anything else is no record", m.readCloudflareRecord({ id: "x", type: "TXT", name: "a", content: "b" }) === null && m.readCloudflareRecord(null) === null);
+    r.check(
+      "the suite's pause before a step: only a step, and in a production build only with the override allowed",
+      m.testPauseStep({ RUNPANEL_TEST_MOVE_PAUSE: "switch" }) === "switch" &&
+        m.testPauseStep({ RUNPANEL_TEST_MOVE_PAUSE: "nowhere" }) === null &&
+        m.testPauseStep({}) === null &&
+        m.testPauseStep({ NODE_ENV: "production", RUNPANEL_TEST_MOVE_PAUSE: "switch" }) === null &&
+        m.testPauseStep({ NODE_ENV: "production", RUNPANEL_ALLOW_TEST_OVERRIDES: "1", RUNPANEL_TEST_MOVE_PAUSE: "switch" }) === "switch"
+    );
     r.check("the real API by default", m.cloudflareApiBase({}) === "https://api.cloudflare.com/client/v4");
     r.check("the stand-in only on loopback", m.cloudflareApiBase({ RUNPANEL_CLOUDFLARE_API: "http://127.0.0.1:9999/client/v4" }) === "http://127.0.0.1:9999/client/v4" && m.cloudflareApiBase({ RUNPANEL_CLOUDFLARE_API: "http://evil.example/" }) === "https://api.cloudflare.com/client/v4");
     r.check(
