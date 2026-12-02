@@ -34,6 +34,7 @@ import { NotifyActionDialog } from "@/components/notifications/NotifyActionDialo
 import { FilesTab } from "./_components/FilesTab";
 import { NotesTab } from "./_components/NotesTab";
 import { TrafficTab } from "./_components/TrafficTab";
+import { TrashedNotice } from "@/components/trash/TrashedNotice";
 import type { Deployment, EnvironmentsResponse, ProcessInfo, Project, SettingsSectionId, TabId } from "./_components/types";
 import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { locateMember } from "@/lib/locate-member";
@@ -92,6 +93,8 @@ export default function ProjectDetailPage() {
   const refreshExpectedRef = useRef<(() => Promise<unknown>) | null>(null);
 
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** In the trash (410): the page says so instead, with «Ripristina». */
+  const [inTrash, setInTrash] = useState(false);
   const refreshProject = useCallback(
     (signal?: AbortSignal) =>
       fetch(api(`/api/projects/${projectId}`), { signal })
@@ -113,11 +116,17 @@ export default function ProjectDetailPage() {
             router.push(href("/home"));
             return null;
           }
+          if (res.status === 410) {
+            setInTrash(true);
+            setLoading(false);
+            return null;
+          }
           if (!res.ok) throw new Error(`Il server ha risposto ${res.status}`);
           return res.json();
         })
         .then((p: Project | null) => {
           if (!p) return;
+          setInTrash(false);
           setLoadError(null);
           setProject(p);
           prevStatus.current = p.status;
@@ -482,6 +491,14 @@ export default function ProjectDetailPage() {
       ...(canManage ? [{ id: "settings" as TabId, label: "Impostazioni", icon: "solar:settings-linear" }] : []),
     ];
   }, [project, canManage, missingVars]);
+
+  if (inTrash) {
+    return (
+      <div className="p-4">
+        <TrashedNotice kind="project" id={projectId} apiFor={api} trashHref={href("/trash")} onRestored={() => void refreshProject()} />
+      </div>
+    );
+  }
 
   // A failed first load says so; a failed refresh keeps the page it has.
   if (!project && loadError) {

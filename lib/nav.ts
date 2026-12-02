@@ -209,6 +209,14 @@ const PAGE = {
     icon: "solar:stars-linear",
     iconActive: "solar:stars-bold-duotone",
   },
+  // Not in the sidebar: reached from the bottom of Progetti and Database when
+  // it holds something, from Spazio disco and from here, the palette.
+  trash: {
+    label: "Cestino",
+    href: "/trash",
+    icon: "solar:trash-bin-trash-linear",
+    iconActive: "solar:trash-bin-trash-bold-duotone",
+  },
 } satisfies Record<string, NavPage>;
 
 export type NavSectionId = "health" | "team" | "settings";
