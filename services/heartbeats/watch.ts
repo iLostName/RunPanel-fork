@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import type { HeartbeatChecksTable } from "@/lib/db/schema";
 import { getSetting, setSetting } from "@/lib/settings";
-import { afterOutage, evaluate, graceWords, type HeartbeatNotice, type HeartbeatRecord } from "@/lib/heartbeat-rules";
+import { afterOutage, evaluate, graceWords, whileAsleep, type HeartbeatNotice, type HeartbeatRecord } from "@/lib/heartbeat-rules";
 import { notify } from "@/services/notify";
 import { getCheck, recordOf, saveRecord, withCheck, zoneFor } from "./store";
 
@@ -66,6 +66,13 @@ export async function tick(now = Date.now()): Promise<HeartbeatTickResult> {
       .where("paused", "=", 0)
       .where("status", "=", "up")
       .execute();
+    // The projects that sleep (lib/sleep.ts): a job inside a stopped app
+    // cannot ping, so their checks wait (`whileAsleep`) instead of going down.
+    const asleep = new Set(
+      (
+        await db.selectFrom("projects").select("id").where("status", "=", "stopped").where("asleep_since", "is not", null).execute()
+      ).map((p) => p.id)
+    );
 
     for (const { id } of rows) {
       try {
@@ -73,6 +80,14 @@ export async function tick(now = Date.now()): Promise<HeartbeatTickResult> {
           const row = await getCheck(id);
           if (!row) return;
           result.watched++;
+          if (row.project_id && asleep.has(row.project_id)) {
+            const kept = whileAsleep(recordOf(row), now, TICK_MS);
+            if (kept) {
+              await saveRecord(id, kept);
+              result.rescheduled++;
+            }
+            return;
+          }
           let record = recordOf(row);
           const resumed = afterOutage(record, lastTickAt, now, TICK_MS);
           if (resumed) {

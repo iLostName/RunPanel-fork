@@ -246,6 +246,31 @@ export function afterOutage(check: HeartbeatRecord, lastTickAt: number | null, n
   return changed ? next : null;
 }
 
+// --- A project that sleeps --------------------------------------------------------------------
+
+/**
+ * A check of a project that sleeps (lib/sleep.ts): its app is stopped, and a
+ * job that runs inside it cannot ping. While it sleeps nothing goes down: the
+ * deadline stays a couple of ticks ahead, and a run that had started is
+ * forgotten. Once the app wakes, the check has its whole grace again, as after
+ * the panel's own outage. Null when there is nothing to move.
+ */
+export function whileAsleep(check: HeartbeatRecord, now: number, tickMs: number): HeartbeatRecord | null {
+  if (check.paused || check.status !== "up") return null;
+  const next: HeartbeatRecord = { ...check };
+  let changed = false;
+  if (next.startedAt !== null) {
+    next.startedAt = null;
+    changed = true;
+  }
+  const floor = now + 2 * tickMs;
+  if (next.dueAt !== null && next.dueAt < floor) {
+    next.dueAt = floor;
+    changed = true;
+  }
+  return changed ? next : null;
+}
+
 // --- Paused and resumed -------------------------------------------------------------------------
 
 /**

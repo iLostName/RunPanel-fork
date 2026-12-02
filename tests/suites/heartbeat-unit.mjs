@@ -147,6 +147,22 @@ export async function run({ repoRoot }) {
     r.check("a check down or paused is left alone", h.afterOutage(record({ status: "down" }), null, T0 + HOUR, TICK) === null && h.afterOutage(record({ paused: true }), null, T0 + HOUR, TICK) === null);
   }
 
+  // --- a project that sleeps ---------------------------------------------------------------------------------
+  {
+    const TICK = 30_000;
+    const late = h.whileAsleep(record(), T0 + GRACE + HOUR, TICK);
+    r.check("while the app sleeps an overdue deadline moves ahead of now", late?.dueAt === T0 + GRACE + HOUR + 2 * TICK, JSON.stringify(late));
+    r.check("so nothing goes down while it sleeps", h.evaluate(late, T0 + GRACE + HOUR).notice === null);
+    r.check(
+      "once it wakes, the whole grace again",
+      h.evaluate(late, late.dueAt + GRACE).notice === null && h.evaluate(late, late.dueAt + GRACE + 1).notice?.cause === "missing"
+    );
+    const run = h.whileAsleep(record({ startedAt: T0 - MIN, dueAt: T0 + HOUR }), T0, TICK);
+    r.check("a run that had started is forgotten", run?.startedAt === null && run?.dueAt === T0 + HOUR, JSON.stringify(run));
+    r.check("a far deadline is left alone", h.whileAsleep(record({ dueAt: T0 + HOUR }), T0, TICK) === null);
+    r.check("a check down or paused is left alone", h.whileAsleep(record({ status: "down" }), T0 + HOUR, TICK) === null && h.whileAsleep(record({ paused: true }), T0 + HOUR, TICK) === null);
+  }
+
   // --- paused and resumed ----------------------------------------------------------------------------------------
   {
     const resumed = h.resumeCheck(record({ paused: true, dueAt: T0 - HOUR }), T0, every5);
