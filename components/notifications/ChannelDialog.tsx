@@ -18,6 +18,7 @@ import { useNode, useNodeApi } from "@/lib/hooks/useNode";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DEFAULT_NOTIFY_EVENTS, type NotifyEventKey, type NotifyFilter } from "@/lib/notify-events";
+import type { WeeklySchedule } from "@/lib/weekly-summary";
 import {
   CHANNEL_KINDS,
   CHANNEL_KIND_INFO,
@@ -40,6 +41,7 @@ import {
   type TelegramBotStatus,
 } from "@/lib/notify-channels";
 import { EventPicker } from "./EventPicker";
+import { WeeklySummarySection } from "./WeeklySummarySection";
 
 interface Chat {
   id: string;
@@ -147,6 +149,7 @@ export function ChannelDialog({
   channel,
   mailReady,
   isOwner,
+  timeZone,
   onSaved,
 }: {
   isOpen: boolean;
@@ -155,6 +158,8 @@ export function ChannelDialog({
   channel: PublicChannel | null;
   mailReady: boolean;
   isOwner: boolean;
+  /** The panel's zone: the weekly summary's day and hour are read in it. */
+  timeZone: string;
   onSaved: () => void;
 }) {
   const api = useNodeApi();
@@ -169,6 +174,9 @@ export function ChannelDialog({
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
   const [events, setEvents] = useState<NotifyEventKey[]>(channel?.events ?? [...DEFAULT_NOTIFY_EVENTS]);
   const [filter, setFilter] = useState<NotifyFilter>(channel?.filter ?? "all");
+  const [weekly, setWeekly] = useState<WeeklySchedule | null>(
+    channel?.weekly ? { weekday: channel.weekly.weekday, hour: channel.weekly.hour, minute: channel.weekly.minute } : null
+  );
 
   const [recipients, setRecipients] = useState(Array.isArray(config.to) ? (config.to as string[]).join(", ") : "");
   const [botToken, setBotToken] = useState("");
@@ -267,7 +275,7 @@ export function ChannelDialog({
   }
 
   function payload(): Record<string, unknown> {
-    const common = { name: shownName.trim(), enabled, events, filter };
+    const common = { name: shownName.trim(), enabled, events, filter, weekly };
     switch (kind) {
       case "email":
         return { ...common, config: { to: recipientList } };
@@ -703,6 +711,16 @@ export function ChannelDialog({
 
       {/* --- what it receives --------------------------------------------------- */}
       <EventPicker events={events} onEventsChange={setEvents} filter={filter} onFilterChange={setFilter} />
+
+      <WeeklySummarySection
+        value={weekly}
+        onChange={setWeekly}
+        saved={channel?.weekly ?? null}
+        channelId={channel?.id ?? null}
+        channelName={channel?.name ?? shownName}
+        channelEnabled={enabled}
+        timeZone={timeZone}
+      />
 
       {editing && (
         <SettingToggle
