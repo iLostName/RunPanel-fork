@@ -31,6 +31,8 @@ const INTERNAL = [
   /^cluster\/badge$/,
   // Another server keeping its backups here: signed member to member, never a user's.
   /^cluster\/peer-backups(\/.*)?$/,
+  // The command line's way to another server, for a token: tools have `server` (services/mcp/panel-api.ts).
+  /^cluster\/forward\//,
   // The data browser: rows are not for an assistant's context (services/mcp/panel-api.ts).
   /^services\/\[serviceId\]\/browse$/,
 ];
