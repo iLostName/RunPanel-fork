@@ -124,6 +124,15 @@ const PAGE = {
     icon: "solar:heart-pulse-linear",
     iconActive: "solar:heart-pulse-bold-duotone",
   },
+  // How the machine itself is defended: SSH, the firewall, the open ports.
+  // The same permission as the Diagnostica it sits beside.
+  security: {
+    label: "Sicurezza",
+    href: "/security",
+    permission: "diagnostics",
+    icon: "solar:shield-check-linear",
+    iconActive: "solar:shield-check-bold-duotone",
+  },
   autostart: {
     label: "Avvio automatico",
     href: "/autostart",
@@ -212,7 +221,7 @@ export const NAV_SECTIONS: Record<NavSectionId, { label: string; href: string; t
   health: {
     label: "Salute",
     href: "/health",
-    tabs: [PAGE.monitor, PAGE.heartbeats, PAGE.diagnostics, PAGE.autostart, PAGE.storage],
+    tabs: [PAGE.monitor, PAGE.heartbeats, PAGE.diagnostics, PAGE.security, PAGE.autostart, PAGE.storage],
   },
   team: { label: "Team", href: "/team", tabs: [PAGE.users, PAGE.audit] },
   // "Generale" first: the owner opening Impostazioni means the panel's settings;

@@ -28,7 +28,8 @@ export interface Check {
   href?: string;
 }
 
-const TONE_ICON: Record<CheckTone, { icon: string; className: string }> = {
+/** Shared with the security page, whose rows carry more than a check but read the same. */
+export const TONE_ICON: Record<CheckTone, { icon: string; className: string }> = {
   ok: { icon: "solar:check-circle-linear", className: "text-success" },
   warn: { icon: "solar:danger-triangle-linear", className: "text-warning" },
   danger: { icon: "solar:close-circle-linear", className: "text-danger" },
