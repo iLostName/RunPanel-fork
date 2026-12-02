@@ -167,6 +167,20 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
       // A lock screen is no place to say which door is open: the details are behind the tap.
       return text("Problema di sicurezza sul server", "Il controllo di sicurezza ha trovato qualcosa di grave. Il dettaglio è in Salute › Sicurezza.");
 
+    case "project.moved":
+      // Names and servers only: the records and the reasons are behind the tap.
+      switch (event.outcome) {
+        case "done":
+          return text(message.title, `È su «${event.to}» con lo stesso indirizzo; la copia su «${event.from}» è nel cestino.`);
+        case "dns":
+          return text(message.title, `«${event.name}» è pronto su «${event.to}»: cambia il DNS come dice la pagina del progetto.`);
+        case "aborted":
+          return text(message.title, `Gira di nuovo su «${event.from}», com'era.`);
+        case "paused":
+          return text(message.title, `Il trasloco di «${event.name}» si è fermato: riprendilo o annullalo dalla pagina del progetto.`);
+      }
+      return text(message.title, "");
+
     case "trash.expiring":
       return event.error
         ? text(message.title, "Non sono riuscito a eliminarlo dal cestino: riprovo al prossimo giro.")

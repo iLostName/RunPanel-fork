@@ -37,6 +37,7 @@ export const NOTIFY_EVENTS = [
   "trash.expiring",
   "error.new",
   "error.regressed",
+  "project.moved",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -138,6 +139,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
           "Due livelli: basso sotto il 10% o i 4 GB liberi, critico sotto i 2 GB, dove i backup vengono rifiutati, le build delle immagini falliscono e i database rischiano i dati. Guarda anche gli inode, il disco di Docker se è un altro, e ti avvisa prima quando il prossimo backup pianificato non avrebbe spazio.",
       },
       {
+        key: "project.moved",
+        label: "Un progetto si sposta su un altro server",
+        description:
+          "Quando un trasloco tra i server del cluster finisce, con quanti minuti di manutenzione; quando serve cambiare un record DNS a mano; quando si annulla; quando si ferma a metà e aspetta che tu decida.",
+      },
+      {
         key: "trash.expiring",
         label: "Il cestino sta per eliminare qualcosa",
         description:
@@ -228,6 +235,8 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   // Only from projects that switched the collection on, which is the asking.
   "error.new",
   "error.regressed",
+  // Only when someone moves a project, which is the asking.
+  "project.moved",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -322,6 +331,8 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "security.issue": { permission: "diagnostics", href: "/security" },
   // About a project or a database in the trash, named by id: the trash's page otherwise.
   "trash.expiring": { href: "/trash" },
+  // Always about a project, named by id: only for one gone since.
+  "project.moved": { href: "/projects" },
   // Always about a project, named by id: only for one deleted since.
   "error.new": { href: "/projects" },
   "error.regressed": { href: "/projects" },

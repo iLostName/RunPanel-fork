@@ -112,6 +112,9 @@ function cooldownKey(event: NotifyEvent): string {
     case "trash.expiring":
       // Said once per entry by its sender (services/trash/sweep.ts).
       return "";
+    case "project.moved":
+      // Each is one moment of one move, said once by the move itself.
+      return "";
     case "error.new":
       // Per project: a burst of different new errors is one message every
       // quarter of an hour, the next one saying how many more there were.
