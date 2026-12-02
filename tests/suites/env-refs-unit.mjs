@@ -58,6 +58,20 @@ export async function run({ repoRoot }) {
   r.check("two groups on a name is a conflict worth showing", JSON.stringify(groupConflict(at(merged, "B"))) === JSON.stringify(["base"]));
   r.check("an own value over groups is an override, not a conflict", groupConflict(at(merged, "C")) === null);
 
+  // The panel's own layer (SENTRY_DSN and its siblings, services/errors/env.ts):
+  // under everything, and literal.
+  {
+    const panel = { source: { kind: "panel" }, vars: [{ key: "SENTRY_DSN", value: "https://k@panel/api/ingest/123456" }, { key: "SENTRY_ENVIRONMENT", value: "production" }, { key: "SENTRY_RELEASE", value: "${{ nope }}" }] };
+    const handed = mergeLayers([], [], [panel]);
+    r.check("the panel's layer is literal: its value is what it says", at(handed, "SENTRY_DSN")?.value === "https://k@panel/api/ingest/123456" && at(handed, "SENTRY_DSN")?.source.kind === "panel");
+    const fromGroup = mergeLayers([{ id: "g", name: "sentry", vars: [{ key: "SENTRY_DSN", value: "https://group@o1.ingest.sentry.io/1" }] }], [], [panel]);
+    r.check("a group's SENTRY_DSN wins over the panel's", at(fromGroup, "SENTRY_DSN")?.source.kind === "group" && at(fromGroup, "SENTRY_DSN")?.overridden[0]?.kind === "panel");
+    const own = mergeLayers([], [{ key: "SENTRY_DSN", value: "https://own@o1.ingest.sentry.io/2" }], [panel]);
+    r.check("the project's own SENTRY_DSN always wins", at(own, "SENTRY_DSN")?.source.kind === "own" && at(own, "SENTRY_DSN")?.raw === "https://own@o1.ingest.sentry.io/2");
+    const resolved = resolveEffective(handed, { shared: () => ({ problem: "x" }), resource: () => ({ problem: "x" }) });
+    r.check("and it reaches the app as it is, nothing resolved in it", resolved.env.SENTRY_DSN === "https://k@panel/api/ingest/123456" && resolved.env.SENTRY_RELEASE === "${{ nope }}" && resolved.problems.length === 0, JSON.stringify(resolved.env));
+  }
+
   const injected = applyInjected(merged, [{ key: "C", source: { kind: "database", id: "s1", name: "main" }, value: "postgresql://x" }]);
   r.check("an enabled database link wins over everything", at(injected, "C")?.source.kind === "database" && at(injected, "C")?.value === "postgresql://x");
   r.check("and the project's value is listed as replaced", at(injected, "C")?.overridden[0]?.kind === "own");

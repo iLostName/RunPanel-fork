@@ -39,6 +39,7 @@ export async function run({ repoRoot }) {
   r.check("a cron gone quiet: only «Apri»", kinds(a.actionsFor({ key: "heartbeat.down", up: false, name: "x", projectId: p })) === "open");
   r.check("an app that did not wake: only «Apri»", kinds(a.actionsFor({ key: "project.wake_failed", up: false, name: "x", projectId: p })) === "open");
   r.check("their all-clear: nothing", a.actionsFor({ key: "heartbeat.down", up: true, name: "x", projectId: p }).length === 0 && a.actionsFor({ key: "project.wake_failed", up: true, name: "x", projectId: p }).length === 0);
+  r.check("an app's error, new or back: only «Apri»", kinds(a.actionsFor({ key: "error.new", projectId: p })) === "open" && kinds(a.actionsFor({ key: "error.regressed", projectId: p })) === "open");
   r.check("other events: nothing", ["backup.finished", "disk.low", "panel.update", "task.failed", "docker.down"].every((key) => a.actionsFor({ key, projectId: p, up: false }).length === 0));
   r.check("what each needs: control to restart, deploy to go back", same(a.BUTTON_NEEDS, { restart: "control", rollback: "deploy", "ci-deploy": "deploy", open: "view" }));
 

@@ -35,6 +35,10 @@ const PUBLIC = new Set([
   "webhooks/wake/route.ts",
   // A fresh install joining the cluster: its one-time token is the credential.
   "cluster/join/route.ts",
+  // An app's errors from the SDK of Sentry: the project's key is the
+  // credential, and it can only add errors to that project.
+  "ingest/api/[dsnId]/envelope/route.ts",
+  "ingest/api/[dsnId]/store/route.ts",
 ]);
 
 /**

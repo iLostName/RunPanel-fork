@@ -1,0 +1,14 @@
+{
+  "sdk": "sentry.javascript.browser",
+  "version": "11.23.0",
+  "what": "the session update after the error",
+  "recorded": "2026-12-02, sent by the SDK to a local stand-in; the machine's paths and name were replaced afterwards, item lengths recomputed",
+  "path": "/api/ingest/api/123456/envelope/",
+  "query": "?sentry_version=7&sentry_key=0123456789abcdef0123456789abcdef&sentry_client=sentry.javascript.browser%2F11.23.0",
+  "headers": {
+    "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "content-type": "text/plain;charset=UTF-8",
+    "origin": "http://127.0.0.1:55767"
+  },
+  "body": "browser-3.envelope"
+}
