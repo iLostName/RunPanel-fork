@@ -60,6 +60,9 @@ export function envSourceLabel(source: { kind: string; name?: string; via?: stri
   }
   if (source.kind === "database") return `database «${source.name}»`;
   if (source.kind === "panel") return "RunPanel";
+  // «Variabili mancanti» (services/env-check.ts): what reaches the app from outside its variables.
+  if (source.kind === "server") return "ambiente del server";
+  if (source.kind === "build") return "argomento di build";
   return "progetto";
 }
 

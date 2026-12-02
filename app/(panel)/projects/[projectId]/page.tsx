@@ -24,6 +24,7 @@ import { ProjectOverview } from "./_components/ProjectOverview";
 import { LogsTab } from "./_components/LogsTab";
 import { DeploymentsTab } from "./_components/DeploymentsTab";
 import { ProjectEnvTab } from "./_components/EnvTab";
+import type { ExpectedVars } from "./_components/EnvExpected";
 import { LoadError } from "@/components/ui/LoadError";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TerminalTab } from "./_components/TerminalTab";
@@ -87,6 +88,7 @@ export default function ProjectDetailPage() {
 
   const prevStatus = useRef<string | undefined>(undefined);
   const refreshDeploymentsRef = useRef<(() => Promise<unknown>) | null>(null);
+  const refreshExpectedRef = useRef<(() => Promise<unknown>) | null>(null);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const refreshProject = useCallback(
@@ -171,6 +173,8 @@ export default function ProjectDetailPage() {
         if (event.status === "failed") toast.error(event.message ?? "Deploy fallito");
         void refreshProject();
         void refreshDeploymentsRef.current?.();
+        // A new version online may expect other variables.
+        if (event.status === "running" || event.status === "failed") void refreshExpectedRef.current?.();
         break;
       }
     }
@@ -192,6 +196,15 @@ export default function ProjectDetailPage() {
     { intervalMs: poll15000 }
   );
   const family = environments?.family ?? null;
+
+  // «Variabili mancanti»: what the code expects and the app does not receive,
+  // for the count on the tab and the tab itself. Read again when a deploy
+  // ends and when the variables or the choices about them are saved.
+  const { data: expectedVars, refresh: refreshExpected } = useResource<ExpectedVars>(api(`/api/projects/${projectId}/env/expected`));
+  useEffect(() => {
+    refreshExpectedRef.current = refreshExpected;
+  }, [refreshExpected]);
+  const missingVars = expectedVars?.counts?.missing ?? 0;
 
   // The row changes without a deploy too (a crash noticed by the sweep, a
   // scheduled restart, someone else pressing Stop): when the polled status
@@ -444,7 +457,14 @@ export default function ProjectDetailPage() {
       ...(project.port ? [{ id: "traffic" as TabId, label: "Traffico", icon: "solar:chart-2-linear" }] : []),
       { id: "deployments" as TabId, label: "Deploy", icon: "solar:history-linear" },
       { id: "logs" as TabId, label: "Log", icon: "solar:document-text-linear" },
-      { id: "env" as TabId, label: "Variabili", icon: "solar:key-linear" },
+      {
+        id: "env" as TabId,
+        label: "Variabili",
+        icon: "solar:key-linear",
+        count: missingVars,
+        countTone: "warning" as const,
+        countLabel: missingVars === 1 ? "mancante" : "mancanti",
+      },
       // Read by everyone who sees the project; the API decides who may write.
       {
         id: "notes" as TabId,
@@ -460,7 +480,7 @@ export default function ProjectDetailPage() {
         : []),
       ...(canManage ? [{ id: "settings" as TabId, label: "Impostazioni", icon: "solar:settings-linear" }] : []),
     ];
-  }, [project, canManage]);
+  }, [project, canManage, missingVars]);
 
   // A failed first load says so; a failed refresh keeps the page it has.
   if (!project && loadError) {
@@ -561,6 +581,8 @@ export default function ProjectDetailPage() {
           buildEnvPrefixes={buildEnvPrefixes}
           readOnly={!canManage}
           onDirtyChange={setEnvDirty}
+          expected={expectedVars}
+          onExpectedChange={() => void refreshExpected()}
         />
       )}
 

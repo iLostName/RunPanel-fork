@@ -44,6 +44,7 @@ import { EnvPasteDialog } from "./EnvPasteDialog";
 import { EnvLinkedVars, type LinkedService } from "./EnvLinkedVars";
 import { EnvGroupsPanel, type AttachedGroup } from "./EnvGroupsPanel";
 import { EnvEffective, type EnvPreview } from "./EnvEffective";
+import { EnvExpected, type ExpectedVars } from "./EnvExpected";
 import { EnvHistoryDialog } from "@/components/EnvHistoryDialog";
 import { useCan } from "@/lib/hooks/useMe";
 import { ENVIRONMENTS, envSourceLabel } from "@/lib/copy";
@@ -128,12 +129,20 @@ export function EnvTab({
   canRedeploy = true,
   onDirtyChange,
   onReload,
+  expected = null,
+  onExpectedChange,
 }: {
   projectId: string;
   runtimeType: string;
   buildEnvPrefixes: string[];
   initialVars: EnvVar[];
   loading: boolean;
+  /**
+   * «Variabili mancanti» (`GET …/env/expected`): fetched by the page, whose
+   * tab shows the count, and read again through `onExpectedChange` after a save.
+   */
+  expected?: ExpectedVars | null;
+  onExpectedChange?: () => void;
   /** Below `manage`: the names are shown, the values arrive masked, nothing is editable. */
   readOnly?: boolean;
   /** Offer "Salva e ridistribuisci". Off for a project with nothing to deploy yet. */
@@ -283,6 +292,26 @@ export function EnvTab({
     setSearch("");
   }
 
+  /** «Aggiungi» on a name the code expects: its row, the name written and the value empty, saved like any other. */
+  function addNamed(keys: string[]) {
+    const fresh = keys.filter((key) => !rows.some((row) => row.key.trim() === key));
+    if (fresh.length === 0) return;
+    if (view === "text") {
+      editText(`${text.replace(/\s*$/, "")}${text.trim() ? "\n" : ""}${fresh.map((key) => `${key}=`).join("\n")}\n`);
+      return;
+    }
+    const added = fresh.map((key) => newRow({ key, value: "" }));
+    setRows((current) => [...current, ...added]);
+    setRevealed((current) => {
+      const next = new Set(current);
+      for (const row of added) next.add(row.id);
+      return next;
+    });
+    setFocusId(added[0].id);
+    setSearch("");
+  }
+  const editorKeys = useMemo(() => new Set(rows.map((row) => row.key.trim()).filter(Boolean)), [rows]);
+
   function switchView(next: View) {
     if (next === view) return;
     if (next === "text") {
@@ -396,6 +425,8 @@ export function EnvTab({
       }
 
       void refreshPreview();
+      // The warning about missing names goes as soon as they are saved, without a deploy.
+      onExpectedChange?.();
       const count = typeof data.count === "number" ? data.count : body.pairs.length;
       const done = count === 0 ? "Variabili eliminate" : count === 1 ? "1 variabile salvata" : `${count} variabili salvate`;
       if (deploy) await redeploy(done);
@@ -451,6 +482,18 @@ export function EnvTab({
         <Hint icon="solar:layers-minimalistic-linear" title="Variabili ereditate">
           {ENVIRONMENTS.inherits(preview.inherits![preview.inherits!.length - 1].name)}
         </Hint>
+      )}
+
+      {/* What the code expects and the app does not receive: above the editor, where «Aggiungi» puts them. */}
+      {expected && !loading && (
+        <EnvExpected
+          projectId={projectId}
+          report={expected}
+          canEdit={!readOnly}
+          inEditor={editorKeys}
+          onAdd={addNamed}
+          onChanged={() => onExpectedChange?.()}
+        />
       )}
 
       <Panel className="space-y-3">
