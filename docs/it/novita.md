@@ -35,7 +35,7 @@ Tre passi, e il progetto viene creato solo alla fine: sorgente (GitHub o ZIP tra
 ## La pagina del progetto
 
 - Si apre sulla **Panoramica**: lo stato in una frase e la prossima cosa da fare, l'ultimo deploy, risorse e grafici, uptime, indirizzi, database collegati.
-- Schede **Deploy** (con **Ripristina** sulle versioni precedenti e **Annulla** sul deploy in corso), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
+- Schede **Traffico** (per i progetti con una porta, vedi sotto), **Deploy** (con **Ripristina** sulle versioni precedenti e **Annulla** sul deploy in corso), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
 - **Appunti, novità**: una lista di cose da sistemare e da aggiungere per ogni progetto, con lo stato di ciascuna. Un assistente AI collegato via MCP la legge e la fa nel codice: in Claude Code basta `/mcp__runpanel__appunti` nella cartella del progetto. Ogni appunto passa a **In corso**, poi a **Fatto** con cosa è stato cambiato, o a **Serve una risposta** con una domanda. Vedi [Appunti](mcp.md#appunti).
 - Le impostazioni hanno un menu laterale (Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa) e una sola barra per salvare. Il vecchio passaggio «Aggiungi al progetto › App» non c'è più: la sorgente si cambia da **Impostazioni › Sorgente**.
 - Un deploy fallito dice la causa in parole e il rimedio; per i progetti Docker, se la nuova versione non risponde, torna online da sola quella precedente. Per i progetti nativi si può accendere, vedi sotto.
@@ -78,6 +78,8 @@ Un indirizzo si aggiunge dalla pagina del progetto: il pannello mostra il record
 ## Metriche e Monitor
 
 Storico di CPU, memoria, disco e rete per il server, i progetti e i database, con grafici su 1 ora, 24 ore e 7 giorni; avvisi quando CPU o RAM restano sopra il 90% per 5 minuti; controllo ogni minuto che le app rispondano, con uptime e incidenti. Il Monitor si ordina, mostra i container dei Compose e quelli non gestiti dal pannello.
+
+**Statistiche del traffico, novità**, spente di default: si accendono per server da **Domini › Statistiche del traffico**. Ogni progetto con una porta ha la scheda **Traffico**, accanto a Panoramica: visitatori, pagine viste, errori, le pagine più viste e i siti da cui arrivano le persone, nelle ultime 24 ore, 7 giorni o 30 giorni; in modalità esperto anche i tempi di risposta, i bot e i numeri di ogni indirizzo. Tutto dal log di nginx: niente cookie e niente script nei tuoi siti, nessun IP nel database, visitatori stimati e contati giorno per giorno. Chi usa fail2ban accende **Scrivi anche nel log di nginx**. Vedi [Statistiche del traffico](domains.md#statistiche-del-traffico).
 
 **Pagina di stato pubblica**, facoltativa e spenta di default: un indirizzo da dare a chi usa le app, che si apre senza accedere al pannello e dice se le app che scegli rispondono, con l'uptime delle ultime 24 ore e degli ultimi 30 giorni e le interruzioni recenti. Mostra solo il titolo, il messaggio e i nomi che scrivi tu, anche per i progetti dei server collegati; spenta, il suo indirizzo risponde «Pagina non trovata». Si imposta in **Impostazioni › Generale**. Vedi [Operatività](operations.md#pagina-di-stato-pubblica).
 
