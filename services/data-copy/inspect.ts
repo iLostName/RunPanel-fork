@@ -58,10 +58,6 @@ function asReadError(err: unknown, who: string): CopyReadError {
   return new CopyReadError(`${who} non ha risposto: ${err instanceof Error ? err.message : String(err)}`);
 }
 
-export function serviceTargetOf(service: ServicesTable, credentials: ServiceTarget["credentials"]): ServiceTarget {
-  return { containerName: service.container_name, credentials };
-}
-
 /** Rows of JSON arrays from psql, in a read-only session. */
 async function pgRead(target: ServiceTarget, database: string, statements: readonly string[], timeoutMs: number, maxBytes: number): Promise<unknown[][]> {
   const env = {
@@ -103,7 +99,10 @@ async function myRead(target: ServiceTarget, dialect: MysqlDialect, database: st
     "--batch", "--skip-column-names",
     "-D", database,
   ];
-  const input = mysqlScript(statements.map(mysqlPrepared), timeoutMs, dialect);
+  // Fresh table sizes on MySQL 8 and later, which keep them for a day otherwise;
+  // MariaDB has no such variable, and an unknown one would stop the script.
+  const prelude = dialect === "mysql" ? ["SET SESSION information_schema_stats_expiry = 0;"] : [];
+  const input = mysqlScript([...prelude, ...statements.map(mysqlPrepared)], timeoutMs, dialect);
   const run = await runInContainer(args, { env, input, timeoutMs: timeoutMs + GRACE_MS, maxBytes });
   if (missingClient(run)) throw new CopyReadError(`Il client ${client} non è disponibile nel container del database.`, 501);
   if (run.code !== 0 || run.timedOut || run.overflow) throw runFailure(run, cleanMysqlError(run.stderr), Math.round(timeoutMs / 1000));

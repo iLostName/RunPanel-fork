@@ -257,6 +257,17 @@ export async function run({ base, dataDir }) {
   res = await elsewhere.account.call(`/api/projects/${staging.id}/data-copy`);
   r.check("whoever cannot see production does not learn the staging exists", res.status === 404, String(res.status));
 
+  // --- the largest copy a server takes ---------------------------------------------------------------------
+  res = await owner.call(`/api/projects/${staging.id}/data-copy`);
+  r.check("10 GB unless the owner says otherwise", res.body?.limit?.maxBytes === 10 * 1024 ** 3 && res.body?.limit?.canChange === true, JSON.stringify(res.body?.limit));
+  res = await owner.call("/api/settings", json("PUT", { preferences: { data_copy_max_gb: "7" } }));
+  r.check("only the sizes offered", res.status === 400, String(res.status));
+  res = await manager.account.call("/api/settings", json("PUT", { preferences: { data_copy_max_gb: "1" } }));
+  r.check("and only by the owner", res.status === 403, String(res.status));
+  await owner.call("/api/settings", json("PUT", { preferences: { data_copy_max_gb: "20" } }));
+  res = await manager.account.call(`/api/projects/${staging.id}/data-copy`);
+  r.check("the owner's choice applies", res.body?.limit?.maxBytes === 20 * 1024 ** 3 && res.body?.limit?.canChange === false, JSON.stringify(res.body?.limit));
+
   // --- the trash ----------------------------------------------------------------------------------------
   res = await owner.call(`/api/projects/${staging.id}`, { method: "DELETE" });
   r.check("the staging goes into the trash", res.status === 200 && res.body?.trashed === true, `${res.status} ${JSON.stringify(res.body)}`);

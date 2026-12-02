@@ -16,9 +16,9 @@ import { SelectField } from "@/components/ui/SelectField";
 import { CheckboxField } from "@/components/ui/CheckboxField";
 import { LinkButton } from "@/components/ui/LinkButton";
 import { Advanced, Technical } from "@/components/ui/Technical";
-import { formatCount } from "@/lib/format";
+import { formatBytes, formatCount } from "@/lib/format";
 import { enginePairProblem } from "@/lib/data-copy/guards";
-import { environmentNoun } from "@/lib/data-copy/text";
+import { DEFAULT_MAX_GB, MAX_GB_CHOICES, MAX_GB_SETTING, environmentNoun } from "@/lib/data-copy/text";
 import {
   ACTION_HINT,
   ACTION_LABEL,
@@ -363,6 +363,20 @@ export function DataCopyDialog({
           rawOk={rawOk}
           onRawOk={setRawOk}
           family={source?.family ?? null}
+          limit={data.limit}
+          onLimit={async (gb) => {
+            const res = await fetch(api("/api/settings"), {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preferences: { [MAX_GB_SETTING]: gb } }),
+            });
+            if (!res.ok) {
+              toast.error(MSG.saveFailed);
+              return;
+            }
+            await refresh();
+            void loadPreview(null, expert);
+          }}
         />
       )}
 
@@ -556,6 +570,8 @@ function PreviewStep({
   rawOk,
   onRawOk,
   family,
+  limit,
+  onLimit,
 }: {
   preview: DataCopyPreview | null;
   loading: boolean;
@@ -566,6 +582,8 @@ function PreviewStep({
   rawOk: boolean;
   onRawOk: (ok: boolean) => void;
   family: string | null;
+  limit: DataCopyOverview["limit"];
+  onLimit: (gb: string) => void;
 }) {
   if (error) return <LoadError what="l'anteprima" error={error} onRetry={onRetry} />;
   if (loading || !preview) return <SkeletonText className="w-full" />;
@@ -658,6 +676,20 @@ function PreviewStep({
         {!preview.samplesShown && preview.rulesApply && preview.rules.length > 0 && (
           <p className="text-muted mt-1 text-xs">Gli esempi prima e dopo li vede solo chi ha la console sul database della produzione.</p>
         )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-muted text-xs">Copia più grande ammessa su questo server:</span>
+          {limit.canChange ? (
+            <SelectField
+              ariaLabel="Copia più grande ammessa"
+              value={limit.setting && (MAX_GB_CHOICES as readonly string[]).includes(limit.setting) ? limit.setting : String(DEFAULT_MAX_GB)}
+              onChange={onLimit}
+              options={MAX_GB_CHOICES.map((gb) => ({ value: gb, label: `${gb} GB` }))}
+              className="w-28"
+            />
+          ) : (
+            <span className="text-foreground text-xs">{formatBytes(limit.maxBytes)}</span>
+          )}
+        </div>
       </Technical>
     </div>
   );

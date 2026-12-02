@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requireProject } from "@/lib/auth-guard";
+import { audit } from "@/lib/audit";
 import { isBrowserSession } from "@/lib/auth";
 import { dataCopyPreviewSchema } from "@/lib/validation";
-import { familyHasRules, validateRules } from "@/lib/data-copy/rules";
+import { familyHasRules, ruleLabel, validateRules } from "@/lib/data-copy/rules";
 import { copyFamily, preview, resolveChoice, savedRules, serviceAllows } from "@/services/data-copy";
 import { CopyReadError } from "@/services/data-copy/inspect";
 
@@ -58,6 +59,19 @@ export async function POST(request: NextRequest, { params }: Params) {
     input.samples === true && isBrowserSession(denied.session) && (await serviceAllows(denied.principal, choice.source.id, "console"));
   try {
     const result = await preview({ choice, rules, samples });
+    const shown = result.rules.filter((report) => report.samples && report.samples.length > 0);
+    if (samples && shown.length > 0) {
+      // Values of production read in the clear, as the data browser reads them: said where its reads are.
+      await audit({
+        userId: denied.session.user.id,
+        category: "terminal",
+        action: "service.browse.read",
+        scope: "service",
+        scopeId: choice.source.id,
+        detail: `Esempi per l'anteprima della copia in «${choice.environment.name}»: ${shown.map((report) => ruleLabel(report.rule)).slice(0, 10).join(", ")}`,
+        request,
+      });
+    }
     return NextResponse.json({ ...result, samplesShown: samples }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     if (err instanceof CopyReadError) return NextResponse.json({ error: err.message, code: "unreachable" }, { status: err.status });

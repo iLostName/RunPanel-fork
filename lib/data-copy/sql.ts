@@ -20,11 +20,17 @@ export const MAX_TABLES = 2000;
 
 const PG_USER_TABLE = "c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'";
 
-/** PostgreSQL: tables, columns, foreign keys and extensions, each row tagged `t`, `c`, `f`, `e`. */
+/**
+ * PostgreSQL: tables, columns, foreign keys and extensions, each row tagged
+ * `t`, `c`, `f`, `e`. A table's size is what its files hold, without the
+ * indexes a dump does not carry — a partitioned one's, its partitions' — read
+ * from the files rather than from statistics a table never analysed lacks.
+ */
 export const PG_SCHEMA_SQL: readonly string[] = [
   [
     "SELECT json_build_array('t', n.nspname, c.relname, CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint END,",
-    "  c.relpages::bigint * current_setting('block_size')::bigint)",
+    "  CASE WHEN c.relkind = 'p' THEN (SELECT coalesce(sum(pg_catalog.pg_table_size(p.relid)), 0)::bigint",
+    "    FROM pg_catalog.pg_partition_tree(c.oid) p WHERE p.isleaf) ELSE pg_catalog.pg_table_size(c.oid) END)",
     "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace",
     `WHERE ${PG_USER_TABLE}`,
     `ORDER BY n.nspname, c.relname LIMIT ${MAX_TABLES + 1}`,
