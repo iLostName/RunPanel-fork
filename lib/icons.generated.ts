@@ -2,7 +2,7 @@
 // Regenerate with: npm run icons
 import type { IconifyJSON } from "@iconify/types";
 
-/** 198 icons, extracted from @iconify-json/solar. */
+/** 200 icons, extracted from @iconify-json/solar. */
 export const solarSubset = {
   "prefix": "solar",
   "width": 24,
