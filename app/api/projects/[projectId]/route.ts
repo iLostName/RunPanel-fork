@@ -48,6 +48,7 @@ import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gat
 import { probeCiAccess } from "@/services/ci-gate";
 import { envCheckColumn, mergeEnvCheck, parseEnvCheck } from "@/lib/env-check";
 import { deployNotesColumn, deployNotesEnabled, deployNotesSetting } from "@/lib/deploy-notes";
+import { activeMoveOf, summaryOf } from "@/services/project-move/store";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -107,6 +108,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
       .executeTakeFirst(),
   ]);
   const ciWaitState = ciWait ? parseCiState(ciWait.ci_state) : null;
+  // A move to another server under way, either way (lib/project-move.ts): the page says so and offers no controls.
+  const moving = project.move_id ? await activeMoveOf(projectId) : null;
 
   return NextResponse.json({
     ...redactProject(project, satisfies(denied.access, PROJECT_ACTIONS.settings)),
@@ -186,6 +189,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // A move to another server under way: `out` leaving, `in` arriving. Null otherwise.
+    move: moving ? summaryOf(moving) : null,
     // The app's errors (services/errors): whether they are collected, and how
     // many are to look at — open, and resolved ones that came back — for the
     // tab's count. An environment counts its own.

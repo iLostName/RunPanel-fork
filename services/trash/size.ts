@@ -26,7 +26,7 @@ import type { KeptParts } from "./store";
 const HELPERS = ["alpine", "busybox"];
 
 /** The size of a folder, without following links, a breath between folders so the panel stays awake. */
-async function folderBytes(dir: string): Promise<number | null> {
+export async function folderBytes(dir: string): Promise<number | null> {
   let total = 0;
   let seen = false;
   const walk = async (current: string): Promise<void> => {
@@ -56,14 +56,14 @@ async function folderBytes(dir: string): Promise<number | null> {
   return seen ? total : null;
 }
 
-async function helperImage(): Promise<string | null> {
+export async function helperImage(): Promise<string | null> {
   for (const image of HELPERS) {
     if (await dockerTry(["image", "inspect", image], { timeout: 15_000 })) return image;
   }
   return null;
 }
 
-async function volumeBytes(volume: string, image: string | null): Promise<number | null> {
+export async function volumeBytes(volume: string, image: string | null): Promise<number | null> {
   if (!image) return null;
   const result = await dockerTry(
     ["run", "--rm", "--log-driver", "none", "--network", "none", "--entrypoint", "du", "-v", `${volume}:/from:ro`, image, "-sk", "/from"],

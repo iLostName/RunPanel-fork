@@ -141,6 +141,27 @@ export async function sealForNewArchive(): Promise<ArchiveSeal | null> {
   return prepareSeal({ password, keyId: current.id, keyCreatedAt: current.created_at });
 }
 
+/**
+ * A password used for one archive only: a move's to another server
+ * (services/project-move), handed to that server sealed. Kept in the keyring
+ * like every other, already retired — it never seals anything else — so this
+ * panel still opens that archive from its own Backup page, and the archive's
+ * header names it by its date like any other.
+ */
+export async function dedicatedPassword(): Promise<{ keyId: string; password: string; createdAt: string }> {
+  const db = await getDb();
+  const now = nowIso();
+  const keyId = crypto.randomBytes(8).toString("hex");
+  const password = crypto.randomBytes(32).toString("base64url");
+  await db.insertInto("backup_keys").values({ id: keyId, secret: encrypt(password, PURPOSE), created_at: now, retired_at: now }).execute();
+  return { keyId, password, createdAt: now };
+}
+
+/** The seal of an archive with a password the caller already has. */
+export function sealWith(key: { keyId: string; password: string; createdAt: string }): Promise<ArchiveSeal> {
+  return prepareSeal({ password: key.password, keyId: key.keyId, keyCreatedAt: key.createdAt });
+}
+
 /** The stored password of a key, if the panel has it and can read it. */
 async function passwordOf(keyId: string): Promise<string | null> {
   const db = await getDb();

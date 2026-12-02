@@ -265,6 +265,47 @@ export async function restoreErrorSettings(projectId: string, settings: ErrorSet
   await saveSettings(projectId, settings);
 }
 
+/**
+ * What a move to another server carries of the collection (services/project-move):
+ * the settings, the key and the DSN's number, so the SDKs already pointed at
+ * the project's own names keep sending. The number stays when nobody here has
+ * it, and is new otherwise: the DSN the app receives (`SENTRY_DSN`) is written
+ * again at its first start here. The errors themselves stay behind.
+ */
+export async function exportedErrorSource(projectId: string): Promise<{ settings: ErrorSettings; dsnId: number; publicKey: string } | null> {
+  const row = await readSource(projectId);
+  return row ? { settings: settingsOf(row), dsnId: row.dsn_id, publicKey: row.public_key } : null;
+}
+
+export async function adoptErrorSource(projectId: string, moved: { settings: ErrorSettings; dsnId: number; publicKey: string }): Promise<{ newNumber: boolean }> {
+  const db = await getDb();
+  const taken = await db.selectFrom("error_sources").select("project_id").where("dsn_id", "=", moved.dsnId).executeTakeFirst();
+  const keep = !taken && Number.isSafeInteger(moved.dsnId) && moved.dsnId >= 100_000 && moved.dsnId < 1_000_000;
+  const key = typeof moved.publicKey === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(moved.publicKey) ? moved.publicKey : newKey();
+  const now = nowIso();
+  await db.deleteFrom("error_sources").where("project_id", "=", projectId).execute();
+  await db
+    .insertInto("error_sources")
+    .values({
+      project_id: projectId,
+      dsn_id: keep ? moved.dsnId : await freeDsnId(),
+      public_key: key,
+      enabled: 0,
+      inject_env: 0,
+      browser_key: null,
+      dsn_address: "auto",
+      tunnel: 0,
+      origins: "[]",
+      notify_all_envs: 0,
+      retention_days: DEFAULT_RETENTION_DAYS,
+      created_at: now,
+      updated_at: now,
+    })
+    .execute();
+  await saveSettings(projectId, moved.settings);
+  return { newNumber: !keep };
+}
+
 // --- Writing an event -------------------------------------------------------------------------
 
 export interface IncomingEvent {

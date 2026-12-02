@@ -104,6 +104,12 @@ In **Database › Nuovo**, sotto **Altri motori**, ci sono due motori in più: *
 
 **Per chi usa l'API o l'MCP**: `DELETE /api/projects/{id}` e `DELETE /api/services/{id}` **non eliminano più subito**, mettono nel cestino e rispondono con `trashed: true`, `trashId` e `purgeAfter` (la data in cui si elimina per sempre). Per l'eliminazione di prima serve `?permanent=1&confirm=<nome>`, e solo da una sessione del browser: con un token, e quindi via MCP, risponde 403. Un progetto nel cestino risponde 410 con `code: "in_trash"` a ogni altra richiesta. Uno script che eliminava per liberare spazio deve ora svuotare il cestino dal pannello, o aspettare i 7 giorni. Vedi [MCP e API](mcp.md#limiti).
 
+## Spostare un progetto su un altro server
+
+**Altro › Sposta su un altro server…**, nella pagina del progetto, lo porta su un altro server del cluster con codice, database, volumi, variabili e la loro cronologia, indirizzi, appunti, badge e impostazioni: prima un controllo (spazio, porta, gruppi di variabili, DNS, quanti minuti di manutenzione), poi i passi seguiti dalla pagina, con **Annulla e riaccendi** fino al cambio del DNS. Il progetto arriva con lo stesso id e gli stessi permessi; per un dominio su Cloudflare il record lo cambia il pannello, altrimenti ti dice quale cambiare. Quello di partenza resta nel cestino per 7 giorni con «spostato su …», e ripristinarlo chiede una conferma in più, perché girerebbe in due posti. Un riavvio del pannello mette il trasloco in pausa; nella finestra di manutenzione, senza una decisione, dopo 10 minuti torna indietro da solo. Per ora non si spostano progetti con staging o anteprime. Vedi [Spostare un progetto](multi-server.md#spostare-un-progetto-su-un-altro-server).
+
+**Per chi usa l'API o l'MCP**: mentre un progetto si sposta, ogni richiesta che lo modifica risponde 409 con `code: "moving"`; la lettura resta. Il trasloco si guida da `GET /api/projects/{id}/move/check` e `POST /api/projects/{id}/move`, con la conferma del nome. Ripristinare dal cestino una voce `reason: "moved"` chiede `?twice=1`.
+
 ## Indirizzi e HTTPS
 
 Un indirizzo si aggiunge dalla pagina del progetto: il pannello mostra il record DNS da creare, lo controlla dal vivo e chiede il certificato solo quando il DNS è pronto. Ogni indirizzo mostra lo stato del certificato; il dominio può portarsi dietro il suo `www`. Vedi [Domini](domains.md).

@@ -18,6 +18,7 @@ import { Tabs } from "@/components/ui/Tabs";
 import { parseContractJson } from "@/lib/deploy-contract";
 
 import { ProjectHeader } from "./_components/ProjectHeader";
+import { MovePanel } from "./_components/MovePanel";
 import { EnvironmentSwitch } from "./_components/EnvironmentSwitch";
 import { PreviewsPanel } from "./_components/PreviewsPanel";
 import { ProjectOverview } from "./_components/ProjectOverview";
@@ -146,6 +147,8 @@ export default function ProjectDetailPage() {
     void refreshProject(controller.signal);
     return () => controller.abort();
   }, [refreshProject]);
+  /** A move started or ended: the row says so, and its controls come back or go. */
+  const refreshMoveState = useCallback(() => void refreshProject(), [refreshProject]);
 
   // One stream carries deploy progress, build output, process output and
   // terminal output.
@@ -539,7 +542,11 @@ export default function ProjectDetailPage() {
         onOpenVersions={openVersions}
         onReleasePin={handleReleasePin}
         onGoTo={goTo}
+        onMoveStarted={() => void refreshProject()}
       />
+
+      {/* A move to another server, as it goes; a day after it ended, its outcome. */}
+      <MovePanel project={project} onChanged={refreshMoveState} />
 
       <Tabs tabs={tabs} value={shownTab} onChange={changeTab} label="Sezioni del progetto" />
 

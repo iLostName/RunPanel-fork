@@ -43,7 +43,19 @@ export type DeleteOutcome =
   | { ok: true; volumesRemoved: string[]; servicesKept: number }
   | { ok: false; status: 409; error: string };
 
-export async function deleteProject(project: ProjectsTable, opts: { deleteServices: boolean }): Promise<DeleteOutcome> {
+export async function deleteProject(
+  project: ProjectsTable,
+  opts: {
+    deleteServices: boolean;
+    /**
+     * Leave the accounts' grants on its id alone: the same id lives on another
+     * server of the cluster — it moved there, or was coming from there
+     * (services/project-move) — and grants are replicated, so taking them away
+     * here would take them away there too.
+     */
+    keepGrants?: boolean;
+  }
+): Promise<DeleteOutcome> {
   const db = await getDb();
   const projectId = project.id;
   const { slug } = project;
@@ -177,7 +189,7 @@ export async function deleteProject(project: ProjectsTable, opts: { deleteServic
     // deployments, env_vars, services, webhook_deliveries and project_hosts, so
     // a single delete is enough — no hand-rolled ordering to get wrong.
     await db.deleteFrom("projects").where("id", "=", projectId).execute();
-    await deleteGrantsFor("project", projectId);
+    if (!opts.keepGrants) await deleteGrantsFor("project", projectId);
     // Its badges went with it (migration 060): their address is the 404 of
     // one that never existed from the next request, not in a minute.
     invalidateBadges();

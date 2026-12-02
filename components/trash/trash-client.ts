@@ -21,6 +21,9 @@ export interface TrashEntryView {
   purgeAfter: string;
   trashedBy: string | null;
   deleteData: boolean;
+  /** `moved`: it moved to another server of the cluster, and runs there (lib/project-move.ts). */
+  reason?: string;
+  movedTo?: { id: string; name: string } | null;
   bytes: number | null;
   kept: {
     containers: string[];
@@ -57,8 +60,9 @@ async function errorOf(res: Response, fallback: string): Promise<string> {
  * «Ripristina»: asks, then follows the entry until it is back. Says what did
  * not come back, if anything. True when it is restored.
  */
-export async function restoreFromTrash(trashId: string, name: string, apiFor: (path: string) => string): Promise<boolean> {
-  const res = await fetch(apiFor(`/api/trash/${trashId}/restore`), { method: "POST" });
+export async function restoreFromTrash(trashId: string, name: string, apiFor: (path: string) => string, twice = false): Promise<boolean> {
+  // `twice`: one that moved to another server runs there; the page asked before bringing it back here too.
+  const res = await fetch(apiFor(`/api/trash/${trashId}/restore${twice ? "?twice=1" : ""}`), { method: "POST" });
   if (!res.ok) {
     toast.error(await errorOf(res, "Ripristino non riuscito"));
     return false;

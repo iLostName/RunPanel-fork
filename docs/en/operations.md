@@ -68,6 +68,7 @@ Deleting a project or a database no longer takes it off the server at once: it g
 - **Elimina per sempre** (delete for good, from an entry of the trash, or **Elimina subito per sempre** in the danger zone) does exactly what deleting did before the trash, with the name to type. **Svuota il cestino** (empty the trash) is the owner's, and asks for «svuota». Both work **only from the panel in a browser**: with an API token or through MCP they answer 403.
 - **Notifications**: the day before an entry goes for good, «Domani si elimina per sempre» (event **Il cestino sta per eliminare qualcosa**, on by default), and once if the clean-up fails to delete it. The disk-space alert also says how much the trash takes.
 - **Several servers**: each server has its own trash and its own clean-up; the page shows them all, each under its name, and one that is off shows as unreachable. See [Several servers](multi-server.md).
+- **Moved to another server**: a project moved with [Sposta su un altro server](multi-server.md#moving-a-project-to-another-server) stays here in the trash with «Spostato su «or» il 2 dicembre» (moved to or on 2 December). Restoring it asks one more confirmation, since it already runs there; deleting it for good leaves the permissions alone, which hold for the same project on the other server too.
 - **Permissions**: seeing, restoring and deleting an entry for good needs manage on the project or database; whoever cannot see it gets a 404, as for something that does not exist.
 
 ## Security check

@@ -11,6 +11,7 @@ import { DeleteButton } from "@/components/ui/DangerAction";
 import { toast } from "@/lib/toast";
 import { formatBytes } from "@/lib/format";
 import { dayLabel, EMPTY_TRASH_CONFIRM, TRASH_DAYS } from "@/lib/trash";
+import { movedNotice, restoreTwiceWarning } from "@/lib/project-move";
 import { purgeFromTrash, restoreFromTrash, type TrashEntryView, type TrashListResponse } from "./trash-client";
 
 /**
@@ -108,8 +109,17 @@ function TrashRow({
 }) {
   const { expert } = useExpertMode();
   const [restoring, setRestoring] = useState(false);
+  const [twice, setTwice] = useState(false);
   const busy = item.state === "restoring" || item.state === "purging";
   const members = memberLine(item);
+  // Moved to another server of the cluster: it runs there, and bringing it back here asks once more.
+  const movedTo = item.reason === "moved" ? (item.movedTo?.name ?? "un altro server") : null;
+  const restore = async (confirmed: boolean) => {
+    setRestoring(true);
+    await restoreFromTrash(item.id, item.name, apiFor, confirmed);
+    setRestoring(false);
+    onChanged();
+  };
 
   return (
     <li className="flex flex-wrap items-start gap-3 py-3">
@@ -127,6 +137,7 @@ function TrashRow({
             {members ? ` · ${members}` : ""}
           </span>
         </p>
+        {movedTo && <p className="text-foreground text-xs">{movedNotice(movedTo, dayLabel(item.trashedAt))}</p>}
         <p className="text-muted text-xs">
           Messo nel cestino il {dayLabel(item.trashedAt)}
           {item.trashedBy ? ` da ${item.trashedBy}` : ""} · si elimina per sempre il {dayLabel(item.purgeAfter)}
@@ -159,12 +170,7 @@ function TrashRow({
           size="sm"
           isDisabled={busy}
           isPending={restoring}
-          onPress={async () => {
-            setRestoring(true);
-            await restoreFromTrash(item.id, item.name, apiFor);
-            setRestoring(false);
-            onChanged();
-          }}
+          onPress={() => (movedTo ? setTwice(true) : void restore(false))}
         >
           <Icon icon="solar:restart-linear" width={16} aria-hidden />
           Ripristina
@@ -190,6 +196,17 @@ function TrashRow({
           />
         )}
       </div>
+      {movedTo && (
+        <ConfirmDialog
+          isOpen={twice}
+          onOpenChange={setTwice}
+          title={`Ripristinare «${item.name}» anche qui?`}
+          description={restoreTwiceWarning(item.name, movedTo)}
+          confirmLabel="Ripristina anche qui"
+          destructive
+          onConfirm={() => restore(true)}
+        />
+      )}
     </li>
   );
 }

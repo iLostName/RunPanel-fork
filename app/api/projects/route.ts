@@ -10,6 +10,7 @@ import { generateId, slugify } from "@/lib/utils";
 import { isReservedSlug } from "@/lib/project-slug";
 import { nameInTrashMessage } from "@/lib/trash";
 import { createProjectSchema } from "@/lib/validation";
+import { activeSummaries } from "@/services/project-move/store";
 import crypto from "crypto";
 
 export async function GET() {
@@ -90,8 +91,11 @@ export async function GET() {
       else hostsByProject.set(host.project_id, [entry]);
     }
 
+    // A move to another server under way: the row says so, arriving or leaving (lib/project-move.ts).
+    const moves = projects.some((p) => p.move_id) ? await activeSummaries() : new Map();
     const result = projects.map((p) => ({
       ...p,
+      move: moves.get(p.id) ?? null,
       permission: accessOf(p.id),
       deploy_count: statsByProject.get(p.id)?.deploy_count ?? 0,
       last_deploy_at: statsByProject.get(p.id)?.last_deploy_at ?? null,

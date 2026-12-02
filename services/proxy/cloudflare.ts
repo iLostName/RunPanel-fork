@@ -2,6 +2,7 @@ import { getDb, nowIso } from "@/lib/db";
 import { encrypt, tryDecrypt } from "@/lib/crypto";
 import { getSetting, setSetting } from "@/lib/settings";
 import { zoneFor } from "@/lib/proxy-names";
+import { cloudflareApiBase, readCloudflareRecord, type CloudflareCall, type CloudflareRecord } from "@/lib/project-move";
 
 /**
  * The Cloudflare account behind some of the domains: the API token the
@@ -116,6 +117,51 @@ export async function cloudflareZones(token: string, fresh = false): Promise<Zon
   if (fresh || !held || held.token !== token) return readZones(token);
   if (Date.now() - held.at >= ZONES_TTL_MS) void readZones(token);
   return held.outcome;
+}
+
+// --- The address records of one name: a move to another server (services/project-move) ---------
+
+/** One request to the API, its `result` back. Throws with the reason to show. */
+async function cloudflareCall(token: string, path: string, init: { method?: string; body?: unknown } = {}): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(`${cloudflareApiBase(process.env)}${path}`, {
+      method: init.method ?? "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: init.body === undefined || init.body === null ? undefined : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+  } catch (err) {
+    throw new Error(`Cloudflare non risponde: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.success) throw new Error(refusal(res.status, body));
+  return body.result;
+}
+
+/** The zone that holds a name: the name itself or its closest parent the token sees. Null when none. */
+export async function zoneOfName(token: string, hostname: string): Promise<{ id: string; name: string } | null> {
+  const labels = hostname.toLowerCase().split(".");
+  for (let i = 0; i < labels.length - 1; i++) {
+    const result = await cloudflareCall(token, `/zones?name=${encodeURIComponent(labels.slice(i).join("."))}`);
+    const zone = Array.isArray(result) ? (result[0] as { id?: unknown; name?: unknown } | undefined) : undefined;
+    if (zone && typeof zone.id === "string") return { id: zone.id, name: String(zone.name ?? labels.slice(i).join(".")) };
+  }
+  return null;
+}
+
+/** Every A and AAAA record of exactly this name in the zone. */
+export async function addressRecords(token: string, zoneId: string, hostname: string): Promise<CloudflareRecord[]> {
+  const result = await cloudflareCall(token, `/zones/${encodeURIComponent(zoneId)}/dns_records?per_page=100&name=${encodeURIComponent(hostname)}`);
+  return (Array.isArray(result) ? result : [])
+    .map(readCloudflareRecord)
+    .filter((record): record is CloudflareRecord => record !== null && record.name === hostname.toLowerCase());
+}
+
+/** The calls `cloudflareSwitchCalls` or `cloudflareRestoreCalls` planned, in order. */
+export async function runCloudflareCalls(token: string, calls: readonly CloudflareCall[]): Promise<void> {
+  for (const call of calls) await cloudflareCall(token, call.path, { method: call.method, body: call.body });
 }
 
 /**

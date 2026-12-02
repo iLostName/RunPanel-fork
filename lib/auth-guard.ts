@@ -7,6 +7,7 @@ import type { ClusterMembersTable } from "./db/schema";
 import {
   PROJECT_ACTIONS,
   SERVICE_ACTIONS,
+  allowedWhileMoving,
   folderAccess,
   hasPermission,
   projectAccess,
@@ -20,6 +21,7 @@ import {
 } from "./authz";
 import { loadPrincipal, projectRef, serviceRef } from "./principal";
 import { IN_TRASH_CODE, guardStatus, inTrashMessage, type TrashKind } from "./trash";
+import { MOVING_CODE, MOVING_MESSAGE } from "./project-move";
 
 /**
  * The guards every route handler starts with.
@@ -37,6 +39,8 @@ import { IN_TRASH_CODE, guardStatus, inTrashMessage, type TrashKind } from "./tr
  *   410  it is in the trash (lib/trash.ts), `code: "in_trash"`, to whoever can
  *        see it, for every action but the trash's own: nothing runs, deploys
  *        or changes on it while it waits
+ *   409  a move to another server holds it (lib/project-move.ts), `code:
+ *        "moving"`, for every action but reading it and the move's own
  */
 
 export interface AuthContext {
@@ -51,6 +55,12 @@ export function isDenied(value: unknown): value is NextResponse {
 const unauthorized = () => NextResponse.json({ error: "Non autorizzato" }, { status: 401 });
 const forbidden = (error = "Non hai il permesso per questa operazione") => NextResponse.json({ error }, { status: 403 });
 const notFound = (what: string) => NextResponse.json({ error: `${what} non trovato` }, { status: 404 });
+/**
+ * A project held by a move to another server (lib/project-move.ts): read as
+ * before, nothing else but the move's own routes until it is over. After the
+ * permission, so whoever may not do it hears that first.
+ */
+const moving = () => NextResponse.json({ error: MOVING_MESSAGE, code: MOVING_CODE }, { status: 409, headers: { "Cache-Control": "no-store" } });
 
 export async function requireUser(opts: { allowMissingEmail?: boolean } = {}): Promise<NextResponse | AuthContext> {
   const session = await getSession();
@@ -94,6 +104,7 @@ export async function requireProject(
   if (status === 404) return notFound("Progetto");
   if (status === 410) return inTrash("project", projectId, access);
   if (status === 403) return forbidden();
+  if (ref.moving && !allowedWhileMoving(action)) return moving();
   return { ...ctx, access };
 }
 
@@ -115,6 +126,8 @@ export async function requireService(
   if (status === 404) return notFound("Database");
   if (status === 410) return inTrash("service", serviceId, access);
   if (status === 403) return forbidden();
+  // A database moves with its project: read as before, nothing else meanwhile.
+  if (ref.project?.moving && SERVICE_ACTIONS[action].level !== "read") return moving();
   return { ...ctx, access };
 }
 

@@ -24,6 +24,18 @@ export interface TrashNotice {
   state: string;
   trashedAt: string;
   purgeAfter: string;
+  /** `deleted`, or `moved` to another server of the cluster (services/project-move). */
+  reason: string;
+  /** The server it moved to: its id, and its name as this server knows it. */
+  movedTo: { id: string; name: string } | null;
+}
+
+/** The server an entry moved to, by its name here; the id alone once it left the cluster. */
+async function movedToOf(memberId: string | null): Promise<{ id: string; name: string } | null> {
+  if (!memberId) return null;
+  const db = await getDb();
+  const member = await db.selectFrom("cluster_members").select("name").where("id", "=", memberId).executeTakeFirst();
+  return { id: memberId, name: member?.name ?? "un altro server" };
 }
 
 /** The entry holding a project or a database, for the 410 of a link to it. */
@@ -37,13 +49,13 @@ export async function trashNotice(kind: TrashKind, id: string): Promise<TrashNot
     state: item.state,
     trashedAt: item.trashed_at,
     purgeAfter: item.purge_after,
+    reason: item.reason,
+    movedTo: await movedToOf(item.moved_to),
   };
 }
 
 export interface TrashItemView extends TrashNotice {
   refId: string;
-  reason: string;
-  movedTo: string | null;
   /** A database: whether its volume goes too at the purge. */
   deleteData: boolean;
   trashedBy: string | null;
@@ -77,6 +89,10 @@ export async function itemViews(items: readonly TrashItem[]): Promise<TrashItemV
   const projectIds = [...new Set(items.flatMap((item) => store.membersOf(item).projects))];
   const serviceIds = [...new Set(items.flatMap((item) => store.membersOf(item).services))];
   const userIds = [...new Set(items.map((item) => item.trashed_by).filter((id): id is string => id !== null))];
+  const memberIds = [...new Set(items.map((item) => item.moved_to).filter((id): id is string => id !== null))];
+  const memberNames = new Map(
+    (memberIds.length > 0 ? await db.selectFrom("cluster_members").select(["id", "name"]).where("id", "in", memberIds).execute() : []).map((row) => [row.id, row.name])
+  );
   const [projects, services, users] = await Promise.all([
     projectIds.length > 0
       ? db.selectFrom("projects").select(["id", "name", "environment", "environment_of"]).where("id", "in", projectIds).execute()
@@ -101,7 +117,7 @@ export async function itemViews(items: readonly TrashItem[]): Promise<TrashItemV
       purgeAfter: item.purge_after,
       refId: item.ref_id,
       reason: item.reason,
-      movedTo: item.moved_to,
+      movedTo: item.moved_to ? { id: item.moved_to, name: memberNames.get(item.moved_to) ?? "un altro server" } : null,
       deleteData: item.delete_data === 1,
       trashedBy: item.trashed_by ? (emailById.get(item.trashed_by) ?? null) : null,
       bytes: item.bytes,

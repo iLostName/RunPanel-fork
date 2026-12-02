@@ -81,7 +81,14 @@ export async function tick(now = new Date()): Promise<TickResult> {
       .where("cron", "!=", "")
       .execute();
 
-    for (const policy of policies) {
+    // A project moving to another server is in its maintenance window: the
+    // disk and the line are the move's until it ends. What falls due meanwhile
+    // stays due, and runs late at the first tick after it.
+    const { moveWindowOpen } = await import("../project-move/store");
+    const holding = policies.length > 0 && (await moveWindowOpen().catch(() => false));
+    if (holding) console.log("[backup] Un trasloco è nella sua finestra di manutenzione: i backup pianificati aspettano");
+
+    for (const policy of holding ? [] : policies) {
       const outcome = await considerPolicy(policy, now, wasDown);
       if (outcome === "not-due") continue;
 

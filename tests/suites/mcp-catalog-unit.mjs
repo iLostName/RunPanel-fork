@@ -33,6 +33,8 @@ const INTERNAL = [
   /^cluster\/peer-backups(\/.*)?$/,
   // The command line's way to another server, for a token: tools have `server` (services/mcp/panel-api.ts).
   /^cluster\/forward\//,
+  // A project moving here from another server: signed by that server for the account that moves it.
+  /^cluster\/moves(\/.*)?$/,
   // The data browser: rows are not for an assistant's context (services/mcp/panel-api.ts).
   /^services\/\[serviceId\]\/browse$/,
 ];

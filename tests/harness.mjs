@@ -68,15 +68,19 @@ export function allocatePort() {
  */
 export const SETUP_TOKEN = "test-setup-token";
 
-/** Start a RunPanel server against a throwaway data directory. */
-export async function startServer({ driver = "sqlite", databaseUrl, env = {} } = {}) {
+/**
+ * Start a RunPanel server against a throwaway data directory — or against one
+ * a stopped server left with `stop({ keepData: true })`, to see what a panel
+ * does when it starts again over its own store.
+ */
+export async function startServer({ driver = "sqlite", databaseUrl, env = {}, dataDir: reuse } = {}) {
   const port = await nextFreePort();
-  const dataDir = mkdtempSync(join(tmpdir(), "runpanel-test-"));
+  const dataDir = reuse ?? mkdtempSync(join(tmpdir(), "runpanel-test-"));
 
   // SQLite gets isolation for free from a fresh data directory. Postgres does
   // not: the database outlives the server, so a suite that ran earlier would
   // leave an admin password behind and break the next one's first-run checks.
-  if (driver === "postgres" && databaseUrl) await resetPostgres(databaseUrl);
+  if (driver === "postgres" && databaseUrl && !reuse) await resetPostgres(databaseUrl);
 
   const child = spawn("npx", ["next", "start", "-p", String(port)], {
     cwd: REPO_ROOT,
@@ -124,7 +128,7 @@ export async function startServer({ driver = "sqlite", databaseUrl, env = {} } =
           dataDir,
           port,
           getLog: () => log,
-          async stop() {
+          async stop({ keepData = false } = {}) {
             end();
             // Next spawns a child of its own on Windows; make sure the port frees.
             if (process.platform === "win32") {
@@ -136,7 +140,9 @@ export async function startServer({ driver = "sqlite", databaseUrl, env = {} } =
               } catch { /* already gone */ }
             }
             await new Promise((r) => setTimeout(r, 300));
-            try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* held open */ }
+            if (!keepData) {
+              try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* held open */ }
+            }
           },
         };
       }

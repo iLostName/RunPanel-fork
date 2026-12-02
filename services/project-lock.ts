@@ -35,7 +35,9 @@ export type ProjectOperation =
   /** Going into the trash, or coming back out of it (services/trash). */
   | "trash"
   /** An environment receiving a copy of production's data (services/data-copy). */
-  | "data-copy";
+  | "data-copy"
+  /** Inside the maintenance window of a move to another server (services/project-move). */
+  | "move";
 
 export type ReleaseLock = () => void;
 
@@ -71,6 +73,7 @@ const BUSY_MESSAGES: Record<ProjectOperation, string> = {
   wake: "Il progetto si sta svegliando: aspetta che finisca.",
   trash: "Il progetto sta entrando nel cestino o ne sta uscendo: aspetta che finisca.",
   "data-copy": "Il progetto sta ricevendo una copia dei dati di produzione: aspetta che finisca.",
+  move: "Il progetto si sta spostando su un altro server: aspetta che finisca.",
 };
 
 export const PANEL_CLOSING_MESSAGE =

@@ -179,6 +179,8 @@ export async function run({ repoRoot }) {
     "error.regressed": { key: "error.regressed", project: "Shop", title: `TypeError: ${SECRET}`, culprit: null, environment: "staging", release: null, level: "error", projectId: "p1", issueId: "i1", projectPage: "?tab=errors&issue=i1" },
     // A copy that failed carries what an engine said: never on the lock screen.
     "data-copy.finished": { key: "data-copy.finished", name: "Shop (staging)", environment: "staging", ok: false, source: "db", target: "db-staging", outcome: null, error: `psql: ${SECRET}`, projectId: "p1" },
+    // The records to change and why a move stopped stay behind the tap.
+    "project.moved": { key: "project.moved", outcome: "dns", name: "Shop", from: "pa", to: "or", downtimeMs: null, records: [`Cambia il record A di ${SECRET}.esempio.it`], error: `ssh: ${SECRET}`, projectId: "p1" },
   };
   r.check("every event of the catalogue has a sample here", NOTIFY_EVENTS.every((key) => key in samples), NOTIFY_EVENTS.filter((key) => !(key in samples)).join(", "));
   for (const event of Object.values(samples)) {

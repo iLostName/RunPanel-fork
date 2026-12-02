@@ -531,6 +531,29 @@ export type NotifyEvent =
       projectId: string;
     }
   /**
+   * A project moving to another server of the cluster (lib/project-move.ts):
+   * there, with how long the site was in maintenance; a record to change by
+   * hand; undone, back where it was; or stopped halfway, waiting for a
+   * person. Servers and names only, never a value.
+   */
+  | {
+      key: "project.moved";
+      outcome: "done" | "dns" | "aborted" | "paused";
+      /** The project's name. */
+      name: string;
+      /** The server it leaves and the one it goes to, by name. */
+      from: string;
+      to: string;
+      /** How long the site was in maintenance, for `done`. */
+      downtimeMs: number | null;
+      /** The records to change by hand, for `dns`; to put back, for an undoing past the switch. */
+      records: string[];
+      /** Why it stopped or was undone, in the panel's words. */
+      error: string | null;
+      /** For the notification centre, which shows it to whoever can see this project. */
+      projectId: string;
+    }
+  /**
    * A check of the security of the server (lib/host-security.ts) that turned
    * red: once a day per check at most. The panel's own words only, never what
    * a command printed.
@@ -747,6 +770,58 @@ function join(parts: (Html | null)[]): Html {
 /** Several already-safe fragments on one line. */
 function inline(parts: Html[], separator = ", "): Html {
   return parts.join(separator) as Html;
+}
+
+/**
+ * A move to another server, in the words of lib/project-move.ts — repeated
+ * here, which has no imports; `project-move-unit` holds those.
+ */
+function movedMessage(event: Extract<NotifyEvent, { key: "project.moved" }>): NotifyMessage {
+  const records = event.records.slice(0, 6).map((record) => escapeHtml(record));
+  switch (event.outcome) {
+    case "done": {
+      const minutes = event.downtimeMs !== null && event.downtimeMs > 0 ? Math.max(1, Math.round(event.downtimeMs / 60_000)) : null;
+      return {
+        level: "ok",
+        title: minutes === null ? `${event.name} è su «${event.to}»` : `${event.name} è su «${event.to}»: ${minutes === 1 ? "1 minuto" : `${minutes} minuti`} di manutenzione`,
+        body: join([
+          html`${bold(event.name)} è passato da ${bold(event.from)} a ${bold(event.to)}, con lo stesso identificativo e gli stessi permessi.`,
+          line("Manutenzione", duration(event.downtimeMs)),
+          html`La copia su ${bold(event.from)} resta nel suo cestino per 7 giorni.`,
+        ]),
+      };
+    }
+    case "dns":
+      return {
+        level: "warn",
+        title: `Serve il DNS — ${event.name}`,
+        body: join([
+          html`${bold(event.name)} è pronto su ${bold(event.to)}: manca solo il DNS.`,
+          ...records,
+          html`Quando hai fatto, premi «Ho cambiato il DNS» nella pagina del progetto: il controllo se ne accorge anche da solo.`,
+        ]),
+      };
+    case "aborted":
+      return {
+        level: "warn",
+        title: `Trasloco annullato: ${event.name} è tornato su «${event.from}»`,
+        body: join([
+          textLine("Motivo", event.error),
+          ...records,
+          html`${bold(event.name)} gira di nuovo su ${bold(event.from)}, com'era prima del trasloco.`,
+        ]),
+      };
+    case "paused":
+      return {
+        level: "danger",
+        title: `Trasloco interrotto: riprendi o annulla — ${event.name}`,
+        body: join([
+          html`Il trasloco di ${bold(event.name)} da ${bold(event.from)} a ${bold(event.to)} si è fermato a metà.`,
+          textLine("Motivo", event.error),
+          html`Dalla pagina del progetto puoi riprenderlo o annullarlo. Se il sito è in manutenzione e nessuno decide entro 10 minuti, torna indietro da solo.`,
+        ]),
+      };
+  }
 }
 
 export function describe(event: NotifyEvent): NotifyMessage {
@@ -1155,6 +1230,9 @@ export function describe(event: NotifyEvent): NotifyMessage {
               html`Chi la apre vede la pagina di manutenzione. Il pannello riprova alla prossima visita, aspettando sempre di più, e ti avvisa quando torna a svegliarsi.`,
             ]),
           };
+
+    case "project.moved":
+      return movedMessage(event);
 
     case "security.issue":
       return {

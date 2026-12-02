@@ -218,6 +218,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Il pannello è ripartito** | After a restart or an update; off by default |
 | **Spazio su disco in esaurimento** | See below. When the [trash](operations.md#the-trash) takes room it says so: emptying it frees it at once |
 | **Il cestino sta per eliminare qualcosa** | The day before a project or a database in the [trash](operations.md#the-trash) is deleted for good, once; and once if the clean-up fails to delete it (it tries again every 6 hours). On by default |
+| **Un progetto si sposta su un altro server** | When a [move](multi-server.md#moving-a-project-to-another-server) finishes, with its minutes of maintenance; when a DNS record must be changed by hand, with the record; when it is undone; when it stops halfway and waits for you to decide. On by default |
 | **Un problema grave di sicurezza del server** | The [security check](operations.md#security-check) finds something red that was not there before, such as a database open to everyone or Docker reachable from the network: at most once a day per check, never for an accepted risk. Off by default; on a phone it only says there is a problem, the details are in the panel |
 | **Un'app non risponde** | Two missed health checks in a row (one a minute, for every app with a port), and again once it has answered for a few minutes |
 | **CPU o memoria sopra il 90%** | The server or a project, for at least 5 minutes; again when it is back under 80% for 5 more |

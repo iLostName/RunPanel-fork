@@ -27,13 +27,15 @@ export async function loadPrincipal(user: SessionUser): Promise<Principal> {
  * production is gone answers for itself, like the ordinary project it now is.
  */
 function refOf(
-  row: { id: string; folder_id: string | null; environment_of: string | null; trashed_at?: string | null },
+  row: { id: string; folder_id: string | null; environment_of: string | null; trashed_at?: string | null; move_id?: string | null },
   parent: { id: string; folder_id: string | null } | null | undefined
 ): ProjectRef {
   const trashed = row.trashed_at ? { trashed: true } : {};
+  // Only the guard of one project reads it: the lists see a project being moved as they always did.
+  const moving = row.move_id ? { moving: true } : {};
   return row.environment_of && parent
-    ? { id: row.id, folderId: parent.folder_id, parentId: parent.id, ...trashed }
-    : { id: row.id, folderId: row.folder_id, ...trashed };
+    ? { id: row.id, folderId: parent.folder_id, parentId: parent.id, ...trashed, ...moving }
+    : { id: row.id, folderId: row.folder_id, ...trashed, ...moving };
 }
 
 /**
@@ -88,6 +90,7 @@ export async function projectRef(projectId: string): Promise<ProjectRef | null> 
       "projects.folder_id",
       "projects.environment_of",
       "projects.trashed_at",
+      "projects.move_id",
       "parent.id as parent_id",
       "parent.folder_id as parent_folder_id",
     ])
@@ -112,6 +115,7 @@ export async function serviceRef(serviceId: string): Promise<ServiceRef | null> 
       "projects.folder_id as project_folder_id",
       "projects.environment_of as project_environment_of",
       "projects.trashed_at as project_trashed_at",
+      "projects.move_id as project_move_id",
       "parent.id as parent_id",
       "parent.folder_id as parent_folder_id",
     ])
@@ -128,6 +132,8 @@ export async function serviceRef(serviceId: string): Promise<ServiceRef | null> 
             folder_id: row.project_folder_id ?? null,
             environment_of: row.project_environment_of ?? null,
             trashed_at: row.project_trashed_at ?? null,
+            // A database moves with its project: the guard reads it from there.
+            move_id: row.project_move_id ?? null,
           },
           row.parent_id ? { id: row.parent_id, folder_id: row.parent_folder_id ?? null } : null
         )

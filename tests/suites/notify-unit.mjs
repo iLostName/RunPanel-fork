@@ -222,6 +222,11 @@ export async function run({ repoRoot }) {
     // An environment's and its databases' names are their owner's, an engine's error is its own.
     { key: "data-copy.finished", name: p, environment: "staging", ok: false, source: p, target: p, outcome: null, error: p, projectId: p },
     { key: "data-copy.finished", name: p, environment: "preview", ok: true, source: p, target: p, outcome: p, error: null, projectId: p },
+    // A move names the project and the servers, and says why it stopped in the panel's words.
+    { key: "project.moved", outcome: "done", name: p, from: p, to: p, downtimeMs: 360_000, records: [], error: null, projectId: p },
+    { key: "project.moved", outcome: "dns", name: p, from: p, to: p, downtimeMs: null, records: [p, p], error: null, projectId: p },
+    { key: "project.moved", outcome: "aborted", name: p, from: p, to: p, downtimeMs: null, records: [p], error: p, projectId: p },
+    { key: "project.moved", outcome: "paused", name: p, from: p, to: p, downtimeMs: null, records: [], error: p, projectId: p },
   ];
 
   const balanced = (s) => {

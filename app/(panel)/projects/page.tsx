@@ -48,6 +48,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ENVIRONMENT_LABEL } from "@/lib/environments";
 import { displayStatus } from "@/lib/status";
 import { TrashLink } from "@/components/trash/TrashLink";
+import { incomingLabel } from "@/lib/project-move";
 
 interface Project {
   id: string;
@@ -69,6 +70,8 @@ interface Project {
   permission?: Access;
   /** A last known copy: the server holding it did not answer. */
   unreachable?: boolean;
+  /** A move to another server under way (lib/project-move.ts); absent from older servers. */
+  move?: { direction: "out" | "in"; memberName: string } | null;
 }
 
 interface Folder extends FolderLike {
@@ -121,6 +124,11 @@ const ProjectRow = memo(function ProjectRow({
           {project.environment && (
             <Badge tone="accent" icon="solar:test-tube-linear">
               {ENVIRONMENT_LABEL[project.environment]}
+            </Badge>
+          )}
+          {project.move && (
+            <Badge tone="accent" icon="solar:server-2-linear">
+              {project.move.direction === "in" ? incomingLabel(project.move.memberName) : `In trasloco verso «${project.move.memberName}»`}
             </Badge>
           )}
           {folderName !== undefined && <FolderChip name={folderName} hue={hue} />}

@@ -95,6 +95,18 @@ export async function register() {
   await reconcileDataCopies().catch((err) => {
     console.error("[data-copy] Recovery failed:", err instanceof Error ? err.message : err);
   });
+  // A move to another server of the cluster this process was in the middle
+  // of: paused, never resumed by itself — a person decides — and inside its
+  // maintenance window taken back after ten minutes nobody decided in. Not
+  // behind the flag: a move left `running` would hold its project for ever.
+  const { reconcileMoves } = await import("./services/project-move");
+  await reconcileMoves()
+    .then(({ paused, interrupted }) => {
+      if (paused + interrupted > 0) console.log(`[move] ${paused} traslochi in pausa, ${interrupted} lavori interrotti dal riavvio`);
+    })
+    .catch((err) => {
+      console.error("[move] Recovery failed:", err instanceof Error ? err.message : err);
+    });
 
   // Runs of scheduled tasks that were in flight when this process stopped. Not
   // behind the flag: a row left `running` would refuse every later run of its
