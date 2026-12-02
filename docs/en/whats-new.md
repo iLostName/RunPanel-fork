@@ -126,6 +126,8 @@ Alerts by email, Telegram, Discord, Slack, ntfy or a signed webhook: each channe
 
 **Buttons on push notifications, new**: a project that stopped, an app that does not answer or runs high on CPU or memory carry **Riavvia** and **Apri**; a failed deploy **Rollback** and **Apri**; a push the CI held back **Deploy comunque**. **Riavvia** acts without opening the panel and the notification says how it went; **Rollback** opens the project with the question "Tornare a abc1234?" already open. Only whoever may use a button sees it; it works for an hour and once, and it needs the session of the device's account too. In Chrome and Edge; Safari and Firefox show no buttons. See [Acting from a notification](notifications.md#acting-from-a-notification).
 
+**The Telegram bot answers, new** (off by default): with **Comandi e bottoni** on in the Telegram channel, the bot puts the same buttons under alerts and answers `/stato`, `/log`, `/deploy` and `/riavvia` in private, after a confirmation where it matters and always with the permissions of whoever writes. Each person links their own account from **Account › Telegram**, with a link or a QR code; to anyone not linked the bot only says "Non ti conosco". The panel listens with long polling, so no public address is needed; one channel per server, and a different bot for each server of a cluster. See [The Telegram bot](notifications.md#the-telegram-bot-commands-and-buttons).
+
 ## Account and security
 
 - **Two-step sign-in** with an authenticator app and recovery codes, "remember this device", sessions listed and closable.

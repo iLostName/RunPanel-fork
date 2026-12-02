@@ -63,6 +63,31 @@ On **push notifications** the buttons show in Chrome and Edge, on a computer and
 
 A button works for 60 minutes and once, and belongs to the device's account: it needs that account's session too, so whoever reads the lock screen cannot use it. The permission is checked when you press it, not when the notification left. From notifications each person takes at most 10 actions every 10 minutes. In the activity log a restart or a deploy made this way is the usual one, with your name and "da una notifica push".
 
+### The Telegram bot: commands and buttons
+
+A Telegram channel can also listen: in its dialog turn on **Comandi e bottoni**. The bot answers only whoever linked their own account, and each person can do from the bot only what they can do in the panel. Under the switch is its state: "In ascolto · ultimo contatto 12 s fa", or why it is not listening.
+
+- **One channel per server.** The panel asks Telegram for the bot's messages by keeping a request open (long polling): as for alerts, no address reachable from the internet is needed. With the switch off, the panel asks Telegram nothing. With it on, **Rileva** shows the chats that wrote to the bot since it has been listening.
+- **Linking.** In **Account › Telegram** press **Collega**: a link `t.me/<bot>?start=…` and its QR code appear, valid for 10 minutes. In Telegram press **Start**, and the page turns into "Collegato come @mario". You unlink from the same section, by writing /scollega to the bot, or whoever manages users does it from the user's page.
+- **The buttons under alerts** of the channel, in the same cases as push notifications: **🔄 Riavvia**, **⏪ Torna a abc1234**, **🚀 Deploy comunque** and **Apri**, which is there only with the panel's public address (**Impostazioni › Generale**). **Riavvia** acts at once: under the alert appears "⏳ Riavvio di shop chiesto da @mario", then "✅ shop è di nuovo attivo". **Torna a…** and **Deploy comunque** ask whoever pressed first, and only they can answer: "Sì, torna indietro" or "Annulla", for 2 minutes. In a group whoever presses decides, with their own permissions, and a refusal is shown to them alone. A message joining several alerts has **Apri** only.
+- **The commands**, only in a private chat with the bot; in a group it answers "Scrivimi in privato", since everybody would read the answer.
+
+| Command | What it does |
+|---|---|
+| `/stato` | How many projects are running, stopped and in error among those you see, and the ones in error by name. With the Monitor permission also the server's CPU, memory and disk |
+| `/log shop` | The last 20 lines of the app's log, for whoever may read the project |
+| `/deploy shop` | A deploy, after a confirmation. The bot follows it and says how it ended |
+| `/riavvia shop` | A restart, after a confirmation |
+| `/scollega` | The bot forgets this Telegram account |
+
+A name matching several projects makes you choose with buttons; a project you cannot see is "Progetto non trovato", as in the panel. To whoever has not linked an account the bot answers "Non ti conosco", once an hour, then stays silent. A button already used or expired does nothing and says what to write instead, for instance "scrivi /riavvia shop".
+
+Each person sends the bot at most 20 messages or buttons a minute, and takes at most 10 actions every 10 minutes, push notifications included. In the activity log: who turned the commands on and off, who linked and unlinked, and every restart or deploy with the name of whoever asked and "da Telegram (@mario)".
+
+**Logs on Telegram.** The bot takes out of the lines the values of the project's variables and the passwords of its linked databases, but a secret the app prints in another form stays: keep it in mind before asking for /log. Answers go only to the private chat of whoever asked.
+
+**With several servers** each server has its own channels and its own bot, which acts on that server's projects. Use a different bot for each server: the same bot on two servers fights over the messages, and the channel says so, "Questo bot riceve già i comandi altrove: spegnili lì o usa un bot diverso per questo server". The panel never removes a webhook set on the bot by itself.
+
 ## Channels
 
 In **Impostazioni › Generale › Notifiche**, for the owner and whoever holds the **Notifications** permission. A channel receives the events it asked for about *every* project on the server: holding the permission means reading what the panel says about all of them.

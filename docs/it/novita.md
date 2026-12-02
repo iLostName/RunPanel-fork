@@ -126,6 +126,8 @@ Avvisi via email, Telegram, Discord, Slack, ntfy o webhook firmato: per ogni can
 
 **Bottoni sulle notifiche push, novità**: un progetto fermo, un'app che non risponde o con CPU o memoria alta portano **Riavvia** e **Apri**; un deploy fallito **Rollback** e **Apri**; un push fermato dalla CI **Deploy comunque**. **Riavvia** agisce senza aprire il pannello e la notifica dice come è andata; **Rollback** apre il progetto con la domanda «Tornare a abc1234?» già aperta. I bottoni li vede solo chi può usarli, valgono un'ora e una volta sola, e servono anche la sessione dell'account del dispositivo. Con Chrome ed Edge; Safari e Firefox non mostrano bottoni. Vedi [Agire da una notifica](notifications.md#agire-da-una-notifica).
 
+**Il bot Telegram risponde, novità** (spento di serie): con **Comandi e bottoni** acceso nel canale Telegram, il bot mette gli stessi bottoni sotto gli avvisi e risponde in privato a `/stato`, `/log`, `/deploy` e `/riavvia`, dopo una conferma dove serve e sempre con i permessi di chi scrive. Ognuno collega il proprio account da **Account › Telegram**, con un link o un QR; a chi non è collegato il bot dice solo «Non ti conosco». Il pannello ascolta con il long polling, quindi non serve un indirizzo pubblico; un canale per server, e un bot diverso per ogni server del cluster. Vedi [Il bot Telegram](notifications.md#il-bot-telegram-comandi-e-bottoni).
+
 ## Account e sicurezza
 
 - **Verifica in due passaggi** con app di autenticazione e codici di recupero, «ricorda questo dispositivo», sessioni visibili e chiudibili.

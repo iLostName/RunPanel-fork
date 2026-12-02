@@ -132,7 +132,7 @@ In a project's or service's settings, whoever manages users sees the accounts th
 
 ## Revoking
 
-Removing a grant, disabling or deleting an account, closing a session: it takes effect at once, and that user's open streams and shells close. Disabling an account signs it out of every device.
+Removing a grant, disabling or deleting an account, closing a session: it takes effect at once, and that user's open streams and shells close. Disabling an account signs it out of every device. A disabled account does nothing from the [Telegram bot](notifications.md#the-telegram-bot-commands-and-buttons) either; whoever manages users can also unlink it from the bot, on the account's page, with **Scollega da Telegram**.
 
 ## Activity log
 

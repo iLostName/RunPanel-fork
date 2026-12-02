@@ -132,7 +132,7 @@ Nelle impostazioni di un progetto o di un servizio, chi gestisce gli utenti vede
 
 ## Revoca
 
-Togliere un accesso, disattivare o eliminare un account, chiudere una sessione: ha effetto subito, e gli stream e le shell aperti di quell'utente si chiudono. Disattivare un account lo disconnette da ogni dispositivo.
+Togliere un accesso, disattivare o eliminare un account, chiudere una sessione: ha effetto subito, e gli stream e le shell aperti di quell'utente si chiudono. Disattivare un account lo disconnette da ogni dispositivo. Un account disattivato non fa più niente nemmeno dal [bot Telegram](notifications.md#il-bot-telegram-comandi-e-bottoni); chi gestisce gli utenti può anche scollegarlo dal bot, dalla pagina dell'account, con **Scollega da Telegram**.
 
 ## Registro attività
 
