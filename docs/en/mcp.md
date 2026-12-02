@@ -91,4 +91,5 @@ Signing in, two-step verification and the token management are not in it: they o
 
 - Live streams (SSE) and binary downloads cannot be read over MCP: to follow a deploy, poll `get_deployment`.
 - The ZIP upload and the browser's `/api/nodes/…` forward do not accept tokens.
+- **Deleting moves to the trash.** `DELETE /api/projects/{id}` and `DELETE /api/services/{id}` no longer delete at once: they move to the [trash](operations.md#the-trash) for 7 days and answer `{ success, trashed: true, trashId, purgeAfter, … }`. `POST /api/trash/{trashId}/restore` puts everything back as it was (202, then poll `GET /api/trash/{trashId}`). A script that must free the room at once uses `?permanent=1&confirm=<name>`, the delete of before — but only from a browser session: with a token, and so through MCP, deleting for good and emptying the trash answer 403 `browser_only`. An assistant moves to the trash and restores; it never destroys.
 - A server with the **node** role mints no tokens: use those of the panel that manages it.

@@ -33,7 +33,7 @@ The port is published on every interface. To limit it to certain addresses, at c
 
 ## The database page
 
-The same header as the project page (name renamed in place, status, Avvia/Riavvia/Ferma with a confirmation) and tabs: **Panoramica** (state, who uses it and which variable it receives), **Connessione** (connection), **Console**, **Database interni** (inner databases), **Backup**, **Impostazioni** (scheduled restart, mounts, permissions and deletion, which asks for the name to be typed when it deletes the data too). On creation the name is proposed from the project (`my-site-db`, `my-site-cache` for Redis and Valkey) and the port is the first free one on the server, already checked; port, user, password and networks are under **Avanzate**.
+The same header as the project page (name renamed in place, status, Avvia/Riavvia/Ferma with a confirmation) and tabs: **Panoramica** (state, who uses it and which variable it receives), **Connessione** (connection), **Console**, **Database interni** (inner databases), **Backup**, **Impostazioni** (scheduled restart, mounts, permissions and deletion: **Sposta nel cestino** (move to the trash), or **Elimina subito per sempre** (delete now, for good) with the name to type; see [The trash](operations.md#the-trash)). On creation the name is proposed from the project (`my-site-db`, `my-site-cache` for Redis and Valkey) and the port is the first free one on the server, already checked; port, user, password and networks are under **Avanzate**.
 
 ## The console
 
@@ -72,7 +72,9 @@ The service page shows the URL from each point of view and which one is injected
 
 A service can also be **standalone**, with no project: it injects nothing.
 
-**Deleting the project does not delete its services.** They stay standalone, with container and data, in the project's folder. The delete dialog lists them: each can be deleted on its own, choosing whether to keep the volume, or a tick (off by default) deletes them all with the project, volumes included. **Rimuovi app** (remove app) removes only the app and leaves project and services.
+**Deleting the project does not delete its services.** They stay standalone, with container and data, in the project's folder. The delete dialog lists them: each can go to the trash on its own, choosing whether its volume goes too when it is deleted for good, or a tick (off by default) sends them to the trash with the project. **Rimuovi app** (remove app) removes only the app and leaves project and services.
+
+**A database in the trash** stops and keeps its container, volume, name and port for 7 days; meanwhile its project no longer receives its variable from its next start, as if it had been deleted. A new database with the same name is refused with «C'è un database con questo nome nel cestino: ripristinalo o eliminalo per sempre». **Ripristina** (restore) starts it again if it was running; if another database of the project took its variable meanwhile, it comes back linked without it, and the outcome says so. See [The trash](operations.md#the-trash).
 
 ## Folders shared with the host
 

@@ -31,7 +31,7 @@ The role is changed from **Impostazioni › Server collegati** and applies every
 
 A page's server is part of its address (`?server=…`): a link to a project on "or" always opens on "or", whoever opens it. The selector top right (in the menu, on a phone) changes that parameter.
 
-- **Lists of every server.** **Panoramica** (overview), **Progetti**, **Servizi**, **Backup**, **Monitor**, **Diagnostica**, **Sicurezza** and **Aggiornamenti** show every server at once, each row with its server's name; the "Tutti i server" filter narrows them to one. A server that does not answer shows as unreachable and never blocks the list.
+- **Lists of every server.** **Panoramica** (overview), **Progetti**, **Servizi**, **Backup**, **Monitor**, **Diagnostica**, **Sicurezza**, **Aggiornamenti** and **Cestino** (trash) show every server at once, each row with its server's name; the "Tutti i server" filter narrows them to one. A server that does not answer shows as unreachable and never blocks the list.
 - **Overview.** One card per server with CPU, memory, disk, Docker, version, running projects and warnings (disk nearly full, different version, things to fix, update available). Below, the folders, shared by every server, then what each server keeps outside them. The same cards are on **Impostazioni › Server collegati**.
 - **Folders.** A folder belongs to every server: it holds projects and services of any server, each with its server's name. It is created, renamed and deleted from any panel; a project's server remembers where it is filed, so the choice stays when the panel changes or restarts. When a server does not answer, its projects stay in their folder as **Non raggiungibile** (unreachable), with the last data this panel saw for this account: they cannot be opened or moved until the server is back. Deleting a folder puts its content back outside on every server; a server that is off does so when it returns.
 - **Actions.** Starting a service, running a backup, downloading an archive, applying a diagnostics fix or updating a server always go to the row's server.
@@ -40,6 +40,8 @@ A page's server is part of its address (`?server=…`): a link to a project on "
 - The **command palette** (Ctrl+K) searches projects and services on every server, **notifications** sent to a channel start with the name of the server that sent them, and the update banner says which server has one.
 
 Permissions are the account's on the other server too: whoever may read a project reads it wherever it lives.
+
+Each server has its own [trash](operations.md#the-trash) and its own clean-up: a deleted project waits in the trash of its server, and is restored or deleted for good there, through this panel too. A delete for good forwarded to another server goes through only when it starts from a browser: a server on an older release of the panel does not say so, and the other refuses it until it is updated.
 
 These stay with the panel you are using, whatever server is selected: **Accessi › Utenti**, your own account and sessions, the accent colour and the page refresh rate.
 

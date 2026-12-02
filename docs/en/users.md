@@ -103,6 +103,8 @@ The **Terminale e console** switch, from Operatore up, opens a shell in containe
 
 The highest level among the grants that concern an item applies. A grant on a folder also covers what is added to it later, and a service linked to a project follows the project's access. There are no deny rules: to remove access you remove the row. Someone who cannot see a project gets "not found", as if it did not exist.
 
+A project or a database in the [trash](operations.md#the-trash) keeps its grants until it is deleted for good: whoever could see it is told it is in the trash, and with manage restores it or deletes it for good; whoever could not still gets "not found". Deleting for good happens only from a browser, and **Svuota il cestino** (empty the trash) only for the owner.
+
 With several servers a grant can point at a project or service on any server: in the editor every item has the server's name next to it.
 
 ### Panel permissions

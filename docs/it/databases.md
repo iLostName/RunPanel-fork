@@ -33,7 +33,7 @@ La porta viene pubblicata su tutte le interfacce. Per limitarla a certi indirizz
 
 ## La pagina del database
 
-Stesso header della pagina progetto (nome rinominabile sul posto, stato, Avvia/Riavvia/Ferma con conferma) e schede: **Panoramica** (stato, chi lo usa e quale variabile riceve), **Connessione**, **Console**, **Database interni**, **Backup**, **Impostazioni** (riavvio pianificato, cartelle montate, permessi ed eliminazione, che chiede di scrivere il nome quando cancella anche i dati).
+Stesso header della pagina progetto (nome rinominabile sul posto, stato, Avvia/Riavvia/Ferma con conferma) e schede: **Panoramica** (stato, chi lo usa e quale variabile riceve), **Connessione**, **Console**, **Database interni**, **Backup**, **Impostazioni** (riavvio pianificato, cartelle montate, permessi ed eliminazione: **Sposta nel cestino**, oppure **Elimina subito per sempre** con il nome da scrivere; vedi [Il cestino](operations.md#il-cestino)).
 
 ## La console
 
@@ -72,7 +72,9 @@ La pagina del servizio mostra la URL per ogni punto di vista e quale viene iniet
 
 Un servizio può anche essere **autonomo**, senza progetto: non inietta niente.
 
-**Eliminare il progetto non elimina i suoi servizi.** Restano autonomi, con container e dati, nella cartella del progetto. La finestra di eliminazione li elenca: ognuno si elimina a parte scegliendo se tenere il volume, oppure una spunta (spenta di default) li elimina tutti con il progetto, volumi compresi. **Rimuovi app** toglie solo l'app e lascia progetto e servizi.
+**Eliminare il progetto non elimina i suoi servizi.** Restano autonomi, con container e dati, nella cartella del progetto. La finestra di eliminazione li elenca: ognuno va nel cestino a parte, scegliendo se quando si elimina per sempre se ne va anche il volume, oppure una spunta (spenta di default) li manda nel cestino con il progetto. **Rimuovi app** toglie solo l'app e lascia progetto e servizi.
+
+**Un database nel cestino** si ferma e tiene container, volume, nome e porta per 7 giorni; intanto il suo progetto non riceve più la sua variabile dal prossimo avvio, come se fosse stato eliminato. Un database nuovo con lo stesso nome viene rifiutato con «C'è un database con questo nome nel cestino: ripristinalo o eliminalo per sempre». **Ripristina** lo riavvia se era acceso; se intanto un altro database del progetto ha preso la sua variabile, torna collegato senza, e l'esito lo dice. Vedi [Il cestino](operations.md#il-cestino).
 
 ## Cartelle condivise con l'host
 

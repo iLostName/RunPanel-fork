@@ -46,6 +46,8 @@ Confermando, quel commit esatto viene distribuito in produzione con il deploy de
 
 Eliminare lo staging (Impostazioni › Zona pericolosa) non tocca la produzione. La produzione non si può eliminare finché ha ambienti: il dialog li elenca e chiede di spuntare una casella per eliminarli insieme (`DELETE /api/projects/{id}?environments=delete`).
 
+Eliminare porta nel [cestino](operations.md#il-cestino): la produzione ci va con il suo staging, nella stessa voce, e **Ripristina** li riporta insieme; uno staging già nel cestino da solo entra nella voce della produzione. Le anteprime invece si eliminano davvero, come prima, e tornano al prossimo push. Finché uno staging è nel cestino ne tiene il posto: per crearne uno nuovo va prima ripristinato o eliminato per sempre.
+
 ## Anteprime delle pull request
 
 ### Attivarle

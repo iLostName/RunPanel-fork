@@ -46,6 +46,8 @@ Confirming deploys that exact commit on production through production's own depl
 
 Deleting staging (Impostazioni › Zona pericolosa) never touches production. Production cannot be deleted while it has environments: the dialog lists them and asks for a box to be ticked to delete them together (`DELETE /api/projects/{id}?environments=delete`).
 
+Deleting puts them in the [trash](operations.md#the-trash): production goes there with its staging, in the same entry, and **Ripristina** brings them back together; a staging already in the trash on its own joins production's entry. Previews are deleted for real instead, as before, and come back with the next push. While a staging is in the trash it holds its place: to create a new one, restore it or delete it for good first.
+
 ## Pull request previews
 
 ### Turning them on

@@ -31,7 +31,7 @@ Il ruolo si cambia da **Impostazioni › Server collegati** e vale per tutti. Un
 
 Il server di una pagina sta nel suo indirizzo (`?server=…`): un link a un progetto di or apre sempre or, chiunque lo apra. Il selettore in alto a destra (nel menu, su telefono) cambia quel parametro.
 
-- **Liste di tutti i server.** **Panoramica**, **Progetti**, **Servizi**, **Backup**, **Monitor**, **Diagnostica**, **Sicurezza** e **Aggiornamenti** mostrano tutti i server insieme, ogni riga con il nome del suo server; il filtro "Tutti i server" li restringe a uno. Un server che non risponde compare come "non raggiungibile" e non blocca la lista.
+- **Liste di tutti i server.** **Panoramica**, **Progetti**, **Servizi**, **Backup**, **Monitor**, **Diagnostica**, **Sicurezza**, **Aggiornamenti** e **Cestino** mostrano tutti i server insieme, ogni riga con il nome del suo server; il filtro "Tutti i server" li restringe a uno. Un server che non risponde compare come "non raggiungibile" e non blocca la lista.
 - **Panoramica.** Una scheda per server con CPU, memoria, disco, Docker, versione, progetti attivi e avvisi (disco quasi pieno, versione diversa, cose da sistemare, aggiornamento disponibile). Sotto, le cartelle, comuni a tutti i server, e poi quello che ogni server tiene fuori dalle cartelle. Le stesse schede sono in **Impostazioni › Server collegati**.
 - **Cartelle.** Una cartella vale per tutti i server: contiene progetti e servizi di qualunque server, ognuno con il nome del suo. Si crea, si rinomina e si elimina da qualunque pannello; il server di un progetto ricorda dove è archiviato, quindi la scelta resta anche se il pannello cambia o si riavvia. Se un server non risponde, i suoi progetti restano nella loro cartella come **Non raggiungibile**, con gli ultimi dati visti da questo pannello e per questo account: non si aprono e non si spostano finché il server non torna. Eliminare una cartella riporta fuori il contenuto su ogni server; un server spento lo fa quando torna.
 - **Azioni.** Avviare un servizio, eseguire un backup, scaricare un archivio, applicare una correzione della diagnostica o aggiornare un server partono sempre dal server della riga.
@@ -40,6 +40,8 @@ Il server di una pagina sta nel suo indirizzo (`?server=…`): un link a un prog
 - **Palette dei comandi** (Ctrl+K) cerca progetti e servizi su tutti i server, le **notifiche** inviate a un canale iniziano con il nome del server che le manda, e il banner degli aggiornamenti dice su quale server ce n'è uno.
 
 I permessi sono quelli dell'account anche sull'altro server: chi può leggere un progetto lo legge ovunque esso stia.
+
+Ogni server ha il suo [cestino](operations.md#il-cestino) e la sua pulizia: un progetto eliminato resta nel cestino del suo server, e si ripristina o si elimina per sempre da lì, anche attraverso questo pannello. L'eliminazione per sempre inoltrata a un altro server passa solo se parte da un browser: un server con una versione precedente del pannello non lo dice, e l'altro la rifiuta finché non viene aggiornato.
 
 Restano del pannello che stai usando, qualunque server sia selezionato: **Accessi › Utenti**, il tuo account e le sessioni, il colore d'accento e la frequenza di aggiornamento delle pagine.
 

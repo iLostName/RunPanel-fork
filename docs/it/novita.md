@@ -93,6 +93,12 @@ In **Impostazioni › Badge e link** di ogni progetto si accendono due badge da 
 
 In **Database › Nuovo**, sotto **Altri motori**, ci sono due motori in più: **MariaDB**, compatibile con MySQL, e **Valkey**, compatibile con Redis e open source con licenza BSD. L'app riceve la stessa variabile di sempre (`DATABASE_URL` o `REDIS_URL`), e Console, Dati, Database interni e Backup funzionano come per MySQL e Redis. Un backup di Redis fino alla 7.2 si ripristina anche in un Valkey. Se torni a una versione precedente del pannello, i volumi di un MariaDB o di un Valkey senza progetto compaiono come orfani in **Spazio disco**: non eliminarli. Vedi [MariaDB e Valkey](databases.md#mariadb-e-valkey).
 
+## Il cestino
+
+**Eliminare un progetto o un database ora lo mette nel cestino** per 7 giorni: si ferma e sparisce dalle liste e da nginx, ma codice, dati, volumi e backup restano, e **Ripristina** lo rimette com'era con un clic (impostazioni, indirizzi ancora liberi, database, l'app riaccesa se lo era). Subito dopo l'eliminazione compare **Annulla**. Dopo 7 giorni si elimina per sempre da solo, e il giorno prima arriva un avviso. **Elimina subito per sempre**, con il nome da scrivere, fa quello che faceva prima l'eliminazione. La pagina **Cestino** si apre dal link «Cestino · 2» in fondo a Progetti e Database, dalla ricerca e da **Spazio disco**. Il nome e la porta restano riservati finché è nel cestino; gli indirizzi si liberano subito. Vedi [Il cestino](operations.md#il-cestino).
+
+**Per chi usa l'API o l'MCP**: `DELETE /api/projects/{id}` e `DELETE /api/services/{id}` **non eliminano più subito**, mettono nel cestino e rispondono con `trashed: true`, `trashId` e `purgeAfter` (la data in cui si elimina per sempre). Per l'eliminazione di prima serve `?permanent=1&confirm=<nome>`, e solo da una sessione del browser: con un token, e quindi via MCP, risponde 403. Un progetto nel cestino risponde 410 con `code: "in_trash"` a ogni altra richiesta. Uno script che eliminava per liberare spazio deve ora svuotare il cestino dal pannello, o aspettare i 7 giorni. Vedi [MCP e API](mcp.md#limiti).
+
 ## Indirizzi e HTTPS
 
 Un indirizzo si aggiunge dalla pagina del progetto: il pannello mostra il record DNS da creare, lo controlla dal vivo e chiede il certificato solo quando il DNS è pronto. Ogni indirizzo mostra lo stato del certificato; il dominio può portarsi dietro il suo `www`. Vedi [Domini](domains.md).
