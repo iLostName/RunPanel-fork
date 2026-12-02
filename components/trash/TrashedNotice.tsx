@@ -42,7 +42,7 @@ export function TrashedNotice({
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(apiFor(`/api/${kind === "project" ? "projects" : "services"}/${id}`), { signal: controller.signal })
+    void fetch(apiFor(`/api/${kind === "project" ? "projects" : "services"}/${id}`), { signal: controller.signal, cache: "no-store" })
       .then(async (res) => (res.status === 410 ? ((await res.json()) as { trash?: Notice | null }) : null))
       .then((body) => {
         if (body?.trash) setNotice(body.trash);

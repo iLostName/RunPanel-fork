@@ -131,7 +131,9 @@ async function inTrash(kind: TrashKind, id: string, access: Access): Promise<Nex
       code: IN_TRASH_CODE,
       trash: notice ? { ...notice, canRestore: satisfies(access, (kind === "project" ? PROJECT_ACTIONS : SERVICE_ACTIONS).trash) } : null,
     },
-    { status: 410 }
+    // Never kept by a browser: «Gone» is cacheable by default, and a page
+    // asking again right after its restore must not get the old answer.
+    { status: 410, headers: { "Cache-Control": "no-store" } }
   );
 }
 
