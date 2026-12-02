@@ -500,7 +500,7 @@ export function MetricChart({
                 ))}
                 {readout.extra && <p className="text-muted">{readout.extra}</p>}
                 {readout.marks && (
-                  <div className="border-border mt-1 max-w-[16rem] space-y-0.5 border-t pt-1 whitespace-normal">
+                  <div className="border-border mt-1 w-max max-w-[16rem] space-y-0.5 border-t pt-1 whitespace-normal">
                     {groupTitle(readout.marks) && <p className="text-muted">{groupTitle(readout.marks)}</p>}
                     {markRows.map((mark, i) => (
                       <p key={`${mark.deploymentId ?? mark.at}-${i}`} className="text-foreground flex items-start gap-1.5">
