@@ -70,6 +70,19 @@ export class MemoryRateLimit {
     return !window || now - window.start >= this.windowMs || now < window.start || window.count < this.max;
   }
 
+  /**
+   * Give back one request counted for `key` at `at`, once it turned out to be
+   * one the limit is not for: a caller counted before it could say who it is,
+   * that then did. Nothing when the window it was counted in is over — the
+   * one running now never counted it — or when there is nothing to give back.
+   */
+  refund(key: string, at: number): void {
+    const window = this.windows.get(key);
+    if (!window || window.count === 0) return;
+    if (at < window.start || at - window.start >= this.windowMs) return;
+    window.count--;
+  }
+
   /** Forget a key: a token replaced, a check deleted. */
   reset(key: string): void {
     this.windows.delete(key);
