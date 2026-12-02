@@ -212,6 +212,19 @@ export async function run({ base, repoRoot }) {
       (answer.result?.content?.[0]?.text ?? "").startsWith("HTTP 200") && (await reveals()).length === log.length + 1,
       JSON.stringify(answer).slice(0, 200)
     );
+    const merge = await fetch(`${base}/api/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${full}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "set_project_env", arguments: { projectId, set: { DA_MCP: "1" } } } }),
+    });
+    const merged = await merge.json().catch(() => ({}));
+    r.check(
+      "set_project_env reads the values only to merge, inside the panel: no reveal recorded",
+      (merged.result?.content?.[0]?.text ?? "").startsWith("HTTP 200") && (await panelValues()).some((v) => v.key === "DA_MCP") && (await reveals()).length === log.length + 1,
+      JSON.stringify(merged).slice(0, 200)
+    );
+    await fetch(`${base}${env}?reveal=true`, { headers: { authorization: `Bearer ${full}`, "x-runpanel-internal-read": "0".repeat(64) } });
+    r.check("a client cannot pass its own read for one", (await reveals()).length === log.length + 2);
 
     // --- who may not ----------------------------------------------------------------------------------
     res = await owner.call("/api/users", json("POST", { email: "lettore@runpanel.test", hours: 1 }));

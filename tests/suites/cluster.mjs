@@ -487,6 +487,41 @@ export async function run({ base, repoRoot }) {
       JSON.stringify(revealsOnB).slice(0, 300)
     );
 
+    // What only a browser may do stays so on another server: through the
+    // forward and through MCP's `server`, never through a token.
+    reply = await withToken(fullToken, `${forward}/users/${opsId}/two-factor`, { method: "DELETE" });
+    r.check("the forward refuses a token another user's two-step sign-in", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    reply = await withToken(fullToken, `${forward}/account/telegram`, { method: "POST" });
+    r.check("the link to the Telegram bot", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    reply = await withToken(fullToken, `${forward}/projects/${projectId}?permanent=1&confirm=non-il-suo-nome`, { method: "DELETE" });
+    r.check("and deleting for good", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    res = await a.call(`/api/nodes/${memberB.id}/users/${opsId}/two-factor`, { method: "DELETE" });
+    r.check("while a browser still reaches it through /api/nodes", res.status === 409, `${res.status} ${JSON.stringify(res.body)}`);
+    res = await a.call(`/api/nodes/${memberB.id}/account/telegram`, { method: "POST" });
+    r.check("the Telegram link too (no bot listens on B)", res.status === 409, `${res.status} ${JSON.stringify(res.body)}`);
+    const tool = async (name, args) => {
+      const answer = await withToken(fullToken, "/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const body = await answer.json().catch(() => ({}));
+      return body.result?.content?.[0]?.text ?? JSON.stringify(body);
+    };
+    let said = await tool("api_request", { method: "DELETE", path: `/api/users/${opsId}/two-factor`, server: memberB.id });
+    r.check("MCP's server refuses it the same", said.startsWith("HTTP 403") && said.includes("browser_only"), said.slice(0, 200));
+    said = await tool("api_request", { method: "POST", path: "/api/account/telegram", server: memberB.id });
+    r.check("and the Telegram link", said.startsWith("HTTP 403") && said.includes("browser_only"), said.slice(0, 200));
+
+    // MCP on B: reading to merge, inside the panel, is no reveal; reading for the assistant is.
+    const revealsOnBCount = async () => ((await a.call(`/api/nodes/${memberB.id}/audit?action=project.env.reveal&limit=200`)).body?.entries ?? []).length;
+    const beforeMcp = await revealsOnBCount();
+    said = await tool("set_project_env", { projectId, set: { DA_MCP: "1" }, server: memberB.id });
+    r.check("set_project_env saves on B", said.startsWith("HTTP 200"), said.slice(0, 200));
+    r.check("its read to merge is no reveal on B", (await revealsOnBCount()) === beforeMcp);
+    said = await tool("get_project_env", { projectId, reveal: true, server: memberB.id });
+    r.check("get_project_env with reveal on B is", said.startsWith("HTTP 200") && said.includes("segreto-di-b") && (await revealsOnBCount()) === beforeMcp + 1, said.slice(0, 200));
+
     for (const [label, path] of [
       ["the token routes", "api-tokens"],
       ["itself", `cluster/forward/${selfA.id}/projects`],
