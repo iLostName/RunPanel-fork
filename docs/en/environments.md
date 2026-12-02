@@ -8,7 +8,7 @@ A project from GitHub can have **environments**: sibling projects that run its c
 
 - it **follows production's permissions**: whoever may manage production manages its environments, and a grant left on an environment itself counts for nothing ([Users and permissions](users.md));
 - it **inherits production's variables**, under its own;
-- it **never gets production's databases**, unless you pick them explicitly;
+- it **never gets production's databases**, unless you pick them explicitly; it gets their **data** only through [Copia i dati da produzione](#copying-productions-data), anonymised;
 - it **never changes production**: the only way code goes from staging to production is **Promuovi in produzione** (promote to production).
 
 The project page shows the environments as a switch at the top: **Produzione**, **Staging** and one entry per preview (**PR #12**), each with its state. The interface is in Italian; labels are quoted as they appear.
@@ -71,6 +71,34 @@ Settings: how many previews may run at once (default 3), after how many idle day
 
 The project page lists the previews under production's **Panoramica** with number, title, author, commit, state and address, and **Apri**, **Ridistribuisci**, **Ferma**, **Elimina**. Deleting a preview by hand keeps the pull request: its next push makes it again. Turning previews off removes them all.
 
+## Copying production's data
+
+On staging and on every preview, **Altro › Copia i dati da produzione** (or **Copia da produzione** on the overview's *Database collegati* card) brings the real data of one of production's databases into one of the environment's, with the **anonymisation rules** applied while it flows: only data already changed reaches staging. Production is **only read**, never written.
+
+It takes managing production, the **console** on its database (its data is read) and managing the environment's databases (they are replaced).
+
+Four steps:
+
+1. **Da dove a dove** (from where to where): one of production's databases and one of the environment's, of the same engine at the same version or a newer one (a Redis also goes into a Valkey). The destination is always one of the environment's own: never production's or one with no project, and the panel refuses that through the API too. When the environment has none, the dialog offers to create one with the same engine and version. When staging's app still reads production's database through a reference in its Variables, the dialog says so: the copy would change nothing until it is removed.
+2. **Regole** (rules): table, column and what to do. **Email finta** (`u3f9a…@esempio.invalid`: no mail reaches a real customer), **Nome finto** (from a fixed list), **Hash**, **Vuota** (NULL), **Valore fisso**, **Rimuovi righe** (all of them, or those where a column equals or differs from a text). **Suggerisci** proposes the columns that look personal: email, phone, first and last name, address, IBAN, tax code, IP, token, password. The rules belong to production: they apply to staging and to every preview.
+3. **Anteprima** (preview), which writes nothing: how many rows each rule touches, the errors (a column that is gone, «Email finta» on a number, «Vuota» on a NOT NULL column, «Nome finto» on a unique column), the foreign keys removing rows would break, the columns that look personal and stay in clear — to confirm with **Va bene così** — and an estimate: *Circa 1.8 GB, 4–6 minuti. Lo staging resta fermo durante la scrittura.*
+4. **Conferma**: type the environment's name.
+
+The environment's overview follows the copy: **Leggo la produzione → Anonimizzo → Scrivo nello staging → Riavvio lo staging**, with **Annulla la copia**. At the end it says what the rules did: *12.400 email sostituite, 380 righe rimosse.*
+
+How it works:
+
+- **The same value becomes the same fake** in every table and every copy (an HMAC with a key of production's): relations hold, and without the key nothing leads back to the real value. NULLs stay NULL.
+- **A rule changes a whole column**: it does not see personal data inside free text or a JSON. That is why the preview lists the columns that look personal and asks for a confirmation.
+- **All or nothing**: when a copy fails, or is cancelled while it writes, the environment's database is emptied, never left half written. Cancelled before, it stays as it was; once everything is written and checked there is nothing left to cancel. A panel restart halfway through the write empties it too, and the environment's app stays stopped. While a copy runs, its two databases cannot be moved to another project nor deleted.
+- **One copy at a time** per server, never during a restore. The limit is 10 GB, and the disk needs about twice the estimate plus 2 GB free. The temporary files are readable by the panel only, and the one holding the data in clear is deleted as soon as it is read.
+- **MongoDB, Redis and Valkey are copied as they are**: rules do not apply, and the **Copia senza anonimizzazione** box is required. For Redis and Valkey it is not recommended: they often hold users' sessions and tokens. Redis and Valkey are read with `--rdb -`, never making production write anything: a version that does not know it is not copied.
+- **Who sees what**: whoever manages the environment opens the preview; the rows a «Rimuovi righe» condition finds, and the sample values, only whoever also has the console on production's database, since they tell what it holds.
+- **PostgreSQL** checks foreign keys at the end, so removing rows other rows point to blocks the copy already in the preview. **MySQL and MariaDB** would copy them anyway: the preview warns. MySQL and MariaDB do not mix.
+- The rules are in the **project configuration** the backups save: restoring it puts them back.
+
+**Expert mode**: three sample values per rule, before and after (only for whoever has the console on production's database), the dump's commands, the copy's full log (without values), the server's limit in GB.
+
 ## What is not covered yet
 
 - An environment is one level deep: staging and previews of production, not environments of an environment.
@@ -79,4 +107,4 @@ The project page lists the previews under production's **Panoramica** with numbe
 
 ## API
 
-`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `GET/DELETE /api/projects/{id}/previews/env/history`, `GET /api/projects/{id}/previews/env/history/{versionId}`, `POST /api/projects/{id}/previews/env/history/{versionId}/restore`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. Details in the catalogue an MCP client reads ([AI and MCP](mcp.md)).
+`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/POST /api/projects/{id}/data-copy`, `PUT /api/projects/{id}/data-copy/rules`, `POST /api/projects/{id}/data-copy/preview`, `GET/DELETE /api/projects/{id}/data-copy/{copyId}`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `GET/DELETE /api/projects/{id}/previews/env/history`, `GET /api/projects/{id}/previews/env/history/{versionId}`, `POST /api/projects/{id}/previews/env/history/{versionId}/restore`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. Details in the catalogue an MCP client reads ([AI and MCP](mcp.md)).

@@ -8,7 +8,7 @@ Un progetto da GitHub può avere degli **ambienti**: progetti fratelli che esegu
 
 - **segue i permessi della produzione**: chi può gestire la produzione gestisce i suoi ambienti, e un permesso dato sull'ambiente stesso non conta ([Utenti e permessi](users.md));
 - **eredita le variabili della produzione**, sotto le sue;
-- **non riceve mai i database della produzione**, a meno di sceglierli esplicitamente;
+- **non riceve mai i database della produzione**, a meno di sceglierli esplicitamente; i loro **dati** li riceve solo con [Copia i dati da produzione](#copiare-i-dati-della-produzione), anonimizzati;
 - **non cambia mai la produzione**: il codice passa dallo staging alla produzione solo con **Promuovi in produzione**.
 
 La pagina del progetto mostra gli ambienti come un selettore in alto: **Produzione**, **Staging** e una voce per anteprima (**PR #12**), ognuna con il suo stato.
@@ -71,6 +71,34 @@ Impostazioni: quante anteprime possono essere accese insieme (3 di default), dop
 
 La pagina del progetto elenca le anteprime sotto la **Panoramica** della produzione con numero, titolo, autore, commit, stato e indirizzo, e **Apri**, **Ridistribuisci**, **Ferma**, **Elimina**. Eliminare un'anteprima a mano non chiude la pull request: il suo prossimo push la ricrea. Spegnere le anteprime le elimina tutte.
 
+## Copiare i dati della produzione
+
+Sullo staging e su ogni anteprima, **Altro › Copia i dati da produzione** (o **Copia da produzione** nella scheda *Database collegati* della Panoramica) porta i dati veri di un database della produzione in un database dell'ambiente, con le **regole di anonimizzazione** applicate mentre passano: nello staging arrivano solo dati già cambiati. La produzione viene **solo letta**, mai scritta.
+
+Serve poter gestire la produzione, la **console** sul suo database (si leggono i suoi dati) e poter gestire i database dell'ambiente (vengono sostituiti).
+
+Quattro passi:
+
+1. **Da dove a dove**: un database della produzione e uno dell'ambiente, dello stesso tipo e alla stessa versione o più nuova (un Redis va anche in un Valkey). La destinazione è sempre un database dell'ambiente: mai uno della produzione o senza progetto, e il pannello lo rifiuta anche via API. Se l'ambiente non ne ha uno, il dialog propone di crearlo con lo stesso motore e la stessa versione. Se l'app dello staging legge ancora il database della produzione con un riferimento nelle Variabili, il dialog lo dice: la copia non cambierebbe niente finché non lo togli.
+2. **Regole**: tabella, colonna e cosa fare. **Email finta** (`u3f9a…@esempio.invalid`: nessuna email arriva a un cliente vero), **Nome finto** (da un elenco fisso), **Hash**, **Vuota**, **Valore fisso**, **Rimuovi righe** (tutte, o quelle dove una colonna è uguale o diversa da un testo). **Suggerisci** propone le colonne che sembrano personali: email, telefono, nome, cognome, indirizzo, IBAN, codice fiscale, IP, token, password. Le regole sono della produzione: valgono per lo staging e per tutte le anteprime.
+3. **Anteprima**, che non scrive niente: quante righe tocca ogni regola, gli errori (una colonna che non c'è più, «Email finta» su un numero, «Vuota» su una colonna NOT NULL, «Nome finto» su una colonna unica), le chiavi esterne che si romperebbero rimuovendo righe, le colonne che sembrano personali e restano in chiaro — da confermare con **Va bene così** — e una stima: *Circa 1.8 GB, 4–6 minuti. Lo staging resta fermo durante la scrittura.*
+4. **Conferma**: si scrive il nome dell'ambiente.
+
+La Panoramica dell'ambiente segue la copia: **Leggo la produzione → Anonimizzo → Scrivo nello staging → Riavvio lo staging**, con **Annulla la copia**. Alla fine dice cosa hanno fatto le regole: *12.400 email sostituite, 380 righe rimosse.*
+
+Come funziona:
+
+- **Lo stesso valore diventa lo stesso finto** in ogni tabella e in ogni copia (un HMAC con una chiave della produzione): le relazioni reggono, e senza la chiave non si torna al valore vero. I valori vuoti (NULL) restano vuoti.
+- **Una regola cambia una colonna intera**: un testo libero o un JSON che contiene dati personali non lo vede. Per questo l'anteprima elenca le colonne che sembrano personali e chiede conferma.
+- **O tutto o niente**: se la copia non riesce o la annulli mentre scrive, il database dell'ambiente viene svuotato, mai lasciato a metà. Se la annulli prima, resta com'era; quando è già tutto scritto e controllato non c'è più niente da annullare. Anche un riavvio del pannello a metà scrittura lo svuota, e l'app dell'ambiente resta ferma. Finché la copia è in corso, i due database non si spostano su un altro progetto e non si eliminano.
+- **Una copia alla volta** per server, mai durante un ripristino. Il limite è 10 GB, e servono libero sul disco circa il doppio della stima più 2 GB. I file temporanei sono leggibili solo dal pannello, e quello con i dati in chiaro si cancella appena letto.
+- **MongoDB, Redis e Valkey si copiano così come sono**: le regole non valgono, e serve la casella **Copia senza anonimizzazione**. Per Redis e Valkey è sconsigliato: spesso contengono sessioni e token degli utenti. Redis e Valkey si leggono con `--rdb -`, senza mai far scrivere niente alla produzione: una versione che non lo conosce non si copia.
+- **Chi vede cosa**: l'anteprima la apre chi gestisce l'ambiente; le righe che una condizione di «Rimuovi righe» trova, e gli esempi di valori, solo chi ha anche la console sul database della produzione, perché dicono cosa contiene.
+- **PostgreSQL**: le chiavi esterne si controllano alla fine, quindi rimuovere righe a cui altre puntano blocca la copia già nell'anteprima. **MySQL e MariaDB** le copierebbero lo stesso: l'anteprima avvisa. MySQL e MariaDB non si mescolano tra loro.
+- Le regole sono nella **configurazione del progetto** salvata dai backup: ripristinarla le rimette.
+
+**Modalità esperto**: tre valori di esempio per regola, prima e dopo (solo a chi ha la console sul database della produzione), i comandi del dump, il log completo della copia (senza i valori), il limite in GB del server.
+
 ## Cosa non c'è ancora
 
 - Gli ambienti sono di un solo livello: staging e anteprime della produzione, non ambienti di un ambiente.
@@ -79,4 +107,4 @@ La pagina del progetto elenca le anteprime sotto la **Panoramica** della produzi
 
 ## API
 
-`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `GET/DELETE /api/projects/{id}/previews/env/history`, `GET /api/projects/{id}/previews/env/history/{versionId}`, `POST /api/projects/{id}/previews/env/history/{versionId}/restore`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. I dettagli sono nel catalogo che legge un client MCP ([AI e MCP](mcp.md)).
+`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/POST /api/projects/{id}/data-copy`, `PUT /api/projects/{id}/data-copy/rules`, `POST /api/projects/{id}/data-copy/preview`, `GET/DELETE /api/projects/{id}/data-copy/{copyId}`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `GET/DELETE /api/projects/{id}/previews/env/history`, `GET /api/projects/{id}/previews/env/history/{versionId}`, `POST /api/projects/{id}/previews/env/history/{versionId}/restore`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. I dettagli sono nel catalogo che legge un client MCP ([AI e MCP](mcp.md)).

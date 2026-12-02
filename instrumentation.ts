@@ -86,6 +86,16 @@ export async function register() {
     console.error("[projects] Recovery failed:", err instanceof Error ? err.message : err);
   });
 
+  // A copy of production's data into an environment that this process was
+  // making when it stopped: marked failed, its files removed — one of them is
+  // production's data in clear — and a destination it was writing emptied, so
+  // it never holds half a copy. Not behind the flag: the files are on this
+  // disk whatever the instance.
+  const { reconcileDataCopies } = await import("./services/data-copy/run");
+  await reconcileDataCopies().catch((err) => {
+    console.error("[data-copy] Recovery failed:", err instanceof Error ? err.message : err);
+  });
+
   // Runs of scheduled tasks that were in flight when this process stopped. Not
   // behind the flag: a row left `running` would refuse every later run of its
   // task, and "Esegui ora" works in a throwaway instance too.

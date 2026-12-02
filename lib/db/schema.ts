@@ -1452,6 +1452,59 @@ export interface TrashItemsTable {
   updated_at: string;
 }
 
+/**
+ * What a copy of production's data does to a column or to a table's rows
+ * (migration 073): see `lib/data-copy/rules.ts`. One set per production
+ * database and logical database, applied by every environment's copy.
+ */
+export interface DataCopyRulesTable {
+  id: string;
+  /** The production project. */
+  project_id: string;
+  /** The production database the rule is written for. */
+  service_id: string;
+  database: string;
+  /** '' for MySQL and MariaDB. */
+  table_schema: string;
+  table_name: string;
+  /** Null for «Rimuovi righe». */
+  column_name: string | null;
+  /** `CopyAction`. */
+  action: string;
+  /** «Valore fisso»'s value, or «Rimuovi righe»'s condition as JSON. */
+  value: string | null;
+  position: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One copy of production's data into an environment's database (migration 073). */
+export interface DataCopiesTable {
+  id: string;
+  environment_id: string;
+  source_service_id: string;
+  target_service_id: string;
+  source_database: string | null;
+  target_database: string | null;
+  /** `CopyStatus`: 'running' | 'success' | 'failed' | 'cancelled'. */
+  status: string;
+  /** `CopyPhase`. */
+  phase: string;
+  bytes_total: number | null;
+  bytes_done: number | null;
+  /** JSON `CopyCounts` (services/data-copy/store.ts): numbers and names, never a value. */
+  counts: string | null;
+  rules_hash: string | null;
+  /** 0 | 1 — copied as it is, without rules. */
+  plain: number;
+  error: string | null;
+  started_by: string | null;
+  started_at: string;
+  finished_at: string | null;
+  heartbeat_at: string | null;
+}
+
 /** One occurrence of a task, skipped ones included. */
 export interface ProjectTaskRunsTable {
   id: string;
@@ -1737,4 +1790,6 @@ export interface Database {
   error_issues: ErrorIssuesTable;
   error_events: ErrorEventsTable;
   error_issue_hours: ErrorIssueHoursTable;
+  data_copy_rules: DataCopyRulesTable;
+  data_copies: DataCopiesTable;
 }

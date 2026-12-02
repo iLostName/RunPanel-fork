@@ -219,6 +219,9 @@ export async function run({ repoRoot }) {
     // An app's error: its title and «dove» are what the app sent.
     { key: "error.new", project: p, title: p, culprit: p, environment: p, release: p, level: "error", projectId: p, issueId: p, projectPage: "?tab=errors" },
     { key: "error.regressed", project: p, title: p, culprit: null, environment: "production", release: null, level: "fatal", projectId: p, issueId: p, projectPage: "?tab=errors" },
+    // An environment's and its databases' names are their owner's, an engine's error is its own.
+    { key: "data-copy.finished", name: p, environment: "staging", ok: false, source: p, target: p, outcome: null, error: p, projectId: p },
+    { key: "data-copy.finished", name: p, environment: "preview", ok: true, source: p, target: p, outcome: p, error: null, projectId: p },
   ];
 
   const balanced = (s) => {

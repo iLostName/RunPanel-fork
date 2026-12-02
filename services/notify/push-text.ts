@@ -176,6 +176,11 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
       return text(`Nuovo errore — ${event.project}`, "L'app ha mandato un errore mai visto prima. Il dettaglio è nella scheda Errori.");
     case "error.regressed":
       return text(`Errore tornato — ${event.project}`, "Un errore segnato «Risolto» si è ripresentato. Il dettaglio è nella scheda Errori.");
+
+    case "data-copy.finished":
+      return event.ok
+        ? text(message.title, event.outcome ?? "I dati sono arrivati.")
+        : text(message.title, "La produzione non è stata toccata. Il motivo è nella pagina dell'ambiente.");
   }
 }
 

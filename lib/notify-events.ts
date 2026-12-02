@@ -37,6 +37,7 @@ export const NOTIFY_EVENTS = [
   "trash.expiring",
   "error.new",
   "error.regressed",
+  "data-copy.finished",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -112,6 +113,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
         label: "Backup concluso",
         description:
           "Riuscito, parziale o fallito, con quanti artefatti e quanto pesano, e un avviso quando una copia non arriva in una delle destinazioni. Un backup notturno che fallisce in silenzio te ne accorgi il giorno che ti serve.",
+      },
+      {
+        key: "data-copy.finished",
+        label: "Copia dei dati di produzione in uno staging",
+        description:
+          "Quando una copia dei dati della produzione in uno staging o in un'anteprima non riesce, o si interrompe con un riavvio del pannello. Una copia riuscita solo se l'ha avviata un token, come un assistente AI: quella avviata dalla pagina la stai già guardando.",
       },
     ],
   },
@@ -228,6 +235,7 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   // Only from projects that switched the collection on, which is the asking.
   "error.new",
   "error.regressed",
+  "data-copy.finished",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -325,6 +333,8 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   // Always about a project, named by id: only for one deleted since.
   "error.new": { href: "/projects" },
   "error.regressed": { href: "/projects" },
+  // Always about an environment, named by id: only for one deleted since.
+  "data-copy.finished": { href: "/projects" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

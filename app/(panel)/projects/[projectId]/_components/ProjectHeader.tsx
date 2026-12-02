@@ -15,6 +15,7 @@ import { useServerHref } from "@/lib/hooks/useNode";
 import { exportProjectConfig, projectHasSource } from "./project-facts";
 import { DuplicateDialog } from "./DuplicateDialog";
 import { StagingDialog } from "./StagingDialog";
+import { DataCopyDialog } from "./DataCopyDialog";
 import { useCan } from "@/lib/hooks/useMe";
 import { useIsPhone } from "@/lib/hooks/useMediaQuery";
 import type { Family, Project, SettingsSectionId, TabId } from "./types";
@@ -56,6 +57,7 @@ export const ProjectHeader = memo(function ProjectHeader({
   const [stopOpen, setStopOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [stagingOpen, setStagingOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   // The copy is a new project running the same code: both permissions, as the server checks.
   const canCreate = useCan("projects.create");
   const canHost = useCan("host");
@@ -113,6 +115,10 @@ export const ProjectHeader = memo(function ProjectHeader({
           : []),
         ...(canManage
           ? [
+              // A staging or a preview: production's data, anonymised on the way.
+              ...(isEnvironment
+                ? [{ id: "data-copy", label: "Copia i dati da produzione", icon: "solar:database-linear", onAction: () => setCopyOpen(true) }]
+                : []),
               ...(canCreate && canHost && canAddStaging
                 ? [{ id: "staging", label: "Crea staging", icon: "solar:test-tube-linear", onAction: () => setStagingOpen(true) }]
                 : []),
@@ -283,6 +289,18 @@ export const ProjectHeader = memo(function ProjectHeader({
 
       {duplicateOpen && <DuplicateDialog project={project} isOpen={duplicateOpen} onOpenChange={setDuplicateOpen} />}
       {stagingOpen && <StagingDialog project={project} isOpen={stagingOpen} onOpenChange={setStagingOpen} />}
+      {copyOpen && (
+        <DataCopyDialog
+          projectId={project.id}
+          isOpen={copyOpen}
+          onOpenChange={setCopyOpen}
+          onStarted={() => {
+            setCopyOpen(false);
+            // The overview's panel follows it from there.
+            onGoTo("overview");
+          }}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={stopOpen}

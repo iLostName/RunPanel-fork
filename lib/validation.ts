@@ -907,6 +907,47 @@ export const promoteSchema = z.object({
   commitSha: commitShaSchema,
 });
 
+/**
+ * «Copia i dati da produzione» (lib/data-copy/). The rules themselves are a
+ * list checked by `validateRules`, which says which one is wrong and why;
+ * here only the shape around them.
+ */
+const copyIdSchema = z.string().min(1).max(64);
+const copyDatabaseSchema = z.string().min(1).max(63).nullable().optional();
+
+export const dataCopyRulesSchema = z.object({
+  /** The production database the rules are for, and the logical database inside it. */
+  serviceId: copyIdSchema,
+  database: z.string().max(63).nullable().optional(),
+  rules: z.array(z.unknown()).max(500),
+});
+
+export const dataCopyPreviewSchema = z.object({
+  sourceId: copyIdSchema,
+  targetId: copyIdSchema,
+  sourceDatabase: copyDatabaseSchema,
+  targetDatabase: copyDatabaseSchema,
+  /** Rules not saved yet, to try them; the saved ones otherwise. */
+  rules: z.array(z.unknown()).max(500).optional(),
+  /** Three values before and after per rule: expert mode, with the console on production. */
+  samples: z.boolean().optional(),
+});
+
+export const dataCopyStartSchema = z.object({
+  sourceId: copyIdSchema,
+  targetId: copyIdSchema,
+  sourceDatabase: copyDatabaseSchema,
+  targetDatabase: copyDatabaseSchema,
+  /** The environment's name, typed. */
+  confirm: z.string().max(200),
+  /** The fingerprint the preview showed: rules changed since are refused. */
+  rulesHash: z.string().max(64).optional(),
+  /** The personal-looking columns accepted in clear («Va bene così»), as the preview keys them. */
+  acceptedPlain: z.array(z.string().max(1000)).max(2000).optional(),
+  /** «Copia senza anonimizzazione», for MongoDB, Redis and Valkey. */
+  plain: z.boolean().optional(),
+});
+
 /** The commit list behind the version picker. */
 export const commitsQuerySchema = z.object({
   branch: branchNameSchema.optional(),

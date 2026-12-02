@@ -213,6 +213,7 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **Un'app dormiente non si è svegliata** | Una visita ha provato a svegliare un'[app dormiente](domains.md#app-dormienti) e non è ripartita: una sola volta per serie di tentativi, e di nuovo quando torna a svegliarsi |
 | **Deploy concluso** | Sempre per i deploy automatici; per quelli manuali solo se falliscono, o se hanno aspettato la CI. Anche «Deploy non eseguito», un avviso, quando un push viene saltato perché la CI è rossa, non finisce in tempo o il token non la legge ([Aspettare la CI](automation.md#aspettare-la-ci)) |
 | **Backup concluso** | Riuscito, parziale o fallito, con artefatti, dimensione e durata |
+| **Copia dei dati di produzione in uno staging** | Una [copia dei dati della produzione](environments.md#copiare-i-dati-della-produzione) in uno staging o in un'anteprima non è riuscita, o si è interrotta con un riavvio del pannello. Una riuscita solo se l'ha avviata un token (un assistente AI, uno script): quella avviata dalla pagina la stai guardando. Acceso di default |
 | **Aggiornamento del pannello disponibile** | Il controllo ha trovato commit nuovi |
 | **Il pannello è ripartito** | Dopo un riavvio o un aggiornamento; spento di default |
 | **Spazio su disco in esaurimento** | Vedi sotto. Se il [cestino](operations.md#il-cestino) occupa spazio, lo dice: svuotarlo lo libera subito |

@@ -15,6 +15,7 @@ import { exportedDesign } from "../maintenance";
 import { exportedNotes } from "../project-notes";
 import { exportedBadges } from "../badges/store";
 import { exportedErrorSettings } from "../errors/store";
+import { exportedRules } from "../data-copy/store";
 import { config } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
@@ -156,6 +157,9 @@ export async function exportProjectConfig(
     // How the app's errors are collected (services/errors/store.ts): the
     // settings, never the key, the DSN's number or the errors themselves.
     errors: await exportedErrorSettings(project.id),
+    // The rules that anonymise its data on the way to its environments, by
+    // database id and name: a restore here or on another server puts them back.
+    dataCopyRules: await exportedRules(project.id),
   };
 
   const encPath = stage(ctx, `projects/${project.slug}/config.enc.json`);

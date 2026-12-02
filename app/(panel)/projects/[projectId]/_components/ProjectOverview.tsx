@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@heroui/react";
 import { Icon } from "@iconify/react";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { isAsleep } from "@/lib/sleep";
 import { projectHasSource } from "./project-facts";
 import { SleepDetails } from "./settings/SleepPanel";
+import { DataCopyPanel } from "./DataCopyPanel";
 import { ProjectHealth } from "@/components/metrics/ProjectHealth";
 import { TrafficSummary } from "@/components/traffic/TrafficSummary";
 import type { ProcessInfo, Project, SettingsSectionId, SleepResponse, TabId } from "./types";
@@ -95,6 +96,9 @@ export const ProjectOverview = memo(function ProjectOverview({
   const last = project.last_deployment ?? null;
   const hasSource = projectHasSource(project);
   const contract = useMemo(() => parseContractJson(project.builder_config), [project.builder_config]);
+  // «Copia i dati da produzione»: a staging's or a preview's, opened from its panel or from its databases.
+  const isEnvironment = Boolean(project.environment_of);
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const { data: servicesData } = useResource<LinkedService[]>(api("/api/services"));
   // The sleep (lib/sleep.ts): for an app asleep, after how long without visits,
@@ -296,6 +300,9 @@ export const ProjectOverview = memo(function ProjectOverview({
         </Hint>
       )}
 
+      {/* A staging's or a preview's: production's data, anonymised on the way, and the copy under way. */}
+      {isEnvironment && canManage && <DataCopyPanel project={project} open={copyOpen} onOpenChange={setCopyOpen} />}
+
       {processInfo?.running && (
         <div className="grid grid-cols-3 gap-3">
           <StatTile icon="solar:clock-circle-linear" label="Attiva da" value={formatUptime(processInfo.uptime)} />
@@ -416,9 +423,16 @@ export const ProjectOverview = memo(function ProjectOverview({
             title="Database collegati"
             actions={
               canOperate ? (
-                <LinkButton href={href(`/services/new?projectId=${project.id}`)} variant="ghost">
-                  Aggiungi
-                </LinkButton>
+                <>
+                  {isEnvironment && canManage && (
+                    <Button variant="ghost" size="sm" onPress={() => setCopyOpen(true)}>
+                      Copia da produzione
+                    </Button>
+                  )}
+                  <LinkButton href={href(`/services/new?projectId=${project.id}`)} variant="ghost">
+                    Aggiungi
+                  </LinkButton>
+                </>
               ) : undefined
             }
           />

@@ -118,6 +118,9 @@ function cooldownKey(event: NotifyEvent): string {
       return `${event.key}:${event.projectId}`;
     case "error.regressed":
       return `${event.key}:${event.issueId}`;
+    case "data-copy.finished":
+      // Once per copy, at its end: two copies minutes apart are two pieces of news.
+      return "";
   }
 }
 

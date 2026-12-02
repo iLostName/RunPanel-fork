@@ -16,6 +16,7 @@ import {
   PANEL_UPDATE_ALLOWED_SIGNERS_SETTING,
   PANEL_UPDATE_REQUIRE_SIGNATURE_SETTING,
 } from "@/lib/panel-update";
+import { MAX_GB_CHOICES, MAX_GB_SETTING as DATA_COPY_MAX_GB_SETTING } from "@/lib/data-copy/text";
 
 /**
  * Settings reported only as present or absent, never by value.
@@ -58,6 +59,8 @@ const preferencesSchema = z
      * commits, which is most of them.
      */
     [PANEL_UPDATE_REQUIRE_SIGNATURE_SETTING]: z.enum(["0", "1"]).optional(),
+    /** The largest copy of production's data into an environment, in GB (lib/data-copy/text.ts). */
+    [DATA_COPY_MAX_GB_SETTING]: z.enum(MAX_GB_CHOICES).optional(),
   })
   .strict();
 
@@ -85,6 +88,7 @@ const READABLE_SETTINGS: readonly string[] = [
   "panel_update_interval",
   PANEL_UPDATE_REQUIRE_SIGNATURE_SETTING,
   PANEL_UPDATE_ALLOWED_SIGNERS_SETTING,
+  DATA_COPY_MAX_GB_SETTING,
 ];
 
 // GET: Read settings

@@ -32,6 +32,7 @@ import { isBrowserSession } from "@/lib/auth";
 import { BROWSER_ONLY_MESSAGE, dayLabel } from "@/lib/trash";
 import { trashService } from "@/services/trash";
 import { panelTimeZone } from "@/services/tasks/store";
+import { DATA_COPY_HOLDS_MESSAGE, dataCopyHolds } from "@/services/data-copy/active";
 
 type Params = { params: Promise<{ serviceId: string }> };
 
@@ -182,6 +183,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const { projectId, injectEnv, envKey, access, folderId, restartCron, displayName } = parsed.data;
     const detaching = projectId === null && service.project_id !== null;
     const attaching = typeof projectId === "string" && projectId !== service.project_id;
+    // A copy of production's data reading or writing this database decided on
+    // its project: moved now, the copy could write into someone else's.
+    if ((attaching || detaching) && dataCopyHolds(serviceId)) {
+      return NextResponse.json({ error: DATA_COPY_HOLDS_MESSAGE, code: "data_copy" }, { status: 409 });
+    }
 
     const nextProjectId = projectId === undefined ? service.project_id : projectId;
 
@@ -410,6 +416,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     const permanentParam = request.nextUrl.searchParams.get("permanent");
     if (permanentParam !== null && permanentParam !== "1") {
       return NextResponse.json({ error: "Il parametro permanent può essere solo 1" }, { status: 400 });
+    }
+    if (dataCopyHolds(serviceId)) {
+      return NextResponse.json({ error: DATA_COPY_HOLDS_MESSAGE, code: "data_copy" }, { status: 409 });
     }
 
     if (!permanent) {
