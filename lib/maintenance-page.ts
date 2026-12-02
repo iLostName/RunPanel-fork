@@ -359,6 +359,34 @@ export const STRINGS = {
 
 export type PageStrings = Record<keyof (typeof STRINGS)["it"], string>;
 
+/**
+ * The page of an app that sleeps and is waking up (lib/sleep.ts): the
+ * panel serves it, in the project's design, while the app starts again.
+ * Whatever the owner wrote for an outage would be wrong here, so these words
+ * stand in for it.
+ */
+export const WAKE_STRINGS = {
+  it: {
+    title: "Sto svegliando l'app…",
+    message: "Il sito si era messo in pausa per risparmiare risorse. Riparte in pochi secondi: la pagina si ricarica da sola.",
+    auto: "La pagina si ricarica da sola appena l'app è pronta.",
+  },
+  en: {
+    title: "Waking the app up…",
+    message: "The site was paused to save resources. It will be back in a few seconds, and this page reloads by itself.",
+    auto: "This page reloads by itself as soon as the app is ready.",
+  },
+} as const;
+
+/** How often the waking page asks whether the app is up, whatever the design says. */
+export const WAKE_RETRY_SECONDS = 3;
+
+/** The page's words with the waking ones in place of the outage's: the same keys, so the page's script needs no change. */
+const WAKE_PAGE_STRINGS: Record<"it" | "en", PageStrings> = {
+  it: { ...STRINGS.it, title: WAKE_STRINGS.it.title, downMessage: WAKE_STRINGS.it.message, auto: WAKE_STRINGS.it.auto },
+  en: { ...STRINGS.en, title: WAKE_STRINGS.en.title, downMessage: WAKE_STRINGS.en.message, auto: WAKE_STRINGS.en.auto },
+};
+
 /** The language the page is first rendered in: `auto` starts in Italian and switches in the browser. */
 export function staticLanguage(language: MaintenanceLanguage): "it" | "en" {
   return language === "en" ? "en" : "it";
@@ -785,6 +813,13 @@ export interface RenderContext {
    * shown whatever the device prefers, so both can be looked at.
    */
   preview?: { scheme: "light" | "dark" } | null;
+  /**
+   * The app sleeps and is waking up: the waking words in place of the
+   * owner's, a check every three seconds even with the check switched off,
+   * and the template even when the owner wrote a page of their own — that
+   * page may never reload itself. Absent: the page as it always was.
+   */
+  wake?: boolean;
 }
 
 function etaFallback(until: string): string {
@@ -798,15 +833,17 @@ function etaFallback(until: string): string {
  * answering. No font, image or script is fetched from anywhere.
  */
 export function renderMaintenancePage(design: MaintenanceDesign, context: RenderContext): string {
-  if (servesCustomHtml(design)) return design.customHtml;
+  const wake = context.wake === true;
+  if (servesCustomHtml(design) && !wake) return design.customHtml;
 
-  const planned = context.planned;
+  const planned = wake ? null : context.planned;
   const preview = context.preview ?? null;
   const light = tokensOf(design.palette);
   const dark = design.darkPalette ? tokensOf(design.darkPalette) : null;
   const shown = preview?.scheme === "dark" && dark ? dark : light;
   const lang = staticLanguage(design.language);
-  const words = STRINGS[lang];
+  const strings: Record<"it" | "en", PageStrings> = wake ? WAKE_PAGE_STRINGS : STRINGS;
+  const words = strings[lang];
   const font = FONTS.find((f) => f.id === design.font) ?? FONTS[0];
   const icon = ICONS.find((entry) => entry.id === design.icon) ?? null;
 
@@ -815,8 +852,11 @@ export function renderMaintenancePage(design: MaintenanceDesign, context: Render
     : `:root{${cssVars(light)};--font:${font.stack}}` + (dark ? `@media (prefers-color-scheme:dark){:root{${cssVars(dark)}}}` : "");
   const schemes = preview ? (shown.dark ? "dark" : "light") : dark ? `${light.dark ? "dark" : "light"} ${dark.dark ? "dark" : "light"}` : light.dark ? "dark" : "light";
 
-  const customTitle = design.title.trim();
-  const customMessage = design.message.trim();
+  // Waking up, the owner's words for an outage would say the wrong thing.
+  const customTitle = wake ? "" : design.title.trim();
+  const customMessage = wake ? "" : design.message.trim();
+  const autoRetry = wake || design.autoRetry;
+  const retrySeconds = wake ? WAKE_RETRY_SECONDS : design.retrySeconds;
   const defaultMessage = planned ? "forcedMessage" : "downMessage";
   const title = customTitle
     ? `<h1>${esc(customTitle)}</h1>`
@@ -842,14 +882,14 @@ export function renderMaintenancePage(design: MaintenanceDesign, context: Render
         .join("")}</nav>`
     : "";
 
-  const retry = design.autoRetry
+  const retry = autoRetry
     ? `<div class="retry"><p data-t="auto">${esc(words.auto)}</p><div class="meter" aria-hidden="true"><i id="rp-bar"></i></div><p aria-hidden="true" id="rp-next"></p><p class="status" id="rp-status" role="status" aria-live="polite"></p><a class="btn" id="rp-retry" href="" data-t="retry">${esc(words.retry)}</a></div>`
     : "";
 
   const config = {
     lang: design.language,
-    strings: design.language === "auto" ? STRINGS : { [lang]: STRINGS[lang] },
-    retry: design.autoRetry ? design.retrySeconds : 0,
+    strings: design.language === "auto" ? strings : { [lang]: strings[lang] },
+    retry: autoRetry ? retrySeconds : 0,
     until,
     preview: Boolean(preview),
     header: MAINTENANCE_HEADER.toLowerCase(),
