@@ -84,12 +84,11 @@ export async function proxy(request: NextRequest) {
   if (bearer) {
     const info = await lookupApiToken(bearer, false).catch(() => null);
     if (!info) return NextResponse.json({ error: "Token non valido" }, { status: 401 });
-    const { pathname, searchParams } = request.nextUrl;
     if (
       info.access === "read" &&
       !BODYLESS.has(request.method) &&
       pathname !== MCP_PATH &&
-      !isSelfRevoke(request.method, pathname, searchParams)
+      !isSelfRevoke(request.method, pathname, request.nextUrl.searchParams)
     ) {
       return NextResponse.json({ error: "Questo token è in sola lettura" }, { status: 403 });
     }
