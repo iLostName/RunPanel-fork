@@ -60,73 +60,65 @@ export async function GET(request: NextRequest, { params }: Params) {
  */
 export async function PUT(request: NextRequest, { params }: Params) {
   let detail: string | null = null;
-  return withAudit(
-    request,
-    { category: "config", action: "project.errors.settings", scope: "project", scopeId: async () => (await params).projectId, detail: () => detail },
-    async () => {
-      const { projectId } = await params;
-      const denied = await requireProject(projectId, "settings");
-      if (isDenied(denied)) return denied;
+  return withAudit(request, { category: "config", action: "project.errors.settings", scope: "project", scopeId: async () => (await params).projectId, detail: () => detail }, async () => {
+    const { projectId } = await params;
+    const denied = await requireProject(projectId, "settings");
+    if (isDenied(denied)) return denied;
 
-      let body: unknown;
-      try {
-        body = await request.json();
-      } catch {
-        return NextResponse.json({ error: "Richiesta non valida" }, { status: 400 });
-      }
-      const parsed = errorSettingsSchema.safeParse(body);
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        return NextResponse.json({ error: issue?.message ?? "Dati non validi", details: parsed.error.issues }, { status: 400 });
-      }
-      const project = await projectRow(projectId);
-      if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
-      const owner = errorsOwner(project);
-
-      const change = parsed.data;
-      const touchesApp = change.injectEnv !== undefined || change.browserKey !== undefined || change.dsnAddress !== undefined || change.tunnel !== undefined;
-      if (touchesApp) {
-        if (!satisfies(denied.access, PROJECT_ACTIONS["env.write"])) {
-          return NextResponse.json({ error: "Non hai il permesso di cambiare le variabili di questo progetto" }, { status: 403 });
-        }
-        const noHost = await requireHostIfReaching(denied.principal, owner, "cambiare le variabili di un progetto che gira sull'host");
-        if (noHost) return noHost;
-      }
-
-      const saved = settingsOf(await saveSettings(owner, change));
-      const yes = (on: boolean) => (on ? "sì" : "no");
-      detail =
-        `raccolta: ${yes(saved.enabled)}, SENTRY_DSN all'app: ${yes(saved.injectEnv)}` +
-        `${saved.browserKey ? `, browser: ${saved.browserKey}` : ""}, conservazione ${saved.retentionDays} giorni`;
-      const view = await errorsView(project, {
-        canManage: true,
-        canTriage: satisfies(denied.access, PROJECT_ACTIONS["errors.triage"]),
-        query: readListQuery(request.nextUrl.searchParams),
-        request,
-      });
-      return NextResponse.json(view, NO_STORE);
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Richiesta non valida" }, { status: 400 });
     }
-  );
+    const parsed = errorSettingsSchema.safeParse(body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return NextResponse.json({ error: issue?.message ?? "Dati non validi", details: parsed.error.issues }, { status: 400 });
+    }
+    const project = await projectRow(projectId);
+    if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
+    const owner = errorsOwner(project);
+
+    const change = parsed.data;
+    const touchesApp = change.injectEnv !== undefined || change.browserKey !== undefined || change.dsnAddress !== undefined || change.tunnel !== undefined;
+    if (touchesApp) {
+      if (!satisfies(denied.access, PROJECT_ACTIONS["env.write"])) {
+        return NextResponse.json({ error: "Non hai il permesso di cambiare le variabili di questo progetto" }, { status: 403 });
+      }
+      const noHost = await requireHostIfReaching(denied.principal, owner, "cambiare le variabili di un progetto che gira sull'host");
+      if (noHost) return noHost;
+    }
+
+    const saved = settingsOf(await saveSettings(owner, change));
+    const yes = (on: boolean) => (on ? "sì" : "no");
+    detail =
+      `raccolta: ${yes(saved.enabled)}, SENTRY_DSN all'app: ${yes(saved.injectEnv)}` +
+      `${saved.browserKey ? `, browser: ${saved.browserKey}` : ""}, conservazione ${saved.retentionDays} giorni`;
+    const view = await errorsView(project, {
+      canManage: true,
+      canTriage: satisfies(denied.access, PROJECT_ACTIONS["errors.triage"]),
+      query: readListQuery(request.nextUrl.searchParams),
+      request,
+    });
+    return NextResponse.json(view, NO_STORE);
+  });
 }
 
 /** «Svuota»: every error, with its events. From an environment, only that environment's. The settings stay. */
 export async function DELETE(request: NextRequest, { params }: Params) {
   let detail: string | null = null;
-  return withAudit(
-    request,
-    { category: "config", action: "project.errors.delete", scope: "project", scopeId: async () => (await params).projectId, detail: () => detail },
-    async () => {
-      const { projectId } = await params;
-      const denied = await requireProject(projectId, "settings");
-      if (isDenied(denied)) return denied;
-      const project = await projectRow(projectId);
-      if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
-      const environment = await environmentFilter(project);
-      const owner = errorsOwner(project);
-      const removed = await clearErrors(owner, environment);
-      if (!environment) forgetIngestStats(owner);
-      detail = environment ? `tutti gli errori di ${environment} (${removed})` : `tutti gli errori (${removed})`;
-      return NextResponse.json({ success: true, removed });
-    }
-  );
+  return withAudit(request, { category: "config", action: "project.errors.delete", scope: "project", scopeId: async () => (await params).projectId, detail: () => detail }, async () => {
+    const { projectId } = await params;
+    const denied = await requireProject(projectId, "settings");
+    if (isDenied(denied)) return denied;
+    const project = await projectRow(projectId);
+    if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
+    const environment = await environmentFilter(project);
+    const owner = errorsOwner(project);
+    const removed = await clearErrors(owner, environment);
+    if (!environment) forgetIngestStats(owner);
+    detail = environment ? `tutti gli errori di ${environment} (${removed})` : `tutti gli errori (${removed})`;
+    return NextResponse.json({ success: true, removed });
+  });
 }
