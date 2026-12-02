@@ -28,6 +28,10 @@ import { allocateLoopbackPort, closeGate } from "@/services/access-gate";
 import { folderExists } from "@/services/folders";
 import { restartScheduleColumns } from "@/services/restart-scheduler";
 import { ServicesTable } from "@/lib/db/schema";
+import { isBrowserSession } from "@/lib/auth";
+import { BROWSER_ONLY_MESSAGE, dayLabel } from "@/lib/trash";
+import { trashService } from "@/services/trash";
+import { panelTimeZone } from "@/services/tasks/store";
 
 type Params = { params: Promise<{ serviceId: string }> };
 
@@ -218,6 +222,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         .select(["id", "name", "type", "env_key", "inject_env"])
         .where("project_id", "=", nextProjectId)
         .where("id", "!=", serviceId)
+        // One in the trash gives no variable: its restore says if this one took it.
+        .where("trashed_at", "is", null)
         .execute();
 
       const clash = siblings.find(
@@ -374,8 +380,19 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   });
 }
 
+/**
+ * Delete a database: into the trash (lib/trash.ts), or for good.
+ *
+ * By default it goes into the trash for seven days: the container stops and
+ * stays, with its volume, and `POST /api/trash/{id}/restore` starts it again.
+ * `?deleteData=true` says what the purge does then: the volume goes too.
+ * `?permanent=1&confirm=<name>` deletes it for good at once, exactly as this
+ * route always did — from a browser only, never with an API token or MCP.
+ */
 export async function DELETE(request: NextRequest, { params }: Params) {
-  return withAudit(request, { category: "delete", action: "service.delete", scope: "service", scopeId: async () => (await params).serviceId }, async () => {
+  const permanent = request.nextUrl.searchParams.get("permanent") === "1";
+  let detail: string | null = null;
+  return withAudit(request, { category: "delete", action: permanent ? "service.delete" : "service.trash", scope: "service", scopeId: async () => (await params).serviceId, detail: () => detail }, async () => {
     const { serviceId } = await params;
     const denied = await requireService(serviceId, "delete");
     if (isDenied(denied)) return denied;
@@ -388,6 +405,32 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     if (!service) {
       return NextResponse.json({ error: "Database non trovato" }, { status: 404 });
+    }
+
+    const permanentParam = request.nextUrl.searchParams.get("permanent");
+    if (permanentParam !== null && permanentParam !== "1") {
+      return NextResponse.json({ error: "Il parametro permanent può essere solo 1" }, { status: 400 });
+    }
+
+    if (!permanent) {
+      const item = await trashService(service, {
+        deleteData: request.nextUrl.searchParams.get("deleteData") === "true",
+        userId: denied.session.user.id,
+      });
+      detail = `Nel cestino fino al ${dayLabel(item.purge_after, await panelTimeZone())}${item.delete_data === 1 ? ", poi con i dati" : ""}`;
+      return NextResponse.json({ success: true, trashed: true, trashId: item.id, purgeAfter: item.purge_after, deleteData: item.delete_data === 1 });
+    }
+
+    // For good, from a browser only: see the project's DELETE.
+    if (!isBrowserSession(denied.session)) {
+      return NextResponse.json({ error: BROWSER_ONLY_MESSAGE, code: "browser_only" }, { status: 403 });
+    }
+    const confirm = request.nextUrl.searchParams.get("confirm");
+    if (confirm !== serviceDisplayName(service) && confirm !== service.name) {
+      return NextResponse.json(
+        { error: "Per eliminare per sempre scrivi in confirm il nome del database", code: "confirm_required" },
+        { status: 400 }
+      );
     }
 
     // The project slug is part of a service's volume names, so it has to be

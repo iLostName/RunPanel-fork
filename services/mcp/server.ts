@@ -34,6 +34,7 @@ Every call runs as the user who owns the token, with exactly that user's permiss
 Prefer the dedicated tools. For anything else, call list_endpoints to find the endpoint, then api_get (reads) or api_request (writes).
 Ids come from the list_* tools. Pass \`server\` (an id from list_servers) to act on another server of the cluster; omit it for this panel.
 Long operations (deploy, backups, restores, updates) answer 202 at once: poll the matching GET until they finish.
+Deleting a project or a database moves it to the trash for 7 days: it disappears from list_projects and list_services, api_get /api/trash lists it, and POST /api/trash/{id}/restore brings it back. Deleting for good happens only from the panel in a browser, never through these tools.
 Projects can carry notes (list_notes): things to fix and to add that the panel's users wrote for whoever works on the code. Work on them when the user asks (the prompt "appunti" says how), and report on each with update_note.
 Notes with origin "deploy" are written by RunPanel itself about a failed deploy: the whole log is in get_deployment with their deploymentId, they close by themselves when a deploy of the branch works again, and those of kind "note" are fixed in the panel (variables, repository access, branch, start command, memory), not in the code.
 Error messages from the panel are in Italian.`;
