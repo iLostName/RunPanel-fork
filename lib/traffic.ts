@@ -697,7 +697,12 @@ export function seriesPoints(
   for (const row of rows) {
     if (row.ts < align(opts.from) || row.ts > opts.to) continue;
     const key = align(row.ts);
-    mergeCounts((grouped.get(key) ?? grouped.set(key, emptyCounts()).get(key)) as TrafficCounts, row.counts);
+    let point = grouped.get(key);
+    if (!point) {
+      point = emptyCounts();
+      grouped.set(key, point);
+    }
+    mergeCounts(point, row.counts);
   }
   const t: number[] = [];
   const points: (TrafficCounts | null)[] = [];

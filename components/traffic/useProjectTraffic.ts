@@ -62,13 +62,6 @@ export function useProjectTraffic(projectId: string, range: TrafficRange, opts: 
   return { ...result, stale };
 }
 
-const COUNT = new Intl.NumberFormat("it-IT");
-
-/** 1.204, as people write it here. */
-export function formatCount(value: number | null | undefined): string {
-  return value === null || value === undefined || !Number.isFinite(value) ? "—" : COUNT.format(Math.round(value));
-}
-
 /** "nessun errore", "0,4% di errori": a share people read at a glance. */
 export function errorWords(rate: number | null): string {
   if (rate === null || rate <= 0) return "nessun errore";

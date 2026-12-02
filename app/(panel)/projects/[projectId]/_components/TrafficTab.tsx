@@ -12,9 +12,9 @@ import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/Segmented";
 import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { StatTile } from "@/components/ui/StatTile";
-import { errorWords, formatCount, useProjectTraffic, type ProjectTraffic } from "@/components/traffic/useProjectTraffic";
+import { useProjectTraffic, type ProjectTraffic } from "@/components/traffic/useProjectTraffic";
 import { MSG } from "@/lib/copy";
-import { formatBytes, formatRelative } from "@/lib/format";
+import { formatBytes, formatCount, formatRelative } from "@/lib/format";
 import { useNodeApi } from "@/lib/hooks/useNode";
 import { toast } from "@/lib/toast";
 import type { TrafficRange } from "@/lib/traffic";
@@ -82,7 +82,15 @@ export function TrafficTab({ project, onGoTo }: { project: Project; onGoTo: (tab
           icon="solar:danger-triangle-linear"
           label="Errori"
           value={totals.errorRate === null ? "—" : formatMetric(totals.errorRate * 100, "percent")}
-          note={totals.errorRate === null ? undefined : totals.s5xx > 0 ? <span className="text-danger">{errorWords(totals.errorRate)}</span> : "nessun errore"}
+          note={
+            totals.errorRate === null ? undefined : totals.s5xx > 0 ? (
+              <span className="text-danger">
+                {formatCount(totals.s5xx)} {totals.s5xx === 1 ? "risposta dell'app con errore" : "risposte dell'app con errore"}
+              </span>
+            ) : (
+              "nessun errore"
+            )
+          }
         />
       </div>
 

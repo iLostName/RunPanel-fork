@@ -86,7 +86,8 @@ export function TrafficSection({ data, onChanged }: { data: DomainsTraffic; onCh
       {expert && (settings.enabled || data.files.length > 0) && (
         <div className="border-separator space-y-2 border-t pt-3">
           <p className="text-muted text-xs">
-            Log in <span className="font-mono">{data.logsDir}</span>, letti ogni {Math.round(data.reader.intervalMs / 1000)} secondi
+            Log in <span className="font-mono">{data.logsDir}</span>, letti{" "}
+            {data.reader.intervalMs <= 1000 ? "ogni secondo" : `ogni ${Math.round(data.reader.intervalMs / 1000)} secondi`}
             {data.reader.lastTickAt ? `, l'ultima volta ${formatRelative(iso(data.reader.lastTickAt))}` : ""}.
           </p>
           {data.reader.lastError && <p className="text-warning text-xs">{data.reader.lastError}</p>}

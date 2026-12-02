@@ -57,6 +57,17 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
 
+/**
+ * A count as people write it here: 1.204, grouped from four digits on.
+ * Not `Intl` with `it-IT`, which leaves a four-digit number ungrouped (1204)
+ * and could print differently on the server and in the browser.
+ */
+export function formatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return NONE;
+  const rounded = Math.round(value);
+  return `${rounded < 0 ? "-" : ""}${String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
+}
+
 /** How long something has been up. Two units, never three — "2g 4h", not "2g 4h 13m". */
 export function formatUptime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return NONE;

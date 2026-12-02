@@ -4,8 +4,9 @@ import { Button } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { Panel } from "@/components/ui/Panel";
 import { Sparkline } from "@/components/ui/Sparkline";
+import { formatCount } from "@/lib/format";
 import { downsample } from "@/lib/metrics-math";
-import { errorWords, formatCount, useProjectTraffic } from "./useProjectTraffic";
+import { errorWords, useProjectTraffic } from "./useProjectTraffic";
 
 /**
  * The project's last day of visits in one line, on its overview: visitors,

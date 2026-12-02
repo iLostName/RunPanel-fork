@@ -21,7 +21,7 @@ import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { useResource } from "@/lib/hooks/useResource";
 import { usePollInterval } from "@/lib/hooks/usePollingInterval";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
-import { formatWhen } from "@/lib/format";
+import { formatCount, formatWhen } from "@/lib/format";
 import { instantDomainAddress } from "@/lib/proxy-names";
 import { DOMAIN_RULE, domainNameSchema } from "@/lib/validation";
 import type { ProxyProbe } from "@/services/proxy/host";
@@ -29,7 +29,6 @@ import type { HostView } from "@/services/proxy";
 import { AddressBadge, addressDetail } from "./_components/AddressStatus";
 import { PROXY_SERVES, ProxySetup } from "./_components/ProxySetup";
 import { TrafficSection, type DomainsTraffic } from "./_components/TrafficSection";
-import { formatCount } from "@/components/traffic/useProjectTraffic";
 
 /**
  * Domains this server's nginx answers for, and every address under them.

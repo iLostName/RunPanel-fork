@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatCount } from "@/lib/format";
 import {
   chartRuns,
   niceBytesScale,
@@ -81,7 +81,8 @@ export function formatMetric(value: number | null | undefined, unit: ChartUnit):
     case "ms":
       return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
     case "count":
-      return COUNT.format(value);
+      // An average keeps its decimal; a whole number is grouped as people write it.
+      return Number.isInteger(value) ? formatCount(value) : COUNT.format(value);
   }
 }
 
@@ -151,7 +152,11 @@ export function MetricChart({
   const scale: Scale = useMemo(() => {
     if (unit === "percent") return niceScale(all, { ceiling: 100, ticks: 2 });
     if (unit === "bytes" || unit === "rate") return niceBytesScale(all, 2);
-    return niceScale(all, { ticks: 2 });
+    const nice = niceScale(all, { ticks: 2 });
+    // Half a request is not a thing: a count's axis keeps whole numbers.
+    if (unit !== "count" || nice.ticks.every(Number.isInteger)) return nice;
+    const half = Math.ceil(nice.max / 2);
+    return { max: half * 2, ticks: [0, half, half * 2] };
   }, [all, unit]);
 
   const runs = useMemo(
