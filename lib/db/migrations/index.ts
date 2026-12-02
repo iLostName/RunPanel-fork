@@ -52,6 +52,7 @@ import * as projectNotes from "./057-project-notes";
 import * as traffic from "./058-traffic";
 import * as sleep from "./059-sleep";
 import * as heartbeats from "./062-heartbeats";
+import * as security from "./064-security";
 import * as ciGate from "./066-ci-gate";
 import * as envCheck from "./068-env-check";
 import * as deployNotes from "./069-deploy-notes";
@@ -118,6 +119,7 @@ export const migrations: Record<string, Migration> = {
   "058-traffic": traffic,
   "059-sleep": sleep,
   "062-heartbeats": heartbeats,
+  "064-security": security,
   "066-ci-gate": ciGate,
   "068-env-check": envCheck,
   "069-deploy-notes": deployNotes,

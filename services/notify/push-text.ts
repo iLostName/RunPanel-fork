@@ -162,6 +162,10 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
       return event.up
         ? text(message.title, "Si è svegliata di nuovo alla prima visita.")
         : text(message.title, "Una visita ha provato a svegliarla e non è ripartita. Il pannello riprova da solo.");
+
+    case "security.issue":
+      // A lock screen is no place to say which door is open: the details are behind the tap.
+      return text("Problema di sicurezza sul server", "Il controllo di sicurezza ha trovato qualcosa di grave. Il dettaglio è in Salute › Sicurezza.");
   }
 }
 

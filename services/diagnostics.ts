@@ -359,6 +359,20 @@ export async function runDiagnostics(): Promise<Check[]> {
     });
   }
 
+  // --- Security -----------------------------------------------------------------
+  // One row for the whole check, «Sicurezza: 2 punti da sistemare», pointing at
+  // its page. Only once a check has run, and only where it applies: before
+  // that there is nothing to say, and this list says nothing it cannot back.
+  // Imported when needed: the check reaches the proxy and the notifier, which
+  // this module has no other reason to load.
+  try {
+    const { securityDiagnosticCheck } = await import("./host-security/report");
+    const security = await securityDiagnosticCheck();
+    if (security) checks.push(security);
+  } catch {
+    /* a store without the table yet, or a report that does not parse: no row */
+  }
+
   // --- Traffic statistics -------------------------------------------------------
   // Only once they were turned on, or the panel turned them off by itself.
   const traffic = await loadTrafficSettings();

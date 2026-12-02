@@ -32,6 +32,7 @@ import {
   PERIOD_MIN_SEC as HEARTBEAT_PERIOD_MIN_SEC,
 } from "./heartbeat-rules";
 import { isSleepMinutes } from "./sleep";
+import { ACK_NOTE_MAX, SECURITY_CHECKS, SECURITY_FIXES, SUBJECT_PATTERN } from "./host-security";
 import { MAX_BACKUP_PASSWORD, backupPasswordProblem } from "./backup-password";
 import { MAX_COPIES } from "./backup-copies";
 import {
@@ -1409,6 +1410,23 @@ export const heartbeatUpdateSchema = z
     paused: z.boolean(),
   })
   .partial();
+
+/** «Correggi» on Salute › Sicurezza: one of the three fixes the panel applies itself. */
+export const securityFixSchema = z.object({
+  fix: z.enum(SECURITY_FIXES, { message: "Correzione sconosciuta" }),
+});
+
+/** «Accetta il rischio»: a check, what inside it (`tcp/5432`, '' for all of it), and why. */
+export const securityAckSchema = z.object({
+  check: z.enum(SECURITY_CHECKS, { message: "Controllo sconosciuto" }),
+  subject: z.string().regex(SUBJECT_PATTERN, "Riferimento non valido").default(""),
+  note: z
+    .string()
+    .trim()
+    .max(ACK_NOTE_MAX, `La nota può avere al massimo ${ACK_NOTE_MAX} caratteri`)
+    .nullish()
+    .transform((value) => (value ? value : null)),
+});
 
 /** Every transport; adding one means adding it here too, and its schemas below. */
 export const destinationTypes = ["local", "s3", "telegram", "sftp", "webdav", "rclone", "peer"] as const;

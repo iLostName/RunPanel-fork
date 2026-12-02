@@ -510,6 +510,20 @@ export type NotifyEvent =
       nextTryAt: string | null;
       /** For the notification centre, which shows it to whoever can see this project. */
       projectId: string;
+    }
+  /**
+   * A check of the security of the server (lib/host-security.ts) that turned
+   * red: once a day per check at most. The panel's own words only, never what
+   * a command printed.
+   */
+  | {
+      key: "security.issue";
+      /** Which check, one of `SECURITY_CHECKS`. */
+      check: string;
+      /** The item's title: «Porta 5432 aperta a tutti». */
+      title: string;
+      /** The verdicts, a sentence each, five at most. */
+      items: string[];
     };
 
 /**
@@ -1055,5 +1069,15 @@ export function describe(event: NotifyEvent): NotifyMessage {
               html`Chi la apre vede la pagina di manutenzione. Il pannello riprova alla prossima visita, aspettando sempre di più, e ti avvisa quando torna a svegliarsi.`,
             ]),
           };
+
+    case "security.issue":
+      return {
+        level: "danger",
+        title: `Problema di sicurezza — ${event.title}`,
+        body: join([
+          ...event.items.slice(0, 5).map((text) => escapeHtml(text)),
+          html`In Salute › Sicurezza c'è come sistemarlo. Se è voluto, accetta il rischio con una nota: non te lo ricordo più.`,
+        ]),
+      };
   }
 }

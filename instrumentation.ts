@@ -211,6 +211,13 @@ export async function register() {
   const { startHeartbeatWatch } = await import("./services/heartbeats/watch");
   startHeartbeatWatch();
 
+  // The security check of the server (Salute › Sicurezza): a look every six
+  // hours, the first five minutes after boot. It only reads — the fixes are
+  // the owner's, one click at a time — and says once a day per check when
+  // something turns red.
+  const { startSecurityChecks } = await import("./services/host-security/report");
+  startSecurityChecks();
+
   // Auto-deploy for the projects that ask GitHub instead of waiting to be told.
   // Nothing to reconcile at boot: the poller reads the branch on its first tick
   // and compares, so a push made while the panel was down is picked up then.
