@@ -72,6 +72,7 @@ export function TasksDialog({
   const [timeoutSec, setTimeoutSec] = useState(task?.timeoutSec ?? TASK_TIMEOUT_DEFAULT_SEC);
   const [enabled, setEnabled] = useState(task?.enabled ?? true);
   const [service, setService] = useState(task?.service ?? "");
+  const [watchMissed, setWatchMissed] = useState(task?.watchMissed ?? false);
   const [cronError, setCronError] = useState<string | null>(null);
 
   const timeouts = [...new Set<number>([...TASK_TIMEOUT_CHOICES, timeoutSec])].sort((a, b) => a - b);
@@ -97,6 +98,7 @@ export function TasksDialog({
       timezone,
       timeoutSec,
       enabled,
+      watchMissed,
       ...(compose ? { service: service.trim() } : {}),
     };
     try {
@@ -192,6 +194,15 @@ export function TasksDialog({
           panelTimeZone={info.panelTimeZone}
           onValidityChange={setCronError}
         />
+        {cron && (
+          <SettingToggle
+            className="mt-4"
+            label="Avvisami anche se non parte"
+            description="Una notifica quando un giro a orario salta o non parte, e di nuovo quando riparte. Se parte e fallisce, te lo dico comunque."
+            isSelected={watchMissed}
+            onChange={setWatchMissed}
+          />
+        )}
       </div>
 
       <Advanced summary={`tempo massimo ${formatTimeout(timeoutSec)}${enabled ? "" : " · spenta"}`}>
