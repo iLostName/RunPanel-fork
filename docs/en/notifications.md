@@ -116,14 +116,14 @@ What it says about the last seven days:
 | **Deploy** | How many, and the projects of the failed ones. Pushes waiting for the CI and skipped ones are not counted: they are not deploys |
 | **Disponibilità** (uptime) | The apps with a health check: all at 100%, or the worst ones with their outages and how long they lasted. The time an [app sleeps](domains.md#apps-that-sleep) is not an outage |
 | **Backup** | Succeeded, partial, failed (with the policy) and how much they weigh |
-| **Disco** (disk) | How much is used, how much it grew, how much is left and, when it grows, how soon it fills at this pace. From the Monitor's history |
+| **Disco** (disk) | How much is used and how much it grew (from the Monitor's history), how much is left to write, and, when it grows, how soon it fills at this pace |
 | **Allarmi** (alarms) | High CPU or memory, apps or databases that stopped by themselves, Docker unreachable, low disk, failed tasks: how many times |
 | **Cron** | The [cron checks](automation.md#cron-checks) that did not make themselves heard |
 | **Traffico** (traffic) | Requests and visitors, against the week before, and the busiest project, when the [traffic statistics](domains.md#traffic-statistics) are on |
 | **Sicurezza** (security) | How many points of the [security check](operations.md#security-check) are left to fix |
 
-- **A line with nothing to say is left out.** A quiet week is a single line: «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.»
-- **Its colour**: red when a backup failed or an app was down for more than an hour; amber when a deploy failed, a backup was only partial, an app had an outage, a cron went quiet or an alarm went off; green otherwise.
+- **A line with nothing to say is left out.** A quiet week is a single line, «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.», with the traffic's under it when there is any.
+- **Its colour**: red when a backup failed or an app was down for more than an hour; amber when a deploy failed, a backup was only partial, an app had an outage, a cron went quiet, an alarm went off or security points are left to fix (accepted ones do not count); green otherwise.
 - **Short lists**: five names at most, then «e altri 3» (and 3 more); everything under 2,500 characters, so it arrives whole on Slack too.
 - **Vedi l'anteprima** (see the preview) shows the summary as of now in the dialog, without sending it; in expert mode also the raw numbers, skipped pushes included. **Invia ora un'anteprima** (send a preview now), for a saved channel, sends it to that channel at once (5 a minute at most) and says how it went; the scheduled summary still goes on its day. In the activity log: *Riepilogo settimanale inviato a mano*.
 - **If the panel is off** at the time, the summary goes as soon as it is back, if that is within 12 hours; beyond that it skips to the next week. It never arrives twice in the same week: moving the day or the hour right after a summary takes effect the following week.

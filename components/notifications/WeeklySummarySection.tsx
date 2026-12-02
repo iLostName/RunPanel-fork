@@ -19,6 +19,7 @@ import {
   WEEKDAY_ORDER,
   WEEKLY_CATCH_UP_MS,
   WEEKLY_DEFAULT,
+  diskFree,
   itBytes,
   itDuration,
   itInteger,
@@ -103,7 +104,7 @@ function rawCounts(facts: WeekFacts) {
     {
       label: "Disco",
       value: disk
-        ? `${itBytes(disk.usedBytes)} su ${itBytes(disk.totalBytes)}, ${disk.growthBytes >= 0 ? "+" : "-"}${itBytes(Math.abs(disk.growthBytes))} in ${itDuration(disk.spanMs)}`
+        ? `${itBytes(disk.usedBytes)} su ${itBytes(disk.totalBytes)}, ${itBytes(diskFree(disk))} liberi,${disk.growthBytes >= 0 ? "+" : "-"}${itBytes(Math.abs(disk.growthBytes))} in ${itDuration(disk.spanMs)}`
         : "nessuna lettura del Monitor",
     },
     { label: "Allarmi", value: facts.alarms.length === 0 ? "nessuno" : facts.alarms.map((alarm) => `${ALARM_WORDS[alarm.kind] ?? alarm.kind} ×${alarm.count}`).join(", ") },

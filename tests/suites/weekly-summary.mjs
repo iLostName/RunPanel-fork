@@ -284,10 +284,16 @@ export async function run({ base, dataDir, repoRoot }) {
     r.check("and the message does not count them", !/saltat|attesa/.test(preview.body ?? ""));
     r.check("uptime from the samples, with the outage", lines[1] === "<b>Disponibilità</b>: Negozio &lt;&amp;&gt; 80% (1 interruzione, 48 min)", lines[1]);
     r.check("backups of the week, the failed plan named", lines[2] === "<b>Backup</b>: 1 riuscito, 1 fallito (Notte) · 1 GB", lines[2]);
+    // «liberi» is what df says is available now on this machine's disk, so only its shape is known here.
     r.check(
-      "the disk from the first and the last reading of the week",
-      lines[3] === "<b>Disco</b>: 42 GB occupati (+2 GB) · 58 GB liberi · a questo ritmo pieno in circa 25 settimane",
+      "the disk from the first and the last reading of the week, and what is free on it now",
+      /^<b>Disco<\/b>: 42 GB occupati \(\+2 GB\) · \d+(,\d)? (B|KB|MB|GB|TB) liberi( · a questo ritmo pieno in (circa \d+ settimane|circa una settimana|meno di una settimana))?$/.test(lines[3] ?? ""),
       lines[3]
+    );
+    r.check(
+      "read as df's available, root's reserve left out",
+      typeof preview.facts?.disk?.freeBytes === "number" && preview.facts.disk.freeBytes >= 0 && preview.facts.disk.usedBytes === 42 * GIB,
+      JSON.stringify(preview.facts?.disk)
     );
     r.check("the week's alarms, with their repeats; an all-clear and last week's are not", lines[4] === "<b>Allarmi</b>: CPU alta 2 volte", lines[4]);
     r.check("the cron gone quiet", lines[5] === "<b>Cron</b>: «backup notte» giù 1 volta", lines[5]);

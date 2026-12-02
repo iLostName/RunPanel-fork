@@ -116,14 +116,14 @@ Cosa dice, degli ultimi sette giorni:
 | **Deploy** | Quanti, e i progetti di quelli falliti. Non conta i push in attesa della CI né quelli saltati: non sono deploy |
 | **Disponibilità** | Le app con il controllo di salute: tutte al 100%, o le peggiori con le interruzioni e quanto sono durate. Il tempo in cui un'[app dormiente](domains.md#app-dormienti) dorme non conta come interruzione |
 | **Backup** | Riusciti, parziali, falliti (con la pianificazione) e quanto pesano |
-| **Disco** | Quanto è occupato, quanto è cresciuto, quanto resta e, se cresce, tra quanto si riempie a questo ritmo. Dallo storico del Monitor |
+| **Disco** | Quanto è occupato e quanto è cresciuto (dallo storico del Monitor), quanto resta da scrivere, e, se cresce, tra quanto si riempie a questo ritmo |
 | **Allarmi** | CPU o memoria alte, app o database fermati da soli, Docker irraggiungibile, disco basso, attività non riuscite: quante volte |
 | **Cron** | I [controlli dei cron](automation.md#controllo-dei-cron) che non si sono fatti sentire |
 | **Traffico** | Richieste e visitatori, rispetto alla settimana prima, e il progetto con più richieste, se le [statistiche del traffico](domains.md#statistiche-del-traffico) sono accese |
 | **Sicurezza** | Quanti punti del [controllo di sicurezza](operations.md#controllo-di-sicurezza) sono da sistemare |
 
-- **Una riga che non ha niente da dire sparisce.** Una settimana tranquilla è una riga sola: «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.»
-- **Il colore**: rosso se un backup è fallito o un'app è rimasta giù più di un'ora; ambra se un deploy è fallito, un backup è riuscito solo in parte, un'app si è interrotta, un cron non si è fatto sentire o è scattato un allarme; verde altrimenti.
+- **Una riga che non ha niente da dire sparisce.** Una settimana tranquilla è una riga sola, «Settimana tranquilla: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.», con sotto quella del traffico se c'è.
+- **Il colore**: rosso se un backup è fallito o un'app è rimasta giù più di un'ora; ambra se un deploy è fallito, un backup è riuscito solo in parte, un'app si è interrotta, un cron non si è fatto sentire, è scattato un allarme o restano punti di sicurezza da sistemare (quelli accettati non contano); verde altrimenti.
 - **Elenchi corti**: al massimo cinque nomi, poi «e altri 3»; tutto sotto i 2.500 caratteri, così arriva intero anche su Slack.
 - **Vedi l'anteprima** mostra nel dialogo il riepilogo di adesso, senza inviarlo; in modalità esperto anche i numeri grezzi, compresi i push saltati. **Invia ora un'anteprima**, per un canale già salvato, lo manda subito su quel canale (al massimo 5 al minuto) e dice com'è andata; il riepilogo programmato parte comunque nel suo giorno. Nel registro attività: *Riepilogo settimanale inviato a mano*.
 - **Se il pannello è spento** all'ora dell'invio, il riepilogo parte appena torna, se il ritardo è entro 12 ore; oltre, salta alla settimana dopo. Non arriva mai due volte nella stessa settimana: spostare giorno o ora subito dopo un invio vale dalla settimana successiva.

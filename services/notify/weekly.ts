@@ -26,6 +26,7 @@ import {
   type WeeklyLevel,
 } from "@/lib/weekly-summary";
 import { securitySummary } from "@/services/host-security/report";
+import { diskUsage } from "@/services/host-metrics";
 import { readSamples } from "@/services/metrics/store";
 import { panelTimeZone } from "@/services/tasks/store";
 import { panelOffset } from "@/services/traffic/settings";
@@ -166,7 +167,12 @@ async function uptimeFacts(db: Db, from: number, to: number): Promise<UptimeFact
   return facts;
 }
 
-/** The first and the last reading of the week of the panel's disk, by the Monitor (migration 033). */
+/**
+ * The first and the last reading of the week of the panel's disk, by the
+ * Monitor (migration 033), and what is free on it now as `df` says it — the
+ * same disk the Monitor reads (`diskUsage`, cached for half a minute): the
+ * readings keep only what is used.
+ */
 async function diskFacts(db: Db, from: number, to: number): Promise<DiskFact | null> {
   const readings = () =>
     db
@@ -178,9 +184,10 @@ async function diskFacts(db: Db, from: number, to: number): Promise<DiskFact | n
       .where("disk_pct", ">", 0)
       .where("ts", ">=", from)
       .where("ts", "<=", to);
-  const [first, last] = await Promise.all([
+  const [first, last, now] = await Promise.all([
     readings().orderBy("ts", "asc").limit(1).executeTakeFirst(),
     readings().orderBy("ts", "desc").limit(1).executeTakeFirst(),
+    diskUsage().catch(() => null),
   ]);
   if (!first || !last) return null;
   const used = Number(last.disk);
@@ -189,6 +196,7 @@ async function diskFacts(db: Db, from: number, to: number): Promise<DiskFact | n
   return {
     usedBytes: used,
     totalBytes: used / (percent / 100),
+    freeBytes: now && now.total > 0 && Number.isFinite(now.free) && now.free >= 0 ? now.free : null,
     growthBytes: used - Number(first.disk),
     spanMs: Number(last.ts) - Number(first.ts),
   };

@@ -13,7 +13,7 @@
  *  - the week's numbers, from the rows each source keeps (`tallyDeploys`,
  *    `tallyBackups`, `countAlarms`, `countCronOutages`, `outagesIn`);
  *  - the message: its title, its colour, its sections, and the single line of
- *    a quiet week (`weeklyMessage`).
+ *    a quiet week, with the traffic's under it (`weeklyMessage`).
  *
  * `next` is `nextAfter` of lib/cron.ts bound to the schedule and the panel's
  * zone. The scheduler binds it, and so does the channel's dialog to say
@@ -380,10 +380,22 @@ export interface UptimeFact {
 export interface DiskFact {
   usedBytes: number;
   totalBytes: number;
+  /**
+   * What the panel can still write, as `df` says it («available»: root's
+   * reserve left out), read when the summary is written; null when it could
+   * not be read, and then the total less the used stands in for it.
+   */
+  freeBytes: number | null;
   /** Used now less used at the first reading; negative when space was freed. */
   growthBytes: number;
   /** Between the two readings. */
   spanMs: number;
+}
+
+/** «liberi»: what `df` calls available when it was read, the total less the used otherwise. */
+export function diskFree(disk: DiskFact): number {
+  if (typeof disk.freeBytes === "number" && Number.isFinite(disk.freeBytes) && disk.freeBytes >= 0) return disk.freeBytes;
+  return Math.max(0, disk.totalBytes - disk.usedBytes);
 }
 
 export interface TrafficFact {
@@ -425,7 +437,7 @@ export interface WeekFacts {
 
 /** At the week's pace, weeks until the disk is full; null when it is not filling or the readings are too close. */
 export function weeksToFull(disk: DiskFact): number | null {
-  const free = disk.totalBytes - disk.usedBytes;
+  const free = diskFree(disk);
   if (!(disk.growthBytes > 0) || !(disk.spanMs >= DAY) || !(free > 0)) return null;
   const perWeek = (disk.growthBytes / disk.spanMs) * WEEK_MS;
   return free / perWeek;
@@ -436,7 +448,8 @@ export type WeeklyLevel = "ok" | "warn" | "danger";
 /**
  * Red when a backup failed or an app was down for more than an hour; amber
  * when a deploy failed or something raised an alarm — an outage, a partial
- * backup, a cron that went quiet included; green otherwise.
+ * backup, a cron that went quiet, a point of the security check still to fix
+ * (an accepted one is not) included; green otherwise.
  */
 export function weeklyLevel(facts: WeekFacts): WeeklyLevel {
   if (facts.backups.failed > 0 || facts.uptime.some((app) => app.downMs > LONG_OUTAGE_MS)) return "danger";
@@ -445,7 +458,8 @@ export function weeklyLevel(facts: WeekFacts): WeeklyLevel {
     facts.alarms.length > 0 ||
     facts.uptime.some((app) => app.outages > 0) ||
     facts.backups.partial > 0 ||
-    facts.cron.length > 0
+    facts.cron.length > 0 ||
+    (facts.security !== null && facts.security.toFix > 0)
   ) {
     return "warn";
   }
@@ -454,11 +468,11 @@ export function weeklyLevel(facts: WeekFacts): WeeklyLevel {
 
 /**
  * Nothing worth a line: no failure, no outage, no alarm, no cron gone quiet,
- * nothing to fix, no disk filling soon. Such a week is one line.
+ * nothing to fix, no disk filling soon. Such a week is one line, and the
+ * traffic's under it when there was any.
  */
 export function isQuietWeek(facts: WeekFacts): boolean {
   if (weeklyLevel(facts) !== "ok") return false;
-  if (facts.security && facts.security.toFix > 0) return false;
   const weeks = facts.disk ? weeksToFull(facts.disk) : null;
   return weeks === null || weeks > DISK_SOON_WEEKS;
 }
@@ -660,7 +674,7 @@ function diskLine<H extends string>(facts: WeekFacts, m: Markup<H>): H | null {
   if (!disk || !(disk.totalBytes > 0)) return null;
   let text = `${itBytes(disk.usedBytes)} occupati`;
   if (Math.abs(disk.growthBytes) >= MIB) text += ` (${disk.growthBytes > 0 ? "+" : "-"}${itBytes(Math.abs(disk.growthBytes))})`;
-  text += ` · ${itBytes(Math.max(0, disk.totalBytes - disk.usedBytes))} liberi`;
+  text += ` · ${itBytes(diskFree(disk))} liberi`;
   const weeks = weeksToFull(disk);
   if (weeks !== null && weeks <= DISK_HORIZON_WEEKS) {
     text += weeks < 1 ? " · a questo ritmo pieno in meno di una settimana" : ` · a questo ritmo pieno in circa ${Math.round(weeks) === 1 ? "una settimana" : `${Math.round(weeks)} settimane`}`;
@@ -707,8 +721,9 @@ function quietLine<H extends string>(facts: WeekFacts, m: Markup<H>): H {
 
 /**
  * The summary of a week. A section with nothing to say is left out; a quiet
- * week is one line. Lists hold five entries, then three, then one, until the
- * whole body fits `maxChars` — a cut name keeps the last try under it.
+ * week is one line, with the traffic's under it. Lists hold five entries, then
+ * three, then one, until the whole body fits `maxChars` — a cut name keeps the
+ * last try under it.
  */
 export function weeklyMessage<H extends string>(
   facts: WeekFacts,
@@ -719,7 +734,10 @@ export function weeklyMessage<H extends string>(
   const to = Date.parse(facts.to);
   const title = `Riepilogo della settimana · ${weekRange(from, to, options.timeZone)}`;
   const level = weeklyLevel(facts);
-  if (isQuietWeek(facts)) return { level, title, body: quietLine(facts, m), quiet: true };
+  if (isQuietWeek(facts)) {
+    const traffic = trafficLine(facts, m);
+    return { level, title, body: traffic ? joinWith(m, [quietLine(facts, m), traffic], "\n") : quietLine(facts, m), quiet: true };
+  }
 
   const limit = options.maxChars ?? WEEKLY_MAX_CHARS;
   let body = m.text("");

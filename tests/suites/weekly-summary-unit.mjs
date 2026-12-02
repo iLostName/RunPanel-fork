@@ -271,15 +271,18 @@ export async function run({ repoRoot }) {
     facts.uptime = [{ name: "shop", ratio: 1, checks: 10080, outages: 0, downMs: 0 }];
     facts.backups = { ok: 7, partial: 0, failed: 0, bytes: 3.2 * GIB, failedPolicies: [] };
     facts.traffic = { requests: 120000, previousRequests: 111000, visitors: 3400, top: null };
-    facts.disk = { usedBytes: 41 * GIB, totalBytes: 100 * GIB, growthBytes: -GIB, spanMs: 7 * DAY };
+    facts.disk = { usedBytes: 41 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: -GIB, spanMs: 7 * DAY };
     facts.deploys.skipped = 4;
     const m = say(facts);
     r.check(
-      "a quiet week is one line, whatever else it counted",
-      m.quiet && m.body === "<b>Settimana tranquilla</b>: nessun deploy fallito, nessuna interruzione, backup tutti riusciti." && !m.body.includes("\n"),
+      "a quiet week is one line, and the traffic's under it",
+      m.quiet &&
+        m.body === "<b>Settimana tranquilla</b>: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.\n<b>Traffico</b>: 120.000 richieste (+8%), 3.400 visitatori",
       m.body
     );
     r.check("and green", m.level === "ok");
+    facts.traffic = null;
+    r.check("without traffic, the one line alone", say(facts).body === "<b>Settimana tranquilla</b>: nessun deploy fallito, nessuna interruzione, backup tutti riusciti.", say(facts).body);
   }
 
   const busy = () => {
@@ -291,7 +294,7 @@ export async function run({ repoRoot }) {
       { name: "api", ratio: 0.9995, checks: 10080, outages: 1, downMs: 5 * MIN },
     ];
     facts.backups = { ok: 7, partial: 1, failed: 0, bytes: 3.2 * GIB, failedPolicies: [] };
-    facts.disk = { usedBytes: 41 * GIB, totalBytes: 100 * GIB, growthBytes: 2.3 * GIB, spanMs: 7 * DAY };
+    facts.disk = { usedBytes: 41 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: 2.3 * GIB, spanMs: 7 * DAY };
     facts.alarms = [{ kind: "cpu", count: 2 }, { kind: "crash", count: 1 }];
     facts.cron = [{ name: "backup notte", count: 1 }];
     facts.traffic = { requests: 120000, previousRequests: 111111, visitors: 3400, top: "shop" };
@@ -314,6 +317,14 @@ export async function run({ repoRoot }) {
       "the disk, its growth and when it fills at this pace",
       lines[3] === "<b>Disco</b>: 41 GB occupati (+2,3 GB) · 59 GB liberi · a questo ritmo pieno in circa 26 settimane",
       lines[3]
+    );
+    const read = busy();
+    read.disk.freeBytes = 54 * GIB;
+    const withDf = say(read).body.split("\n")[3];
+    r.check(
+      "with what df says is available, «liberi» and the pace are that, root's reserve left out",
+      withDf === "<b>Disco</b>: 41 GB occupati (+2,3 GB) · 54 GB liberi · a questo ritmo pieno in circa 23 settimane",
+      withDf
     );
     r.check("alarms, by kind and times", lines[4] === "<b>Allarmi</b>: CPU alta 2 volte, app ferma da sola 1 volta", lines[4]);
     r.check("crons gone quiet", lines[5] === "<b>Cron</b>: «backup notte» giù 1 volta", lines[5]);
@@ -346,25 +357,27 @@ export async function run({ repoRoot }) {
     r.check("a partial backup alone is amber, not quiet", say(partial).level === "warn" && !say(partial).quiet);
     const secure = empty();
     secure.security = { toFix: 1 };
-    r.check("points to fix are said even in a green week", !say(secure).quiet && say(secure).level === "ok" && say(secure).body === "<b>Sicurezza</b>: 1 punto da sistemare", say(secure).body);
+    r.check("points to fix make it amber, and are said", !say(secure).quiet && say(secure).level === "warn" && say(secure).body === "<b>Sicurezza</b>: 1 punto da sistemare", say(secure).body);
+    secure.security = { toFix: 0 };
+    r.check("none to fix (accepted ones are not counted) leaves it green", say(secure).level === "ok" && say(secure).quiet);
   }
   {
     const growing = empty();
     growing.deploys.ok = 1;
-    growing.disk = { usedBytes: 90 * GIB, totalBytes: 100 * GIB, growthBytes: 4 * GIB, spanMs: 7 * DAY };
+    growing.disk = { usedBytes: 90 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: 4 * GIB, spanMs: 7 * DAY };
     const m = say(growing);
     r.check("a disk full in a few weeks at this pace breaks a quiet week", !m.quiet && m.body.includes("pieno in circa 3 settimane"), m.body);
     const shrinking = empty();
     shrinking.deploys.ok = 1;
     shrinking.security = { toFix: 1 };
-    shrinking.disk = { usedBytes: 40 * GIB, totalBytes: 100 * GIB, growthBytes: -2 * GIB, spanMs: 7 * DAY };
+    shrinking.disk = { usedBytes: 40 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: -2 * GIB, spanMs: 7 * DAY };
     const s = say(shrinking);
     r.check("a disk that shrinks has no projection", s.body.includes("40 GB occupati (-2 GB) · 60 GB liberi") && !s.body.includes("pieno"), s.body);
-    const flat = { ...shrinking, disk: { usedBytes: 40 * GIB, totalBytes: 100 * GIB, growthBytes: 0, spanMs: 7 * DAY } };
+    const flat = { ...shrinking, disk: { usedBytes: 40 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: 0, spanMs: 7 * DAY } };
     r.check("nor one that stays put, which shows no change", say(flat).body.includes("Disco</b>: 40 GB occupati · 60 GB liberi") && !say(flat).body.includes("pieno"), say(flat).body);
-    const young = { ...shrinking, disk: { usedBytes: 40 * GIB, totalBytes: 100 * GIB, growthBytes: GIB, spanMs: 2 * HOUR } };
+    const young = { ...shrinking, disk: { usedBytes: 40 * GIB, totalBytes: 100 * GIB, freeBytes: null, growthBytes: GIB, spanMs: 2 * HOUR } };
     r.check("nor readings a couple of hours apart", !say(young).body.includes("pieno"), say(young).body);
-    r.check("a disk filling in two years is not worth a projection", w.weeksToFull({ usedBytes: 10 * GIB, totalBytes: 1000 * GIB, growthBytes: GIB / 10, spanMs: 7 * DAY }) > 104);
+    r.check("a disk filling in two years is not worth a projection", w.weeksToFull({ usedBytes: 10 * GIB, totalBytes: 1000 * GIB, freeBytes: null, growthBytes: GIB / 10, spanMs: 7 * DAY }) > 104);
   }
   {
     const many = busy();
