@@ -14,6 +14,8 @@ import { MSG } from "@/lib/copy";
 import type { Project } from "./types";
 import { useNodeApi } from "@/lib/hooks/useNode";
 import { CiWaitPanel } from "./settings/CiWaitPanel";
+import { WatchPathsPanel } from "./settings/WatchPathsPanel";
+import type { DeployForm } from "./settings/useDeployForm";
 import { parseCiSettings } from "@/lib/ci-gate";
 
 /**
@@ -100,9 +102,12 @@ function deliveryDetail(delivery: PanelDelivery): string {
 export function WebhookSection({
   project,
   onProjectChange,
+  form,
 }: {
   project: Project;
   onProjectChange: (project: Project) => void;
+  /** The settings' form, for the watched folders: they are part of the deploy contract. */
+  form?: DeployForm;
 }) {
   const api = useNodeApi();
   const [status, setStatus] = useState<WebhookStatus | null>(null);
@@ -271,6 +276,9 @@ export function WebhookSection({
           }}
         />
       )}
+
+      {/* Which pushes become a deploy at all, for a monorepo. Saved with the settings' bar. */}
+      {form && project.source_type === "github" && <WatchPathsPanel form={form} />}
 
       {status && status.checks.length > 0 && <CheckList checks={status.checks} onChanged={load} />}
 

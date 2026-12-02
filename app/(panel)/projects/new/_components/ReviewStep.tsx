@@ -27,6 +27,7 @@ import {
   choicesProblem,
   isNativeRuntime,
   suggestProjectName,
+  wizardAppRoot,
   type NewProjectChoices,
   type WizardDatabase,
   type WizardRuntime,
@@ -79,7 +80,8 @@ export function ReviewStep({
   detect: DetectState;
   githubConnected: boolean;
   onGithubConnected: () => void;
-  onRetryDetect: () => void;
+  /** Detect again; with a folder, in that folder of the repository. */
+  onRetryDetect: (folder?: string) => void;
   onBack: () => void;
   onLaunch: (request: LaunchRequest) => void;
 }) {
@@ -108,6 +110,7 @@ export function ReviewStep({
   const [subdomain, setSubdomain] = useState<string | null>(null);
   const [autoDeploy, setAutoDeploy] = useState(true);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [appRoot, setAppRoot] = useState("");
 
   // Seeded during render when a detection arrives (as AppForm does), not in an
   // effect, so the first paint already shows the answers. Each detection seeds
@@ -184,6 +187,7 @@ export function ReviewStep({
     env: parsedEnv.vars,
     database: wantDatabase ? database : null,
     address: web && domain && label !== null && !addressError ? { domainId: domain.id, subdomain: label } : null,
+    appRoot,
   };
   const problem =
     choicesProblem(choices, name) ??
@@ -254,7 +258,7 @@ export function ReviewStep({
           <Hint tone="warn" title="Non sono riuscito a leggere il codice">
             <p>{detect.message}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onPress={onRetryDetect}>
+              <Button variant="secondary" size="sm" onPress={() => onRetryDetect(wizardAppRoot(appRoot) || undefined)}>
                 Riprova
               </Button>
               <Button variant="ghost" size="sm" onPress={onBack}>
@@ -495,6 +499,24 @@ export function ReviewStep({
             </TextField>
           </div>
         )}
+
+        {/* «Cartella dell'app»: a monorepo, built from one of its folders. */}
+        <Field
+          label="Cartella dell'app"
+          error={wizardAppRoot(appRoot) === null ? "Un percorso dentro il repository, con / come separatore: per esempio apps/web" : undefined}
+          hint="Install, build e avvio partono da qui. Vuota: la radice del repository."
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <TextField value={appRoot} onChange={setAppRoot} aria-label="Cartella dell'app">
+              <Input className="max-w-[16rem] font-mono text-sm" placeholder="apps/web" />
+            </TextField>
+            {isGithub && wizardAppRoot(appRoot) && (
+              <Button size="sm" variant="secondary" onPress={() => onRetryDetect(wizardAppRoot(appRoot) ?? "")}>
+                Rileva in questa cartella
+              </Button>
+            )}
+          </div>
+        </Field>
 
         {runtime !== "compose" && (
           <div className="space-y-3">

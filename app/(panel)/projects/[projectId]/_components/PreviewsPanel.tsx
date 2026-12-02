@@ -134,7 +134,14 @@ export function PreviewsPanel({ project }: { project: Project }) {
                   <a href={preview.url} target="_blank" rel="noreferrer" className="text-foreground text-sm font-medium hover:underline">
                     #{preview.prNumber} {preview.title}
                   </a>
-                  {preview.project ? <StatusBadge status={preview.project.status} /> : <Badge tone="warning">Da approvare</Badge>}
+                  {preview.project ? (
+                    <StatusBadge status={preview.project.status} />
+                  ) : preview.fork ? (
+                    <Badge tone="warning">Da approvare</Badge>
+                  ) : (
+                    // Not a fork and no preview: the pull request touches no watched folder.
+                    <Badge tone="neutral">Senza anteprima: non tocca le cartelle osservate</Badge>
+                  )}
                   {preview.fork && (
                     <Badge tone="warning" icon="solar:shield-warning-linear">
                       Da un fork

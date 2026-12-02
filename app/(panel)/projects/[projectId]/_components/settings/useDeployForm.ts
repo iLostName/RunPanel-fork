@@ -96,7 +96,10 @@ function partsOf(v: FormValues): Partial<Record<SettingsSectionId, unknown>> {
       v.contract.healthcheck,
       v.contract.rollback,
       v.contract.zeroDowntime,
+      v.contract.repo.root,
     ],
+    // «Cartelle osservate», in the deploy automatico section.
+    automations: v.contract.repo.watch,
     network: [v.port, v.contract.docker.network, v.contract.docker.hostname],
     resources: [v.contract.runtime, v.contract.build],
     advanced: v.contract.envFile,

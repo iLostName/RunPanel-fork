@@ -124,6 +124,11 @@ export interface Project {
   ci_settings?: string | null;
   /** JSON `PreviewSettings` (lib/previews.ts); null is off. */
   preview_settings?: string | null;
+  /**
+   * «Cartella dell'app» as saved, and whether the version online has it
+   * (null: nothing on disk yet). Null without a folder; absent from older servers.
+   */
+  app_root?: { root: string; found: boolean | null } | null;
   /** The push waiting for its CI, if one is; absent from older servers. */
   ci_wait?: { deploymentId: string; commitSha: string | null; done: number; total: number; deadline: string | null } | null;
 }
