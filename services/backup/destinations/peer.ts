@@ -81,6 +81,12 @@ export interface PeerConfig {
 export interface PeerDriverOptions {
   /** The waits before sending a piece again; three, by default. */
   retryDelaysMs?: number[];
+  /**
+   * Where the receiver answers, `/api/cluster/peer-backups` by default. A move
+   * to another server sends its archive the same way, piece by piece, to an
+   * area of its own (services/project-move).
+   */
+  base?: string;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
@@ -231,6 +237,7 @@ export function peerDestination(
 ): Destination {
   const config = raw as unknown as Partial<PeerConfig>;
   const retryDelays = driver.retryDelaysMs ?? [2_000, 5_000, 15_000];
+  const base = driver.base ?? BASE;
   const sleep = driver.sleep ?? defaultSleep;
   const storedName = typeof config.memberName === "string" && config.memberName ? config.memberName : "il server collegato";
 
@@ -300,7 +307,7 @@ export function peerDestination(
   }
 
   async function reserve(member: PeerMember, fileName: string, bytes: number, sha256: string, signal?: AbortSignal): Promise<Reservation> {
-    const res = await call(member, `${BASE}/uploads`, {
+    const res = await call(member, `${base}/uploads`, {
       method: "POST",
       body: JSON.stringify({ fileName, bytes, sha256 }),
       contentType: "application/json",
@@ -318,7 +325,7 @@ export function peerDestination(
 
   /** One piece; the offset the receiver has reached after it. */
   async function piece(member: PeerMember, reservation: Reservation, offset: number, bytes: Uint8Array, total: number, signal?: AbortSignal): Promise<number> {
-    const res = await call(member, `${BASE}/uploads/${reservation.uploadId}?offset=${offset}`, {
+    const res = await call(member, `${base}/uploads/${reservation.uploadId}?offset=${offset}`, {
       method: "PUT",
       body: bytes,
       contentType: "application/octet-stream",
@@ -365,7 +372,7 @@ export function peerDestination(
   }
 
   async function complete(member: PeerMember, reservation: Reservation, signal?: AbortSignal): Promise<{ ref: string; bytes: number; sha256: string }> {
-    const res = await call(member, `${BASE}/uploads/${reservation.uploadId}`, {
+    const res = await call(member, `${base}/uploads/${reservation.uploadId}`, {
       method: "POST",
       headers: { [PEER_TOKEN_HEADER]: reservation.token },
       // Comparing the sha256 is instant (it ran while the pieces arrived); flushing a large file is not.
@@ -381,7 +388,7 @@ export function peerDestination(
   }
 
   async function abort(member: PeerMember, reservation: Reservation): Promise<void> {
-    const res = await call(member, `${BASE}/uploads/${reservation.uploadId}`, {
+    const res = await call(member, `${base}/uploads/${reservation.uploadId}`, {
       method: "DELETE",
       headers: { [PEER_TOKEN_HEADER]: reservation.token },
       timeoutMs: 10_000,
@@ -411,7 +418,7 @@ export function peerDestination(
   }
 
   async function info(member: PeerMember): Promise<Record<string, unknown>> {
-    const res = await call(member, `${BASE}?n=${nonce()}`, { method: "GET", timeoutMs: SMALL_TIMEOUT_MS });
+    const res = await call(member, `${base}?n=${nonce()}`, { method: "GET", timeoutMs: SMALL_TIMEOUT_MS });
     if (!res.ok) throw await refusal(member, res, "info");
     const body = (await bodyOf(res)) ?? {};
     if ((num(body.protocol) ?? 0) < PEER_PROTOCOL) {
@@ -423,20 +430,20 @@ export function peerDestination(
   }
 
   async function statOn(member: PeerMember, ref: string): Promise<{ exists: boolean; bytes: number }> {
-    const res = await call(member, `${BASE}/archive/stat?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "GET", timeoutMs: SMALL_TIMEOUT_MS });
+    const res = await call(member, `${base}/archive/stat?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "GET", timeoutMs: SMALL_TIMEOUT_MS });
     if (!res.ok) throw await refusal(member, res, "stat");
     const body = (await bodyOf(res)) ?? {};
     return { exists: body.exists === true, bytes: num(body.bytes) ?? 0 };
   }
 
   async function openOn(member: PeerMember, ref: string, signal?: AbortSignal): Promise<Readable> {
-    const res = await call(member, `${BASE}/archive?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "GET", timeoutMs: 60_000, signal });
+    const res = await call(member, `${base}/archive?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "GET", timeoutMs: 60_000, signal });
     if (!res.ok || !res.body) throw await refusal(member, res, "download");
     return Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
   }
 
   async function removeOn(member: PeerMember, ref: string): Promise<void> {
-    const res = await call(member, `${BASE}/archive?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "DELETE", timeoutMs: SMALL_TIMEOUT_MS });
+    const res = await call(member, `${base}/archive?ref=${encodeURIComponent(ref)}&n=${nonce()}`, { method: "DELETE", timeoutMs: SMALL_TIMEOUT_MS });
     if (!res.ok) throw await refusal(member, res, "delete");
     await res.body?.cancel().catch(() => {});
   }

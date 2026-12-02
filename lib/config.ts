@@ -68,6 +68,14 @@ export const config = {
    * not inside it: they are someone else's archives, never this server's own,
    * and nothing that tidies this server's backups may ever touch them.
    */
+  /**
+   * The archives of projects moving here from another server of the
+   * cluster, one folder per move (services/project-move): outside the backups
+   * this server keeps for its neighbours and their limits, gone with the move.
+   */
+  get movesDir() {
+    return path.join(env().dataDir, "moves");
+  },
   get peerBackupsDir() {
     return path.join(env().dataDir, "peer-backups");
   },

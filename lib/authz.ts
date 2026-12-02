@@ -82,6 +82,11 @@ export interface ProjectRef {
    * but the trash's own actions (`guardStatus` in lib/trash.ts).
    */
   trashed?: boolean;
+  /**
+   * A move to another server holds it (migration 074): read as before, and
+   * 409 to every write but the move's own (`allowedWhileMoving`).
+   */
+  moving?: boolean;
 }
 
 /**
@@ -122,8 +127,22 @@ export const PROJECT_ACTIONS = {
   terminal: { level: "operate", terminal: true },
   /** The trash's own actions — seeing the entry, restoring it, deleting it for good: the only ones a project in the trash takes. */
   trash: { level: "manage" },
+  /**
+   * Moving it to another server of the cluster, and the move's own actions
+   * (lib/project-move.ts): the same level as deleting it, which the server it
+   * leaves does at the end. The only writes a project being moved takes.
+   */
+  move: { level: "manage" },
 } as const satisfies Record<string, Requirement>;
 export type ProjectAction = keyof typeof PROJECT_ACTIONS;
+
+/**
+ * Whether an action goes through while a move holds the project: reading it,
+ * and the move's own. Everything else answers 409 «Il progetto si sta spostando».
+ */
+export function allowedWhileMoving(action: ProjectAction): boolean {
+  return action === "move" || PROJECT_ACTIONS[action].level === "read";
+}
 
 export const SERVICE_ACTIONS = {
   view: { level: "read" },

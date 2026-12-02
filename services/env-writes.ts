@@ -256,6 +256,92 @@ export async function copyProjectVars(fromProjectId: string, toProjectId: string
   await replaceVars(db, { scope: "project", projectId: toProjectId }, rows.map((row) => ({ key: row.key, sealed: row.value })), { actor, reason: "copy" });
 }
 
+/** One version of a list as a move carries it to another server: opened, to be sealed again there. */
+export interface MovedVersion {
+  seq: number;
+  user_id: string | null;
+  author: string | null;
+  reason: string;
+  restored_from: number | null;
+  added: string;
+  removed: string;
+  changed: string;
+  entries: HistoryEntry[];
+  created_at: string;
+}
+
+/**
+ * A list with its history, for a move to another server (services/project-move):
+ * the values and every version opened with this panel's key, to travel inside
+ * the move's sealed package and be sealed again over there. A version this
+ * panel cannot open stays behind: it could not be read here either.
+ */
+export async function exportForMove(owner: EnvOwner): Promise<{ vars: HistoryEntry[]; versions: MovedVersion[] }> {
+  const db = await getDb();
+  const [rows, versions] = await Promise.all([
+    readRows(db, owner),
+    db.selectFrom("env_versions").selectAll().where(ownerFilter(owner)).orderBy("seq").execute(),
+  ]);
+  const moved: MovedVersion[] = [];
+  for (const version of versions) {
+    const entries = openSnapshot(version.snapshot);
+    if (!entries) continue;
+    moved.push({
+      seq: Number(version.seq),
+      user_id: version.user_id,
+      author: version.author,
+      reason: version.reason,
+      restored_from: version.restored_from === null ? null : Number(version.restored_from),
+      added: version.added,
+      removed: version.removed,
+      changed: version.changed,
+      entries,
+      created_at: version.created_at,
+    });
+  }
+  return { vars: rows.map(entryOf), versions: moved };
+}
+
+/**
+ * A list arrived with a move, written as it was: each value sealed with this
+ * panel's key, each version numbered as it was and sealed again for the
+ * history. No version of its own — the list did not change, it moved — and
+ * all of it in one transaction.
+ */
+export async function adoptFromMove(owner: EnvOwner, vars: readonly HistoryEntry[], versions: readonly MovedVersion[]): Promise<void> {
+  const db = await getDb();
+  await db.transaction().execute(async (trx) => {
+    const now = nowIso();
+    await writeRows(
+      trx,
+      owner,
+      vars.map((entry) => ({ key: entry.key, value: isSealedEntry(entry) ? entry.sealed : encrypt(entry.value) })),
+      now
+    );
+    await trx.deleteFrom("env_versions").where(ownerFilter(owner)).execute();
+    const rows = versions
+      .filter((version) => Number.isSafeInteger(version.seq) && version.seq > 0)
+      .map((version) => ({
+        id: generateId(),
+        scope: owner.scope,
+        project_id: owner.scope === "group" ? null : owner.projectId,
+        group_id: owner.scope === "group" ? owner.groupId : null,
+        seq: version.seq,
+        user_id: version.user_id,
+        author: version.author,
+        reason: version.reason,
+        restored_from: version.restored_from,
+        added: version.added,
+        removed: version.removed,
+        changed: version.changed,
+        snapshot: encrypt(encodeSnapshot(version.entries), HISTORY_PURPOSE),
+        created_at: version.created_at,
+      }));
+    if (rows.length > 0) await trx.insertInto("env_versions").values(rows).execute();
+  });
+  forgetErrorValues();
+}
+
 /**
  * The variables of a list that goes away with its owner — a copy that did not
  * finish. No version: the history goes with the owner.

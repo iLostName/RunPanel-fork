@@ -55,6 +55,8 @@ interface QueuedRequest {
   exactCommit?: string;
   /** Lines that open the deploy's log: why it started (the watched folders, services/auto-deploy.ts). */
   preface?: string[];
+  /** The deploy of a move to another server, on the server it arrives at: the one a moving project takes. */
+  move?: true;
 }
 
 export interface EnqueueResult {
@@ -92,15 +94,19 @@ interface Claimed {
   release: ReleaseLock;
 }
 
-async function claim(projectId: string): Promise<Claimed | null | "busy"> {
+async function claim(projectId: string, forMove = false): Promise<Claimed | null | "busy"> {
   const db = await getDb();
   const read = () =>
     db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
 
+  // A project moving to another server takes no deploy but the move's own
+  // (services/project-move): its code and its commit are what is being moved.
+  const deployable = (row: ProjectsTable | undefined): row is ProjectsTable => Boolean(row && !row.trashed_at && (!row.move_id || forMove));
+
   const release = tryLock(projectId, "deploy");
   if (!release) {
     const row = await read();
-    return row && !row.trashed_at ? "busy" : null;
+    return deployable(row) ? "busy" : null;
   }
 
   try {
@@ -108,7 +114,7 @@ async function claim(projectId: string): Promise<Claimed | null | "busy"> {
     // to be read once nothing else can be changing it. A project in the trash
     // is not one to deploy, whoever asked: the same answer as one that is gone.
     const before = await read();
-    if (!before || before.trashed_at) {
+    if (!deployable(before)) {
       release();
       return null;
     }
@@ -282,7 +288,7 @@ function drain(projectId: string): void {
   void (async () => {
     // Re-read: the queued run must see the project as it is now, including the
     // status the run that just finished left behind.
-    const claimed = await claim(projectId);
+    const claimed = await claim(projectId, next.move === true);
     if (claimed === null) return;
     if (claimed === "busy") {
       // Something took the project first, and its release comes back here. A
@@ -307,7 +313,7 @@ export async function enqueueDeploy(
   // "queued" would be a promise nobody is left to keep.
   if (isPanelClosing()) return { status: "unavailable" };
 
-  const claimed = await claim(projectId);
+  const claimed = await claim(projectId, request.move === true);
   if (claimed === null) return { status: "not-found" };
 
   if (claimed === "busy") {

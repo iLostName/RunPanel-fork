@@ -252,6 +252,47 @@ export async function appendChunk(id: string, offset: number, chunk: Buffer): Pr
   }
 }
 
+/**
+ * An archive that arrived another way, taken in as an upload: a move's, sent
+ * piece by piece by the server the project leaves (services/project-move),
+ * with the password that server sealed it with. Moved into this folder — the
+ * same disk — and checked like any other, so the restore that follows reads
+ * it exactly as it reads an archive brought in by hand.
+ */
+export function adoptArchive(input: { file: string; fileName: string; password: string | null }): UploadRecord {
+  pruneUploads();
+  fs.mkdirSync(dir(), { recursive: true });
+  const bytes = fs.statSync(input.file).size;
+  const now = nowIso();
+  const record: StoredUpload = {
+    id: generateId(),
+    fileName: displayName(input.fileName),
+    bytes,
+    received: bytes,
+    status: "checking",
+    message: null,
+    createdAt: now,
+    updatedAt: now,
+    progress: { done: 0, total: null },
+    manifest: null,
+    artifacts: [],
+    failures: [],
+    encryption: null,
+    ...(input.password ? { secret: encrypt(input.password, PASSWORD_PURPOSE) } : {}),
+  };
+  write(record);
+  const target = uploadArchivePath(record.id);
+  try {
+    fs.renameSync(input.file, target);
+  } catch {
+    // Another disk after all: a copy, then the original goes.
+    fs.copyFileSync(input.file, target);
+    fs.rmSync(input.file, { force: true });
+  }
+  launchCheck(record);
+  return publicView(record);
+}
+
 /** Every piece is in: make it a zip and check it, in the background. */
 export function finishUpload(id: string): UploadRecord {
   const record = readRecord(id);

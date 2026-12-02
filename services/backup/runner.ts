@@ -26,6 +26,7 @@ import {
 } from "./copies";
 import { DumpSkipped, dumpServiceDatabase } from "./dumpers";
 import { sealForNewArchive } from "./keyring";
+import type { ArchiveSeal } from "./archive-crypto";
 import { dumpPanelStore } from "./panel-store";
 import {
   FREE_SPACE_RESERVE,
@@ -83,6 +84,12 @@ export interface RunRequest {
   /** Exempt from retention. Safety dumps taken before a restore are. */
   pinned?: boolean;
   signal?: AbortSignal;
+  /**
+   * The archive's seal instead of the backup password's: a move to another
+   * server seals its archive with a password of its own, which it hands the
+   * other server (services/project-move). Called once, when the run starts.
+   */
+  seal?: () => Promise<ArchiveSeal>;
 }
 
 export interface RunSummary {
@@ -275,7 +282,8 @@ async function execute({ runId, request, startedAt, emit, log, missing }: Execut
 
     // Before any dump: a password that is on but cannot be read stops the run
     // now, not after an hour of copying, and never lets the archive out in clear.
-    const seal = await sealForNewArchive();
+    // A move's archive brings a password of its own (services/project-move).
+    const seal = request.seal ? await request.seal() : await sealForNewArchive();
 
     const resumed = await resumeAbandonedPauses().catch(() => 0);
     if (resumed > 0) emit(`Ripresi ${resumed} container rimasti in pausa da un backup interrotto`);

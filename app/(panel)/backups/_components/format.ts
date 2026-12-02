@@ -11,5 +11,6 @@
 export function triggerLabel(trigger: string): string {
   if (trigger === "schedule") return "pianificato";
   if (trigger === "pre-restore") return "sicurezza pre-ripristino";
+  if (trigger === "move") return "trasloco su un altro server";
   return "manuale";
 }

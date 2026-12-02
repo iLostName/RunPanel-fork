@@ -99,7 +99,19 @@ async function settleDeploy(projectId: string): Promise<void> {
  */
 export async function trashProject(
   project: ProjectsTable,
-  opts: { deleteServices: boolean; userId: string | null }
+  opts: {
+    deleteServices: boolean;
+    userId: string | null;
+    /**
+     * The server it moved to (services/project-move): the entry says
+     * «spostato su …», and bringing it back asks a confirmation more.
+     */
+    movedTo?: string;
+    /** Taken by the caller already, as a move holds it for its last step. */
+    underLock?: boolean;
+    /** Whether it answered before the caller stopped it: what «Ripristina» starts again. */
+    wasUp?: boolean;
+  }
 ): Promise<TrashOutcome> {
   const environments = project.environment_of ? [] : await environmentsOf(project.id);
   const previews = environments.filter((row) => environmentKindOf(row) === "preview");
@@ -124,6 +136,7 @@ export async function trashProject(
   const releases: ReleaseLock[] = [];
   const release = () => releases.splice(0).forEach((free) => free());
   for (const row of going) {
+    if (opts.underLock && row.id === project.id) continue;
     const free = tryLock(row.id, "trash");
     if (!free) {
       release();
@@ -153,7 +166,7 @@ export async function trashProject(
     let failure: unknown = null;
     for (const row of going) {
       try {
-        const away = await putProjectAway(row, opts.deleteServices, at);
+        const away = await putProjectAway(row, opts.deleteServices, at, row.id === project.id ? opts.wasUp : undefined);
         snapshot.projects.push(away.snapshot);
         snapshot.services.push(...away.services);
         memberServices.push(...away.services.map((s) => s.serviceId));
@@ -188,8 +201,8 @@ export async function trashProject(
       ref_id: holder.id,
       name: holder.name,
       members: membersJson({ projects, services: memberServices }),
-      reason: "deleted",
-      moved_to: null,
+      reason: opts.movedTo ? "moved" : "deleted",
+      moved_to: opts.movedTo ?? null,
       delete_data: 0,
       snapshot: store.sealSnapshot(snapshot),
       bytes: null,
@@ -223,7 +236,9 @@ export async function trashProject(
 async function putProjectAway(
   row: ProjectsTable,
   deleteServices: boolean,
-  at: string
+  at: string,
+  /** Whether it answered before something else stopped it: a move, whose window did. */
+  wasUpBefore?: boolean
 ): Promise<{ snapshot: ProjectSnapshot; services: ServiceSnapshot[] }> {
   const db = await getDb();
   clearQueuedDeploy(row.id);
@@ -238,7 +253,7 @@ async function putProjectAway(
     .execute();
 
   // Asleep counts as up: it is an app that answers when someone comes.
-  const wasUp = row.asleep_since !== null || (await appIsUp(row).catch(() => false));
+  const wasUp = wasUpBefore ?? (row.asleep_since !== null || (await appIsUp(row).catch(() => false)));
 
   // Stopped like «Ferma»: the container stays, with its image and volumes;
   // a native app leaves PM2, so nothing brings it back at boot.
@@ -890,7 +905,9 @@ async function purgeProjects(item: TrashItem): Promise<void> {
   );
   for (const row of rows) {
     const withServices = (await db.selectFrom("services").select("id").where("project_id", "=", row.id).execute()).length > 0;
-    const outcome = await deleteProject(row, { deleteServices: withServices });
+    // Moved to another server (services/project-move): the same id lives
+    // there, and its grants are the cluster's — they stay.
+    const outcome = await deleteProject(row, { deleteServices: withServices, keepGrants: item.reason === "moved" });
     if (!outcome.ok) throw new Error(`«${row.name}»: ${outcome.error}`);
   }
 
