@@ -173,6 +173,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "domain.proxy": "Proxy nginx configurato",
   "domain.cloudflare.connect": "Cloudflare collegato",
   "domain.cloudflare.disconnect": "Cloudflare scollegato",
+  "domain.traffic.enable": "Statistiche del traffico attivate",
+  "domain.traffic.disable": "Statistiche del traffico disattivate",
   "panel.https.enable": "Indirizzo HTTPS del pannello scelto",
   "panel.https.disable": "HTTPS del pannello disattivato",
   "panel.https.certificate": "Certificato del pannello richiesto",

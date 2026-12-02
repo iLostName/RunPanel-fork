@@ -12,6 +12,9 @@ import { formatBytes } from "@/lib/format";
 import { dockerTry } from "./docker/cli";
 import { getShellPath, isWindows, toolchainPath } from "./env-utils";
 import { autostartProbeCache } from "./autostart/probe";
+import { trafficReaderInfo } from "./traffic/collector";
+import { loadTrafficSettings } from "./traffic/settings";
+import { loadFiles } from "./traffic/store";
 
 const exec = promisify(execFile);
 
@@ -353,6 +356,29 @@ export async function runDiagnostics(): Promise<Check[]> {
             ? "Eseguito oggi."
             : `Eseguito ${days} giorn${days === 1 ? "o" : "i"} fa.`,
       href: "/backups",
+    });
+  }
+
+  // --- Traffic statistics -------------------------------------------------------
+  // Only once they were turned on, or the panel turned them off by itself.
+  const traffic = await loadTrafficSettings();
+  if (traffic.enabled || traffic.problem) {
+    const reader = trafficReaderInfo();
+    const failing = (await loadFiles(db)).filter((file) => file.lastError);
+    const firstError = failing[0]?.lastError ?? null;
+    checks.push({
+      id: "traffic",
+      title: "Statistiche del traffico",
+      tone: traffic.problem || reader.lastError || firstError ? "warn" : "ok",
+      detail:
+        traffic.problem ??
+        reader.lastError ??
+        (firstError
+          ? `${firstError}${failing.length > 1 ? ` (e altri ${failing.length - 1})` : ""}`
+          : reader.lastTickAt
+            ? "Il pannello legge i log di nginx dei tuoi indirizzi."
+            : "In attesa della prima lettura dei log."),
+      href: "/domains",
     });
   }
 

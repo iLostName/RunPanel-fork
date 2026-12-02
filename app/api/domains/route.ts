@@ -8,6 +8,7 @@ import { createDomainSchema } from "@/lib/validation";
 import { isVisible, visibleProjectIds } from "@/lib/principal";
 import { ACME_EMAIL_SETTING, hostView, panelHostView, proxyProbe, serverAddresses, syncCloudflare } from "@/services/proxy";
 import { loadPanelHost } from "@/services/proxy/panel-store";
+import { requestsLastDay } from "@/services/traffic";
 
 /**
  * The Domains page: what this server's nginx can do, the domains it answers
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   // First, because it may link or unlink a domain, and the list below should say so.
   const cloudflare = await syncCloudflare(fresh);
   const db = await getDb();
-  const [proxy, acmeEmail, domains, hosts, visible, server, panel] = await Promise.all([
+  const [proxy, acmeEmail, domains, hosts, visible, server, panel, requests] = await Promise.all([
     proxyProbe(fresh),
     getSetting(ACME_EMAIL_SETTING),
     db.selectFrom("domains").selectAll().orderBy("name", "asc").execute(),
@@ -39,6 +40,7 @@ export async function GET(request: NextRequest) {
     visibleProjectIds(denied.principal),
     serverAddresses(fresh),
     loadPanelHost(),
+    requestsLastDay(),
   ]);
   const panelHost = panel ? panelHostView(panel) : null;
 
@@ -62,7 +64,10 @@ export async function GET(request: NextRequest) {
       // Every name, visible or not: it is what decides whether the domain can go.
       hostCount: hosts.filter((host) => host.domain_id === domain.id).length,
     })),
-    hosts: hosts.filter((host) => isVisible(visible, host.project_id)).map(hostView),
+    // With what the traffic statistics counted for each over the last 24 hours (0 when off).
+    hosts: hosts
+      .filter((host) => isVisible(visible, host.project_id))
+      .map((host) => ({ ...hostView(host), requests24h: requests.get(host.hostname) ?? 0 })),
     // The panel's own name is managed here too, so it is listed — what it is
     // and where its certificate stands, not its token: that one is the owner's.
     panelHost: panelHost
