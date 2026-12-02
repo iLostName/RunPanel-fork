@@ -108,3 +108,18 @@ La pagina dice in una frase come vanno le cose e, per ogni progetto, lo stato (*
 Spenta, o a un percorso sbagliato, risponde **Pagina non trovata**, esattamente come un indirizzo che non esiste: chi tira a indovinare non scopre che la pagina c'è. Se sei il proprietario e hai fatto l'accesso, il link di una pagina spenta ti apre un'anteprima, segnata come tale, che vedi solo tu. I dati vengono ricalcolati al massimo ogni 30 secondi, per quanti visitatori ci siano, e una pagina aperta si aggiorna da sola ogni minuto. Accendere, spegnere e modificare la pagina finisce nel registro attività. Il link si copia anche dalla scheda del controllo, nella Panoramica di ogni progetto di questo server che compare sulla pagina.
 
 Con [più server](multi-server.md) la pagina può mostrare anche progetti dei server collegati: ognuno controlla le proprie app, e il pannello chiede a ciascuno, con una richiesta firmata e al massimo ogni 30 secondi, il solo stato pubblico dei progetti scelti. Se un server non risponde, i suoi progetti compaiono come **Nessun dato**; un progetto eliminato sparisce dalla pagina. Per i progetti degli altri server il link non compare nella loro scheda: si copia dalle impostazioni.
+
+## Badge e link «Deploy su RunPanel»
+
+Due badge da mettere nel README di un repository: come è andato l'**ultimo deploy** (`deploy | riuscito`, `fallito`, `in corso` o `nessuno`) e l'**uptime** degli ultimi 30 giorni (`uptime 30g | 99,95%`, `n/d` senza dati). Il colore dell'uptime segue le soglie della pagina di stato: verde dal 99,95%, giallo dal 99%, rosso sotto. Sono spenti finché non li accendi, progetto per progetto, in **Impostazioni › Badge e link**; serve il permesso di cambiare le impostazioni del progetto. Chi può solo vedere il progetto vede se sono accesi, non gli indirizzi.
+
+- **Copia per il README** copia il Markdown dei badge accesi. Chi ha l'indirizzo vede solo lo stato o la percentuale: né il nome del progetto, né il server, né il commit.
+- Un deploy che aspetta la CI o che è stato saltato non conta: il badge mostra l'ultimo deploy vero. Un'[app dormiente](domains.md#app-dormienti) non abbassa l'uptime.
+- In modalità esperto: la lingua dei badge (italiano o inglese, quella di chi legge il README), l'uptime a 24 ore o a 30 giorni, gli indirizzi, il Markdown e l'HTML, e **Rigenera l'indirizzo**, che fa smettere subito di funzionare i badge già pubblicati. Se il progetto è sulla pagina di stato pubblica, il badge dell'uptime porta lì.
+- Un badge spento, un indirizzo sbagliato e un progetto eliminato rispondono allo stesso modo: un badge grigio «non disponibile». GitHub tiene un badge in cache per qualche minuto.
+- Se l'indirizzo del pannello è privato (localhost, rete locale) GitHub non lo raggiunge e il badge non si vede: imposta l'indirizzo pubblico del pannello in **Impostazioni › Generale**.
+- Con [più server](multi-server.md) l'indirizzo di un badge passa sempre dal pannello da cui l'hai copiato, che chiede il valore al server del progetto con una richiesta firmata: un server collegato non deve essere raggiungibile da fuori. Se quel server non risponde il badge è grigio.
+
+Nella stessa sezione, sotto **Link «Deploy su RunPanel»**, c'è un pulsante per il README che apre il nuovo progetto di questo pannello con repository, branch e runtime già scritti (si parte da quelli del progetto e si possono cambiare). Chi lo apre deve avere un account sul pannello, e il link non crea niente: apre il wizard da controllare, vedi [Creare un progetto](deploy.md#creare-un-progetto). In un README pubblico rende noto l'indirizzo del pannello.
+
+Accendere o spegnere i badge e rigenerarne l'indirizzo finisce nel registro attività; le richieste dei badge no, e non scrivono niente.

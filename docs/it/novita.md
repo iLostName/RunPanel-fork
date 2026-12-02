@@ -85,6 +85,10 @@ La pagina **GitHub** collega più account (personale, di lavoro, di un'organizza
 
 Stesso header della pagina progetto e schede Panoramica, Connessione, Console, **Dati**, Database interni, Backup, Impostazioni. In **Dati** si guardano tabelle e righe (PostgreSQL, MySQL), chiavi (Redis) e documenti (MongoDB), e si scrivono query: sempre in sola lettura, con un limite di righe e di tempo, e ogni lettura finisce nel registro attività. Alla creazione nome e porta libera vengono proposti dal pannello. Le card Nginx, Apache e Caddy, che non facevano niente, sono state tolte.
 
+## Badge per il README e link «Deploy su RunPanel»
+
+In **Impostazioni › Badge e link** di ogni progetto si accendono due badge da mettere nel README: l'ultimo deploy (riuscito, fallito, in corso) e l'uptime degli ultimi 30 giorni. Sono spenti finché non li accendi, **Copia per il README** dà il Markdown pronto, e chi ha l'indirizzo vede solo lo stato o la percentuale. Nella stessa sezione c'è il link «Deploy su RunPanel», che apre il nuovo progetto già compilato con un repository: non crea niente da solo. Vedi [Badge e link](operations.md#badge-e-link-deploy-su-runpanel).
+
 ## MariaDB e Valkey
 
 In **Database › Nuovo**, sotto **Altri motori**, ci sono due motori in più: **MariaDB**, compatibile con MySQL, e **Valkey**, compatibile con Redis e open source con licenza BSD. L'app riceve la stessa variabile di sempre (`DATABASE_URL` o `REDIS_URL`), e Console, Dati, Database interni e Backup funzionano come per MySQL e Redis. Un backup di Redis fino alla 7.2 si ripristina anche in un Valkey. Se torni a una versione precedente del pannello, i volumi di un MariaDB o di un Valkey senza progetto compaiono come orfani in **Spazio disco**: non eliminarli. Vedi [MariaDB e Valkey](databases.md#mariadb-e-valkey).

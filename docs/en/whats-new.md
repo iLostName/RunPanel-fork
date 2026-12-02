@@ -85,6 +85,10 @@ The **GitHub** page connects several accounts (personal, work, an organisation's
 
 The same header as the project page and tabs Panoramica, Connessione, Console, **Dati** (data), Database interni, Backup, Impostazioni. **Dati** shows tables and rows (PostgreSQL, MySQL), keys (Redis) and documents (MongoDB), and runs queries: always read-only, with a row and a time limit, and every read goes to the activity log. On creation the panel proposes the name and a free port. The Nginx, Apache and Caddy cards, which did nothing, are gone.
 
+## README badges and the «Deploy su RunPanel» link
+
+Each project's **Impostazioni › Badge e link** (settings, badges and link) switches on two badges for its README: the last deploy (passing, failing, running) and the uptime of the last 30 days. They stay off until you switch them on, **Copia per il README** gives the Markdown ready to paste, and whoever has the address sees only the state or the percentage. The same section has the «Deploy su RunPanel» link, which opens the new project wizard filled in with a repository: it creates nothing by itself. See [Badges and link](operations.md#badges-and-the-deploy-su-runpanel-link).
+
 ## MariaDB and Valkey
 
 **Database › Nuovo** has two more engines under **Altri motori** (other engines): **MariaDB**, compatible with MySQL, and **Valkey**, compatible with Redis and open source under the BSD licence. The app gets the same variable as always (`DATABASE_URL` or `REDIS_URL`), and Console, Dati, Database interni and Backup work as for MySQL and Redis. A Redis backup up to 7.2 can also be restored into a Valkey. If you go back to an older panel, the volumes of a MariaDB or a Valkey with no project show up as orphans in **Spazio disco** (disk space): do not delete them. See [MariaDB and Valkey](databases.md#mariadb-and-valkey).

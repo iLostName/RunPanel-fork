@@ -108,3 +108,18 @@ The page says in one sentence how things are and, for each project, its state (*
 Off, or at a wrong path, it answers **Pagina non trovata** (page not found), exactly like an address that does not exist: guessing does not reveal that the page is there. If you are the owner and signed in, the link of a page that is off opens a preview, marked as such, that only you see. The figures are recomputed at most every 30 seconds however many people visit, and an open page refreshes itself every minute. Turning the page on or off and changing it is recorded in the activity log. The link can also be copied from the check's card in the Overview of each project of this server that is on the page.
 
 With [several servers](multi-server.md) the page can also show projects of linked servers: each one checks its own apps, and the panel asks each of them, with a signed request and at most every 30 seconds, for only the public state of the chosen projects. If a server does not answer, its projects show as **Nessun dato**; a deleted project disappears from the page. For projects of other servers the link does not appear on their card: copy it from the settings.
+
+## Badges and the «Deploy su RunPanel» link
+
+Two badges for a repository's README: how the **last deploy** went (`deploy | passing`, `failing`, `running` or `none`) and the **uptime** of the last 30 days (`uptime 30d | 99.95%`, `n/a` without data). The uptime's colour follows the status page's thresholds: green from 99.95%, yellow from 99%, red below. They stay off until you switch them on, project by project, in **Impostazioni › Badge e link** (settings, badges and link); changing them needs the permission to change the project's settings. Whoever can only see the project sees whether they are on, not their addresses.
+
+- **Copia per il README** (copy for the README) copies the Markdown of the badges that are on. Whoever has the address sees only the state or the percentage: not the project's name, nor the server, nor the commit.
+- A deploy waiting for its CI or skipped does not count: the badge shows the last real deploy. An [app asleep](domains.md#apps-that-sleep) does not lower the uptime.
+- In expert mode: the badges' language (Italian or English, the README reader's), the uptime over 24 hours or 30 days, the addresses, the Markdown and the HTML, and **Rigenera l'indirizzo** (new address), which stops the badges already published at once. When the project is on the public status page, the uptime badge leads there.
+- A badge that is off, a wrong address and a deleted project answer the same way: a grey «non disponibile» (not available) badge. GitHub keeps a badge in its cache for a few minutes.
+- When the panel's address is private (localhost, a local network) GitHub cannot reach it and the badge does not show: set the panel's public address in **Impostazioni › Generale**.
+- With [several servers](multi-server.md) a badge's address always goes through the panel you copied it from, which asks the project's server for its value with a signed request: a linked server does not have to be reachable from outside. When that server does not answer the badge is grey.
+
+In the same section, under **Link «Deploy su RunPanel»**, there is a README button that opens this panel's new project wizard with repository, branch and runtime already filled in (starting from the project's own, and editable). Whoever opens it needs an account on the panel, and the link creates nothing: it opens the wizard to check, see [Creating a project](deploy.md#creating-a-project). In a public README it makes the panel's address known.
+
+Switching the badges on or off and renewing their address go to the activity log; the badges' requests do not, and write nothing.
