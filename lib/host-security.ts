@@ -470,7 +470,9 @@ export function existingDropIn(tree: SshdTree): Partial<Record<DropInKeyword, st
   for (const entry of tree.entries) {
     if (entry.kind !== "directive" || entry.file !== SSH_DROP_IN || entry.match !== null) continue;
     const keyword = DROP_IN_ORDER.find((candidate) => candidate.toLowerCase() === canonicalKeyword(entry.keyword));
-    if (keyword && out[keyword] === undefined) out[keyword] = entry.value.split(/\s+/)[0];
+    const value = entry.value.split(/\s+/)[0] ?? "";
+    // Copied into a command to paste: only a plain sshd value ever is.
+    if (keyword && out[keyword] === undefined && /^[A-Za-z-]+$/.test(value)) out[keyword] = value;
   }
   return out;
 }
@@ -863,7 +865,7 @@ export function exposedDockerHost(host: string): { port: number } | null {
  * socket systemd hands over) is the one to put back.
  */
 export function execStartWithoutTcp(argv: readonly string[]): string | null {
-  if (argv.some((arg) => /["'\\\s$`%]/.test(arg))) return null;
+  if (argv.some((arg) => /["'\\\s$`%;]/.test(arg))) return null;
   const out: string[] = [];
   let hosts = 0;
   for (let i = 0; i < argv.length; i++) {

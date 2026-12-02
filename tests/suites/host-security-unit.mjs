@@ -200,6 +200,8 @@ export async function run({ repoRoot }) {
     const existing = h.existingDropIn(h.readSshdConfig(reader({ ...files, "/etc/ssh/sshd_config.d/00-runpanel.conf": "# RunPanel\nPermitRootLogin prohibit-password\n" })));
     const merged = h.sshDropInSettings(existing, true, { root: false, password: true });
     r.check("a new drop-in keeps what the last one fixed", merged.PermitRootLogin === "prohibit-password" && merged.PasswordAuthentication === "no" && merged.KbdInteractiveAuthentication === "no", JSON.stringify(merged));
+    const odd = h.existingDropIn(h.readSshdConfig(reader({ ...files, "/etc/ssh/sshd_config.d/00-runpanel.conf": "PermitRootLogin $(touch /x)\n" })));
+    r.check("a value that is not a plain word is never copied into a command", odd.PermitRootLogin === undefined, JSON.stringify(odd));
     const content = h.sshDropInContent(merged);
     r.check("and writes them in a fixed order", /PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n$/.test(content), content);
   }
