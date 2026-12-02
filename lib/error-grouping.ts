@@ -124,7 +124,9 @@ function normalizeFunction(raw: string | undefined): string {
     .replace(/^async\s+/, "")
     .replace(/\s*\[as [^\]]+\]$/, "")
     .replace(/\s*\(index \d+\)$/, "");
-  return name === "<anonymous>" || name === "?" ? "" : name;
+  // The SDK of Node writes an anonymous function as `?`, or `Server.?` for one
+  // its caller called as a method: no name either way.
+  return name === "<anonymous>" || name.includes("?") ? "" : name;
 }
 
 /** What varies inside one error's message: numbers, UUIDs, hex. */

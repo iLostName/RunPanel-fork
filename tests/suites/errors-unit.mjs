@@ -227,6 +227,7 @@ export async function run({ repoRoot }) {
     r.check("nor does the folder of a deploy", g.normalizeFile("/srv/data/releases/shop/V1StGXR8Z5jdHi6B9myT/src/cart.js") === "src/cart.js" && g.normalizeFile("app:///dist/index-DiwrgTda.js") === "dist/index.js");
     r.check("library frames do not group when the app has some", g.groupEvent(ev([frame("/app/node_modules/x/a.js", "f", 1), frame("/app/src/cart.js", "checkout", 42)])).key === g.groupEvent(ev([frame("/app/node_modules/y/b.js", "g", 1), frame("/app/src/cart.js", "checkout", 42)])).key);
     r.check("an SDK that says in_app is believed", g.isAppFrame({ filename: "/app/node_modules/x.js", in_app: true }) && !g.isAppFrame({ filename: "/app/src/x.js", in_app: false }));
+    r.check("an anonymous function has no name in «dove»", g.groupEvent(ev([frame("/app/src/server.js", "Server.?", 3)])).culprit === "app/src/server.js");
     r.check("and without it, the path decides", g.isAppFrame({ filename: "/app/src/x.js" }) && !g.isAppFrame({ filename: "/usr/lib/python3/site-packages/x.py" }) && !g.isAppFrame({ filename: "node:internal/x" }));
     const noStack = (value) => g.groupEvent({ exception: { values: [{ type: "NotFound", value }] } });
     r.check("no stack: type and message, numbers and ids aside", noStack("Order 1234 not found").key === noStack("Order 99 not found").key && noStack("user 9ec79c33-ec99-42ab-8353-589fcb2e04dc").key === noStack("user 00000000-0000-4000-8000-000000000000").key);
