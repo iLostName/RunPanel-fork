@@ -1,3 +1,4 @@
+import { HDR_INTERNAL_READ, internalReadMark } from "@/lib/api-tokens";
 import { BROWSER_ONLY_MESSAGE, isPermanentDeleteCall } from "@/lib/trash";
 import { viaTokenHeaders } from "@/lib/via-token";
 import { MemberUnreachableError, signedFetch } from "@/services/cluster/client";
@@ -109,7 +110,13 @@ function queryString(query: PanelCall["query"]): string {
   return text ? `?${text}` : "";
 }
 
-export async function callPanel(caller: PanelCaller, call: PanelCall): Promise<PanelReply> {
+/**
+ * `internalRead`: the tool reads for itself and nothing it reads goes back to
+ * the caller — `set_project_env` merging a change into the values it writes
+ * back. Marked so here (`HDR_INTERNAL_READ`), and not named as a token's read
+ * to another server, so neither records a `project.env.reveal` for it.
+ */
+export async function callPanel(caller: PanelCaller, call: PanelCall, opts: { internalRead?: boolean } = {}): Promise<PanelReply> {
   const problem = checkPath(call.path);
   if (problem) throw new PanelCallError(problem);
   // An assistant puts things in the trash and takes them out; it never
@@ -137,7 +144,7 @@ export async function callPanel(caller: PanelCaller, call: PanelCall): Promise<P
         accept: "application/json",
         headersTimeoutMs: 30_000,
         signal,
-        headers: viaTokenHeaders(caller.viaToken),
+        headers: opts.internalRead ? {} : viaTokenHeaders(caller.viaToken),
       });
     } catch (err) {
       const detail = err instanceof MemberUnreachableError ? `: ${err.message}` : "";
@@ -146,6 +153,7 @@ export async function callPanel(caller: PanelCaller, call: PanelCall): Promise<P
   } else {
     const headers: Record<string, string> = { accept: "application/json" };
     if (caller.authorization) headers.authorization = caller.authorization;
+    if (caller.authorization && opts.internalRead) headers[HDR_INTERNAL_READ] = internalReadMark(caller.authorization);
     if (caller.cookie) headers.cookie = caller.cookie;
     if (body !== null) headers["content-type"] = "application/json";
     res = await fetch(`${selfOrigin()}${target}`, { method: call.method, headers, body, signal, redirect: "manual" });

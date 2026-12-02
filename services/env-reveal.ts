@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { HDR_INTERNAL_READ, isInternalReadMark } from "@/lib/api-tokens";
 import { audit } from "@/lib/audit";
 import { isClusterSession, type SessionInfo } from "@/lib/auth";
 import { HDR_VIA_TOKEN, readViaToken } from "@/lib/via-token";
@@ -15,11 +16,19 @@ import { actorLabel } from "./actor-label";
  * Here or through another panel: a call forwarded for a token arrives signed
  * for its user, like a browser's, and names the token in a header only a
  * member of the cluster can deliver (lib/via-token.ts).
+ *
+ * Not a read the MCP server makes for itself and keeps inside the panel —
+ * `set_project_env` merging a change into the values it writes back — which
+ * it marks so (`HDR_INTERNAL_READ`, lib/api-tokens.ts), and which it does not
+ * name to another server.
  */
 
 /** The token that read, as the activity log names it, or null when it was not one. */
 async function tokenReader(session: SessionInfo, request: NextRequest): Promise<string | null> {
-  if (session.apiToken) return (await actorLabel(session)) ?? "Token";
+  if (session.apiToken) {
+    if (isInternalReadMark(request.headers.get("authorization"), request.headers.get(HDR_INTERNAL_READ))) return null;
+    return (await actorLabel(session)) ?? "Token";
+  }
   if (!isClusterSession(session.sessionId)) return null;
   const forwarded = readViaToken(request.headers.get(HDR_VIA_TOKEN));
   return forwarded ? `${forwarded}, da un altro server del cluster` : null;

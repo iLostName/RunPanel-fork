@@ -94,6 +94,28 @@ export function isApiTokenMark(tokenHash: string, mark: string | null): boolean 
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }
 
+// --- the MCP server's own reads ---
+
+/**
+ * Set by the MCP server on a call it makes to this panel for itself, not for
+ * the token holder: `set_project_env` reads the values to merge a change into
+ * them and writes them back, and they never leave the panel. Such a read is no
+ * `project.env.reveal`. An HMAC of the call's own `Authorization`, so no client
+ * can make one, and one seen cannot serve another token.
+ */
+export const HDR_INTERNAL_READ = "x-runpanel-internal-read";
+
+export function internalReadMark(authorization: string): string {
+  return crypto.createHmac("sha256", getSecret()).update(`internal-read\n${authorization}`).digest("hex");
+}
+
+export function isInternalReadMark(authorization: string | null, mark: string | null): boolean {
+  if (!authorization || !mark || !/^[0-9a-f]{64}$/.test(mark)) return false;
+  const expected = Buffer.from(internalReadMark(authorization), "hex");
+  const given = Buffer.from(mark, "hex");
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
+
 // --- lookup ---
 
 /** Same digest as `hashToken` in `lib/auth`, which imports this file. */
