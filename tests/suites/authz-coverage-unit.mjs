@@ -28,6 +28,8 @@ const PUBLIC = new Set([
   "auth/github/callback/route.ts",
   "auth/github/continue/route.ts",
   "webhooks/github/[projectId]/route.ts",
+  // A cron's ping: the secret in its path is the credential, and it can only mark its own check.
+  "webhooks/hb/[token]/[[...rest]]/route.ts",
   // A fresh install joining the cluster: its one-time token is the credential.
   "cluster/join/route.ts",
 ]);
