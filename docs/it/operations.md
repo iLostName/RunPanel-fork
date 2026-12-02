@@ -68,6 +68,7 @@ Eliminare un progetto o un database non lo toglie subito dal server: lo mette ne
 - **Elimina per sempre** (da una voce del cestino, o **Elimina subito per sempre** nella zona pericolosa) fa esattamente quello che faceva l'eliminazione prima del cestino, con il nome da scrivere. **Svuota il cestino** è del proprietario, e chiede di scrivere «svuota». Entrambi si fanno **solo dal pannello, con il browser**: con un token API o dall'MCP rispondono 403.
 - **Avvisi**: il giorno prima che una voce si elimini per sempre arriva «Domani si elimina per sempre» (evento **Il cestino sta per eliminare qualcosa**, acceso di default), e una volta sola se la pulizia non ci riesce. L'avviso di disco pieno dice anche quanto occupa il cestino.
 - **Più server**: ogni server ha il suo cestino e la sua pulizia; la pagina li mostra tutti, ognuno sotto il suo nome, e uno spento compare come non raggiungibile. Vedi [Più server](multi-server.md).
+- **Spostato su un altro server**: un progetto spostato con [Sposta su un altro server](multi-server.md#spostare-un-progetto-su-un-altro-server) resta qui nel cestino con «Spostato su «or» il 2 dicembre». Ripristinarlo chiede una conferma in più, perché gira già lì; eliminarlo per sempre lascia stare i permessi, che valgono per lo stesso progetto anche sull'altro server.
 - **Permessi**: vedere, ripristinare ed eliminare per sempre una voce richiede la gestione del progetto o del database; chi non lo vede riceve un 404 come per qualcosa che non esiste.
 
 ## Controllo di sicurezza

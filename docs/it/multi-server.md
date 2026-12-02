@@ -18,7 +18,7 @@ Il server nuovo contatta il pannello, riceve il segreto del cluster e gli accoun
 
 L'indirizzo del server nuovo è quello con cui lo raggiunge il **pannello**, non quello del tuo browser: con un tunnel SSH o `localhost` il collegamento riesce ma il server risulta irraggiungibile (il form lo segnala).
 
-Si collega solo un'installazione al primo avvio, con una `data/` vuota. I progetti di un server non si spostano da un server all'altro.
+Si collega solo un'installazione al primo avvio, con una `data/` vuota. Un progetto già su un server si sposta su un altro con **Sposta su un altro server…**: vedi [Spostare un progetto](#spostare-un-progetto-su-un-altro-server).
 
 ## Ruoli
 
@@ -56,6 +56,36 @@ Restano di ogni server: le sessioni (si entra su ogni pannello separatamente), i
 ## Backup da un server all'altro
 
 Un server collegato può tenere la copia fuori sede dei backup di un altro: sul server da proteggere aggiungi la destinazione **Server RunPanel collegato** e scegli l'altro. È fatta per due server che si fanno da copia a vicenda, senza un account esterno. Le copie viaggiano con le stesse richieste firmate del resto del cluster, in pezzi firmati da 8 MB, e il server che le riceve le tiene in `data/peer-backups`, una cartella per ogni server che le manda, separata dai suoi backup. Su ogni server, **Backup › Copie per altri server** mostra cosa tiene per gli altri e quanto spazio occupa; lì il proprietario dà un limite a ogni server, o ne rifiuta le copie, e da lì scarica un archivio per ricostruire un server perso. Un server spento o con una versione vecchia fa fallire solo la sua copia, dicendo perché. Vedi [Un altro server RunPanel](backups.md#un-altro-server-runpanel).
+
+## Spostare un progetto su un altro server
+
+Dalla pagina del progetto, **Altro › Sposta su un altro server…** lo porta su un altro server del cluster con il codice, i database, i volumi, le variabili e la loro cronologia, gli indirizzi, gli appunti, i badge, le impostazioni del sonno e degli errori. Il sito resta in manutenzione per qualche minuto. Il progetto arriva con **lo stesso id**, quindi gli stessi permessi e la stessa cartella; quello di partenza finisce nel [cestino](operations.md#il-cestino) per 7 giorni, come punto a cui tornare. Serve il permesso di eliminare il progetto, e sul server di arrivo quello di creare progetti (più **Accesso all'host** per un progetto nativo, da ZIP o con un dominio da aggiungere).
+
+1. **Dove**: gli altri server del cluster.
+2. **Controllo**: cosa va bene, cosa va confermato, cosa blocca. Per esempio lo spazio («Su «or» servono 3,4 GB: liberi 120 GB»), la porta o il nome interno già presi lì (il progetto ne prende altri), un gruppo di variabili che lì manca (bloccante: crealo prima), un database letto da un progetto che resta qui, una cartella dell'host montata (non viene copiata), un controllo dei cron che resta qui, come cambierà il DNS e quanto durerà la manutenzione, misurata con un pezzo di prova da 8 MB.
+3. **Conferma**: il nome del progetto da scrivere e, se vuoi, una pianificazione di backup del server di arrivo in cui inserirlo.
+
+Poi la pagina del progetto mostra i passi (Preparo «or» · Manutenzione accesa · Copia dei dati · Ripristino · Deploy · Controllo · DNS · Fine) e i minuti di manutenzione. In ordine:
+
+- **Preparo**: sul server di arrivo il progetto con lo stesso id, le variabili (cifrate di nuovo con la sua chiave), i database avviati vuoti, i volumi vuoti, gli indirizzi non ancora serviti, le attività spente. Il sito è ancora acceso.
+- **Manutenzione**: qui la pagina di manutenzione per tutti («Stiamo spostando il sito», anche per chi ha il link segreto), l'app ferma, avvio automatico, deploy automatico, riavvio pianificato e attività sospesi. Da qui conta il tempo di manutenzione.
+- **Copia dei dati**: un backup del progetto e dei suoi database, cifrato con una password usata solo per questo, viaggia in pezzi firmati da 8 MB e resta qui, fissato, come punto a cui tornare.
+- **Ripristino** e **Deploy**: il server di arrivo controlla l'archivio, ripristina dati, volumi e codice nei nuovi oggetti e distribuisce lo stesso commit che girava qui, senza aspettare la CI. Un'app ferma resta ferma, senza deploy; un'app dormiente riparte lì e torna a dormire da sola.
+- **Controllo**: il nginx del server di arrivo deve rispondere per ogni nome prima che un visitatore ci venga mandato. Gli indirizzi sslip.io si rifanno con l'IP del server di arrivo.
+- **DNS**: per un dominio sul tuo account Cloudflare il pannello cambia da sé il record A (e AAAA) con un TTL di un minuto, lasciando il proxy com'era. Altrimenti ti dice il record esatto: «Cambia il record A di shop.esempio.it da 203.0.113.7 a 198.51.100.9», e se il nome passa da un record jolly ti dice di aggiungerne uno solo per lui. Il controllo DNS si aggiorna da solo; **Ho cambiato il DNS** non aspetta oltre. Intanto chi ha ancora l'indirizzo vecchio vede la pagina di manutenzione.
+- **Fine**: sul server di arrivo tornano avvio automatico, deploy automatico, riavvio pianificato, attività e manutenzione com'erano, il webhook di GitHub punta lì (senza un indirizzo pubblico il pannello controlla i commit da solo), e il progetto entra nella pianificazione scelta. Qui il progetto va nel cestino con «spostato su «or»».
+
+**Annulla e riaccendi** c'è fino al cambio del DNS. Prima che il server di arrivo serva i nomi, lì si elimina davvero quello che era stato preparato (sono copie) e qui il sito torna com'era: manutenzione spenta, impostazioni rimesse, app riaccesa. Dopo, il record Cloudflare torna com'era (senza Cloudflare il pannello dice quale rimettere), e la copia sul server di arrivo si ferma e va nel suo cestino: i dati scritti lì dopo il cambio restano lì.
+
+Un passo che non riesce viene riprovato; se non riesce ancora, prima del cambio il trasloco si annulla da solo, dopo si ferma e aspetta che tu decida. Un riavvio del pannello mette il trasloco **in pausa**, con una notifica: **Riprendi** riparte dal passo dov'era. Se era nella finestra di manutenzione e nessuno decide entro 10 minuti, torna indietro da solo: il sito è giù.
+
+Mentre si sposta, il progetto si legge ma non si comanda: ogni modifica risponde «Il progetto si sta spostando», qui e sul server di arrivo, dove compare come «In arrivo da «pa»». Un trasloco alla volta per server; non parte durante un backup o un ripristino, e le pianificazioni di backup aspettano mentre il sito è in manutenzione.
+
+Cosa resta qui, nel cestino con il progetto: lo storico dei deploy e i loro log, le metriche, l'uptime, il traffico, gli errori raccolti e il registro attività. I controlli dei cron restano su questo server senza progetto, così continuano ad avvisare: dalla pagina Cron si ricollegano a un altro progetto, oppure se ne crea uno nuovo sul server di arrivo, con il suo indirizzo. Restano di ogni server e vanno scelti o creati su quello di arrivo: destinazioni e pianificazioni di backup, registry, gruppi di variabili (per nome), canali di notifica, domini e token Cloudflare. Il badge del README ha un indirizzo nuovo, che la pagina del progetto ridà, e il DSN degli errori cambia numero solo se lì è già usato (`SENTRY_DSN` si aggiorna al primo avvio).
+
+Ripristinare dal cestino la copia rimasta qui chiede una conferma in più: «Negozio gira già su «or»: ripristinarlo qui lo fa girare in due posti». Un link alla pagina del progetto su questo server porta a quello sul server nuovo. L'eliminazione per sempre della copia non tocca i permessi, che valgono per lo stesso id anche sull'altro server.
+
+Per ora non si spostano progetti con staging o anteprime, e non c'è un ponte tra i due server mentre il DNS cambia: conviene abbassare il TTL dei record il giorno prima.
 
 ## Diagnostica
 

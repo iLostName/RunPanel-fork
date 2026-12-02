@@ -18,7 +18,7 @@ The new server contacts the panel, receives the cluster secret and the accounts,
 
 The new server's address is the one the **panel** reaches it at, not your browser's: through an SSH tunnel or `localhost` the link succeeds but the server shows as unreachable (the form warns about it).
 
-Only an install on its first run, with an empty `data/`, can join. A server's projects do not move from one server to another.
+Only an install on its first run, with an empty `data/`, can join. A project already on a server moves to another with **Sposta su un altro server…** (move to another server): see [Moving a project](#moving-a-project-to-another-server).
 
 ## Roles
 
@@ -56,6 +56,36 @@ Each server keeps its own: sessions (you sign in on each panel separately), invi
 ## Backups from one server to another
 
 A linked server can keep the off-site copy of another one's backups: on the server to protect, add the **Server RunPanel collegato** destination (linked RunPanel server) and pick the other one. Two servers keeping each other's copies is what it is made for, with no third-party account. The copies travel with the same signed requests as the rest of the cluster, in signed pieces of 8 MB, and the receiving server keeps them in `data/peer-backups`, one folder per source server, apart from its own backups. On every server, **Backup › Copie per altri server** (copies for other servers) shows what it keeps for the others and how much space it takes; there the owner sets a limit for each server, or refuses its copies, and from there downloads an archive to rebuild a server that was lost. A server that is off or on an older version only fails its own copy, with the reason. See [Another RunPanel server](backups.md#another-runpanel-server).
+
+## Moving a project to another server
+
+On the project's page, **Altro › Sposta su un altro server…** (More › Move to another server) takes it to another server of the cluster with its code, databases, volumes, variables and their history, addresses, notes, badges, and its sleep and error settings. The site stays in maintenance for a few minutes. The project arrives with **the same id**, so the same permissions and the same folder; the one it leaves goes to the [trash](operations.md#the-trash) for 7 days, as the point to come back to. It takes the permission to delete the project, and on the receiving server the one to create projects (plus **Accesso all'host** for a native project, one from a ZIP, or one with a domain to add there).
+
+1. **Dove** (where): the other servers of the cluster.
+2. **Controllo** (check): what is fine, what asks to be confirmed, what blocks. For example the room («Su «or» servono 3,4 GB: liberi 120 GB»), a port or internal name already taken there (the project takes others), a variable group missing there (blocking: create it first), a database read by a project that stays here, a host folder mounted (not copied), a cron check that stays here, how the DNS will change and how long the maintenance will last, measured with an 8 MB test piece.
+3. **Conferma** (confirm): the project's name to type and, if you like, a backup policy of the receiving server to put it in.
+
+The project's page then shows the steps (Preparo «or» · Manutenzione accesa · Copia dei dati · Ripristino · Deploy · Controllo · DNS · Fine) and the minutes of maintenance. In order:
+
+- **Prepare**: on the receiving server, the project with the same id, its variables (sealed again with that server's key), its databases started empty, its volumes empty, its addresses not served yet, its tasks off. The site is still up.
+- **Maintenance**: here the maintenance page for everyone («Stiamo spostando il sito», the secret link included), the app stopped, autostart, auto-deploy, scheduled restart and tasks suspended. The maintenance time counts from here.
+- **Copy**: a backup of the project and its databases, encrypted with a password used only for this, travels in signed 8 MB pieces and stays here, pinned, as the point to come back to.
+- **Restore** and **Deploy**: the receiving server checks the archive, restores data, volumes and code into the new objects, and deploys the same commit that ran here, without waiting for the CI. A stopped app stays stopped, with no deploy; an app asleep starts there and goes back to sleep by itself.
+- **Check**: the receiving server's nginx must answer for every name before any visitor is sent there. sslip.io addresses are made again with the receiving server's IP.
+- **DNS**: for a domain on your Cloudflare account the panel changes the A (and AAAA) record itself, with a one-minute TTL and the proxy as it was. Otherwise it gives you the exact record: «Cambia il record A di shop.esempio.it da 203.0.113.7 a 198.51.100.9», and when the name goes through a wildcard it tells you to add a record of its own. The DNS check refreshes by itself; **Ho cambiato il DNS** (I changed the DNS) stops waiting. Meanwhile whoever still has the old address sees the maintenance page.
+- **Finish**: on the receiving server autostart, auto-deploy, scheduled restart, tasks and maintenance come back as they were, the GitHub webhook points there (without a public address the panel polls the commits instead), and the project joins the chosen policy. Here the project goes to the trash with «spostato su «or»» (moved to or).
+
+**Annulla e riaccendi** (cancel and restart here) is there until the DNS has changed. Before the receiving server serves the names, what it prepared is deleted for real there (copies) and the site comes back here as it was: maintenance off, settings back, app started again. After that, the Cloudflare record goes back as it was (without Cloudflare the panel says which one to put back), and the copy on the receiving server stops and goes to its trash: what was written there after the switch stays there.
+
+A step that fails is retried; if it still fails, before the switch the move undoes itself, after it the move stops and waits for you. A restart of the panel **pauses** the move, with a notification: **Riprendi** (resume) goes on from its step. If it was inside the maintenance window and nobody decides within 10 minutes, it goes back by itself: the site is down.
+
+While it moves, the project can be read but not commanded: every change answers «Il progetto si sta spostando» (the project is moving), here and on the receiving server, where it shows as «In arrivo da «pa»» (arriving from pa). One move at a time per server; none starts during a backup or a restore, and scheduled backups wait while the site is in maintenance.
+
+What stays here, in the trash with the project: the deploy history and its logs, the metrics, the uptime, the traffic, the errors collected and the activity log. Cron checks stay on this server with no project, so they keep alerting: the Cron page ties them to another project, or a new one is made on the receiving server, with its own address. Each server keeps its own, to be chosen or created on the receiving one: backup destinations and policies, registries, variable groups (by name), notification channels, domains and Cloudflare tokens. The README badge gets a new address, which the project's page gives again, and the errors' DSN changes number only if that one is taken there (`SENTRY_DSN` is updated at the first start).
+
+Restoring the copy left here from the trash asks one more confirmation: «Negozio gira già su «or»: ripristinarlo qui lo fa girare in due posti» (it already runs on or: restoring it here runs it in two places). A link to the project's page on this server leads to the new one. Deleting the copy for good leaves the permissions alone: they hold for the same id on the other server too.
+
+For now projects with staging or previews do not move, and there is no bridge between the two servers while the DNS changes: lower the records' TTL the day before.
 
 ## Diagnosis
 

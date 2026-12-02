@@ -103,6 +103,12 @@ Each project's **Impostazioni › Badge e link** (settings, badges and link) swi
 
 **For API and MCP users**: `DELETE /api/projects/{id}` and `DELETE /api/services/{id}` **no longer delete at once**: they move to the trash and answer with `trashed: true`, `trashId` and `purgeAfter` (when it goes for good). The delete of before needs `?permanent=1&confirm=<name>`, and only from a browser session: with a token, and so through MCP, it answers 403. A project in the trash answers 410 with `code: "in_trash"` to any other request. A script that deleted things to free space must now empty the trash from the panel, or wait the 7 days. See [MCP and API](mcp.md#limits).
 
+## Moving a project to another server
+
+**Altro › Sposta su un altro server…** (More › Move to another server), on the project's page, takes it to another server of the cluster with its code, databases, volumes, variables and their history, addresses, notes, badges and settings: first a check (room, port, variable groups, DNS, how many minutes of maintenance), then the steps followed on the page, with **Annulla e riaccendi** (cancel and restart here) until the DNS has changed. The project arrives with the same id and the same permissions; for a domain on Cloudflare the panel changes the record, otherwise it tells you which one to change. The one it leaves stays in the trash for 7 days with «spostato su …» (moved to …), and restoring it asks one more confirmation, since it would run in two places. A restart of the panel pauses the move; inside the maintenance window, with no decision, it goes back by itself after 10 minutes. For now projects with staging or previews do not move. See [Moving a project](multi-server.md#moving-a-project-to-another-server).
+
+**For API and MCP users**: while a project moves, every request that changes it answers 409 with `code: "moving"`; reading still works. The move is driven by `GET /api/projects/{id}/move/check` and `POST /api/projects/{id}/move`, with the name to confirm. Restoring a trash entry with `reason: "moved"` needs `?twice=1`.
+
 ## Addresses and HTTPS
 
 An address is added from the project page: the panel shows the DNS record to create, checks it live and requests the certificate only once DNS is ready. Each address shows its certificate state; the domain can bring its `www` along. See [Domains](domains.md).
