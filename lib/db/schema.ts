@@ -287,6 +287,25 @@ export interface GithubAccountsTable {
   updated_at: string;
 }
 
+/** A project's README badges — see migration 060 and lib/badge.ts. No row: every badge off. */
+export interface ProjectBadgesTable {
+  project_id: string;
+  /** sha256 of the address's secret, hex: what a request is looked up by. */
+  token_hash: string;
+  /** The secret, encrypted for the purpose "badge", so the settings can show the address again. */
+  token_sealed: string;
+  /** 0 | 1 */
+  deploy: number;
+  /** 0 | 1 */
+  uptime: number;
+  /** `'24h'` | `'30d'` */
+  uptime_period: string;
+  /** `'it'` | `'en'` */
+  lang: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** A note on a project, for its people and for an AI assistant — see migration 057. */
 export interface ProjectNotesTable {
   id: string;
@@ -1481,6 +1500,7 @@ export interface Database {
   project_previews: ProjectPreviewsTable;
   project_maintenance: ProjectMaintenanceTable;
   project_notes: ProjectNotesTable;
+  project_badges: ProjectBadgesTable;
   preview_env_vars: PreviewEnvVarsTable;
   one_time_commands: OneTimeCommandsTable;
   services: ServicesTable;
