@@ -55,6 +55,7 @@ import * as badges from "./060-badges";
 import * as notifyActions from "./061-notify-actions";
 import * as heartbeats from "./062-heartbeats";
 import * as security from "./064-security";
+import * as appErrors from "./065-app-errors";
 import * as ciGate from "./066-ci-gate";
 import * as envCheck from "./068-env-check";
 import * as deployNotes from "./069-deploy-notes";
@@ -124,6 +125,7 @@ export const migrations: Record<string, Migration> = {
   "061-notify-actions": notifyActions,
   "062-heartbeats": heartbeats,
   "064-security": security,
+  "065-app-errors": appErrors,
   "066-ci-gate": ciGate,
   "068-env-check": envCheck,
   "069-deploy-notes": deployNotes,

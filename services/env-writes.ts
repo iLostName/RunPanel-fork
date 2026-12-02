@@ -23,6 +23,7 @@ import { groupUsage, loadGroups, loadOwnVars, loadPreviewVars } from "./env-grou
 import { checkReferences, issuesResponse, type RefIssue } from "./env-ref-access";
 import { hostGuardForGroup, readersText, usageFor } from "./env-group-guard";
 import { loadSnapshot } from "./project-env";
+import { forgetErrorValues } from "./errors/values-cache";
 
 /**
  * The one place that writes variables: `env_vars`, `preview_env_vars` and
@@ -241,7 +242,10 @@ export async function replaceVars(db: Db, owner: EnvOwner, vars: readonly EnvInp
     if (!hasChanges(changes)) return { count: vars.length, version: null, changes };
     return { count: vars.length, version: await recordVersions(trx, owner, before, after, meta, now), changes };
   };
-  return db.isTransaction ? write(db) : db.transaction().execute(write);
+  const result = await (db.isTransaction ? write(db) : db.transaction().execute(write));
+  // A value just written is taken out of the apps' errors from the next one on.
+  forgetErrorValues();
+  return result;
 }
 
 /** A project's variables into a project just made from it: the ciphertext as it is, same panel, same key. */

@@ -16,6 +16,7 @@ import {
 import { footprintFromDf } from "@/lib/docker-cleanup";
 import { removeVolumes } from "./volumes";
 import { pruneBuildLogs } from "../build-logs";
+import { pruneErrors } from "../errors/store";
 
 /**
  * Housekeeping.
@@ -397,10 +398,19 @@ async function pruneStore(): Promise<void> {
   // The activity log keeps what the owner chose in the settings, 90 days by default.
   const audited = await pruneAudit();
 
-  if (rateLimits + deployed + skipped + webhooks + oneTime + audited > 0) {
+  // The apps' errors past their conservation, and their events back under the
+  // limits (services/errors/store.ts). The write path does it too, hourly at
+  // most; this is for a project that stopped sending.
+  const errors = await pruneErrors().catch((err: unknown) => {
+    console.error("[gc] App errors housekeeping failed:", err instanceof Error ? err.message : err);
+    return { events: 0, issues: 0 };
+  });
+
+  if (rateLimits + deployed + skipped + webhooks + oneTime + audited + errors.events + errors.issues > 0) {
     console.log(
       `[gc] Store: ${deployed} deployment(s), ${skipped} skipped push(es), ${webhooks} webhook delivery(ies), ` +
-        `${oneTime} spent one-time command(s), ${rateLimits} rate-limit window(s), ${audited} audit entry(ies)`
+        `${oneTime} spent one-time command(s), ${rateLimits} rate-limit window(s), ${audited} audit entry(ies), ` +
+        `${errors.issues} app error(s) and ${errors.events} of their event(s)`
     );
   }
 }
