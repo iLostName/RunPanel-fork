@@ -20,6 +20,8 @@
  * `globalThis`, so a reload in development does not reset it — and passes the
  * time. No TypeScript-only syntax (no parameter properties), since the unit
  * suite loads the file with Node's type stripping. Zero imports.
+ *
+ * Beside it, `InFlightLimit`: not how many a minute, but how many at once.
  */
 
 export interface RateVerdict {
@@ -70,6 +72,19 @@ export class MemoryRateLimit {
     return !window || now - window.start >= this.windowMs || now < window.start || window.count < this.max;
   }
 
+  /**
+   * Give back one request counted for `key` at `at`, once it turned out to be
+   * one the limit is not for: a caller counted before it could say who it is,
+   * that then did. Nothing when the window it was counted in is over — the
+   * one running now never counted it — or when there is nothing to give back.
+   */
+  refund(key: string, at: number): void {
+    const window = this.windows.get(key);
+    if (!window || window.count === 0) return;
+    if (at < window.start || at - window.start >= this.windowMs) return;
+    window.count--;
+  }
+
   /** Forget a key: a token replaced, a check deleted. */
   reset(key: string): void {
     this.windows.delete(key);
@@ -95,4 +110,42 @@ export class MemoryRateLimit {
 /** Whole seconds for a `Retry-After` header, never zero. */
 export function retryAfterSeconds(ms: number): number {
   return Math.max(1, Math.ceil(ms / 1000));
+}
+
+/**
+ * How many of something run at once per key — calls to one other server, say
+ * — with a ceiling. `enter` takes a place when there is one, and every place
+ * taken is given back with `leave`, whatever happened in between. A key with
+ * nothing running is forgotten, so the map holds only what runs.
+ */
+export class InFlightLimit {
+  readonly max: number;
+  private running = new Map<string, number>();
+
+  constructor(max: number) {
+    this.max = Math.max(0, Math.floor(max));
+  }
+
+  /** Take a place for `key`: false, and nothing taken, when all of them are. */
+  enter(key: string): boolean {
+    const now = this.running.get(key) ?? 0;
+    if (now >= this.max) return false;
+    this.running.set(key, now + 1);
+    return true;
+  }
+
+  /** Give back a place taken with `enter`. */
+  leave(key: string): void {
+    const now = this.running.get(key) ?? 0;
+    if (now <= 1) this.running.delete(key);
+    else this.running.set(key, now - 1);
+  }
+
+  count(key: string): number {
+    return this.running.get(key) ?? 0;
+  }
+
+  get size(): number {
+    return this.running.size;
+  }
 }

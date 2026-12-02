@@ -51,13 +51,24 @@ export async function run({ repoRoot }) {
   const sqlite = new SQLite(":memory:");
   sqlite.exec("CREATE TABLE users (id TEXT PRIMARY KEY, password_hash TEXT)");
   sqlite.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id TEXT)");
+  sqlite.exec("CREATE TABLE telegram_links (id TEXT PRIMARY KEY, user_id TEXT)");
+  sqlite.exec("CREATE TABLE notify_actions (id TEXT PRIMARY KEY, kind TEXT, user_id TEXT, used_at TEXT)");
   const db = new Kysely({ dialect: new SqliteDialect({ database: sqlite }) });
   const seed = (user, hash, ...sessions) => {
     sqlite.prepare("INSERT INTO users VALUES (?, ?)").run(user, hash);
     for (const id of sessions) sqlite.prepare("INSERT INTO sessions VALUES (?, ?)").run(id, user);
+    // Linked to the Telegram bot, with a link code asked for and not used, one used, and a button.
+    sqlite.prepare("INSERT INTO telegram_links VALUES (?, ?)").run(`tl-${user}`, user);
+    sqlite.prepare("INSERT INTO notify_actions VALUES (?, 'link', ?, NULL)").run(`code-${user}`, user);
+    sqlite.prepare("INSERT INTO notify_actions VALUES (?, 'link', ?, '2026-01-01T00:00:00.000Z')").run(`used-${user}`, user);
+    sqlite.prepare("INSERT INTO notify_actions VALUES (?, 'restart', ?, NULL)").run(`button-${user}`, user);
   };
   const sessionsOf = (user) =>
     sqlite.prepare("SELECT id FROM sessions WHERE user_id = ? ORDER BY id").all(user).map((row) => row.id);
+  const telegramOf = (user) => [
+    ...sqlite.prepare("SELECT id FROM telegram_links WHERE user_id = ?").all(user).map((row) => row.id),
+    ...sqlite.prepare("SELECT id FROM notify_actions WHERE user_id = ? ORDER BY id").all(user).map((row) => row.id),
+  ];
 
   try {
     seed("changed", HASH_OLD, "s1", "s2");
@@ -66,12 +77,19 @@ export async function run({ repoRoot }) {
     r.check("a new hash ends that user's sessions", sessionsOf("changed").length === 0, sessionsOf("changed").join());
     r.check("the revoked sessions are named, for the live streams", [...revoked].sort().join() === "s1,s2", revoked.join());
     r.check("another user's sessions stay", sessionsOf("bystander").join() === "s3");
+    r.check(
+      "and the link to the Telegram bot goes with them, with the link code not used yet",
+      telegramOf("changed").join() === "button-changed,used-changed",
+      telegramOf("changed").join()
+    );
+    r.check("another user's link stays", telegramOf("bystander").join() === "tl-bystander,button-bystander,code-bystander,used-bystander");
 
     // The panel the change was made on: it already revoked, re-issued the
     // session of the person doing it, and now reads its own hash back.
     seed("origin", HASH_NEW, "fresh");
     const own = await revokeSessionsOnNewPassword(db, "origin", HASH_NEW);
     r.check("the same hash keeps the session re-issued after the change", sessionsOf("origin").join() === "fresh" && own.length === 0);
+    r.check("and whatever was linked since", telegramOf("origin").includes("tl-origin"));
 
     r.check("a user not stored here yet revokes nothing", (await revokeSessionsOnNewPassword(db, "unknown", HASH_NEW)).length === 0);
 
@@ -88,6 +106,7 @@ export async function run({ repoRoot }) {
       })
       .catch(() => {});
     r.check("a merge that fails keeps the sessions", sessionsOf("rolled").join() === "s5");
+    r.check("and the link", telegramOf("rolled").includes("tl-rolled") && telegramOf("rolled").includes("code-rolled"));
   } finally {
     await db.destroy();
   }

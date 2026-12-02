@@ -1,4 +1,5 @@
 import { createReporter } from "../harness.mjs";
+import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -269,6 +270,76 @@ export async function run({ repoRoot }) {
     r.check("past them, when to come back", !refused.allowed && refused.retryAfterMs === 30_000);
     r.check("a minute later, room again", perProject.hit("p1", T + MIN).allowed);
     r.check("the plan's numbers", rules.INGEST_RATE.address.max === 30 && rules.INGEST_RATE.panel.max === 600 && rules.INGEST_IN_FLIGHT_MAX === 20);
+  }
+
+  // --- a post that names no key in its headers --------------------------------------------------------
+  // Counted with the keys nobody holds before its body is read; only the first
+  // line decoded until the key it names has matched.
+  {
+    const T = Date.UTC(2026, 11, 2, 10);
+    const unknown = new MemoryRateLimit({ ...rules.INGEST_RATE.unknown });
+    let allowed = 0;
+    for (let i = 0; i < 40; i++) {
+      if (!unknown.hit("?", T + i).allowed) continue;
+      allowed++;
+      // Every other one named a key that matched: its turn goes back.
+      if (i % 2 === 0) unknown.refund("?", T + i);
+    }
+    r.check("posts with no key count before their body, and those whose key matched give their turn back", allowed === 40 && unknown.wouldAllow("?", T + 40), String(allowed));
+    for (let i = 0; i < 40; i++) unknown.hit("?", T + 100 + i);
+    r.check("past 30 a minute of strangers, the next is refused before it is read", !unknown.hit("?", T + 200).allowed);
+
+    const { decodeBody, decodeHead } = await load("lib", "error-body.ts");
+    const dsn = "https://0123456789abcdef0123456789abcdef@panel.example.com/api/ingest/123456";
+    const header = JSON.stringify({ event_id: "9ec79c33ec9942ab8353589fcb2e04dc", dsn });
+    const envelope = Buffer.from(`${header}\n{"type":"event"}\n${JSON.stringify({ message: "x".repeat(200_000) })}\n`);
+    const keyOf = (head) => (typeof head === "string" ? null : e.keyFromEnvelopeHeader(e.envelopeHeader(head))?.projectId ?? null);
+    const MAX = e.ENVELOPE_HEAD_MAX_BYTES;
+    r.check("16 KB of a body before its key is known", MAX === 16 * 1024);
+
+    for (const [encoding, compress] of [
+      ["gzip", zlib.gzipSync],
+      ["deflate", zlib.deflateSync],
+      ["deflate", zlib.deflateRawSync],
+      ["br", zlib.brotliCompressSync],
+      ["identity", (b) => b],
+    ]) {
+      const head = await decodeHead(compress(envelope), encoding, MAX);
+      r.check(`${encoding}${compress === zlib.deflateRawSync ? " (raw)" : ""}: the start names the key`, keyOf(head) === "123456" && head.length <= MAX, typeof head === "string" ? head : String(head.length));
+    }
+    const whole = await decodeBody(zlib.gzipSync(envelope), "gzip", e.DECODED_MAX_BYTES);
+    r.check("decoded whole once the key matched, every byte", Buffer.isBuffer(whole) && whole.equals(envelope));
+
+    // The tail broken: decoding all of it fails, its start still reads — so
+    // nothing past the first line was decoded.
+    const broken = zlib.gzipSync(Buffer.concat([Buffer.from(`${header}\n`), randomBytes(300_000)]));
+    broken.fill(0xff, broken.length - 400);
+    r.check("a body broken past its first line: decoding all of it fails", (await decodeBody(broken, "gzip", e.DECODED_MAX_BYTES)) === "corrupt");
+    r.check("but its start is read, the rest never decoded", keyOf(await decodeHead(broken, "gzip", MAX)) === "123456");
+
+    // A first line that runs on: the decoder stops at 16 KB, however far it goes.
+    const long = zlib.gzipSync(Buffer.from(`{"dsn":"${dsn}","pad":"${" ".repeat(5 * 1024 * 1024)}"}\n`));
+    r.check("a bomb is too big to decode whole", (await decodeBody(long, "gzip", e.DECODED_MAX_BYTES)) === "too-big");
+    const started = Date.now();
+    const cut = await decodeHead(long, "gzip", MAX);
+    r.check("its start stops at 16 KB, and names no key", Buffer.isBuffer(cut) && cut.length === MAX && keyOf(cut) === null, typeof cut === "string" ? cut : String(cut.length));
+    r.check("quickly", Date.now() - started < 1000, `${Date.now() - started} ms`);
+    r.check("what is not compressed as it says is refused", (await decodeHead(Buffer.from("not gzip at all"), "gzip", MAX)) === "corrupt");
+    if (typeof zlib.zstdCompressSync === "function") {
+      r.check("zstd, where this Node has it", keyOf(await decodeHead(zlib.zstdCompressSync(envelope), "zstd", MAX)) === "123456");
+    }
+
+    const ingest = readFileSync(join(repoRoot, "services", "errors", "ingest.ts"), "utf8");
+    const keyless = ingest.indexOf("if (!key || !dsnId) {");
+    const counted = ingest.indexOf("limits().unknown.hit(", keyless);
+    const read = ingest.indexOf("readBodyCapped(", keyless);
+    r.check("the ingest counts a post with no key before it reads the body", keyless > 0 && counted > keyless && counted < read);
+    r.check(
+      "decodes only its start until the key matched, then all of it",
+      ingest.indexOf("decodeHead(", read) > read &&
+        ingest.indexOf("decodeHead(", read) < ingest.indexOf("keyMatches(", read) &&
+        ingest.indexOf("decodeBody(") > ingest.indexOf("keyMatches(", read)
+    );
   }
 
   // --- what gives way ------------------------------------------------------------------------------------

@@ -30,6 +30,12 @@ export const APP_TUNNEL_PATH = "/_runpanel/errors";
 export const BODY_MAX_BYTES = 1024 * 1024;
 /** Decoded, the envelope never grows past this: a gzip bomb stops here. */
 export const DECODED_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * What is decoded of a body that names its key only in the envelope's first
+ * line, before that key has matched: the line fits many times over, and the
+ * rest waits. A first line longer than this names no key.
+ */
+export const ENVELOPE_HEAD_MAX_BYTES = 16 * 1024;
 /** One event, as JSON. Sentry's own limit. */
 export const EVENT_MAX_BYTES = 1024 * 1024;
 /** More items than this in one envelope is not something an SDK sends. */

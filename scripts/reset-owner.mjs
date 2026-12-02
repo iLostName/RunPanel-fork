@@ -14,9 +14,10 @@
  * the script still asks before it writes.
  *
  * What it does, in one transaction: a new password for the owner (typed, or
- * generated and printed once), every session of the owner closed, the
- * remembered devices forgotten, the sign-in limits cleared, optionally the
- * second step turned off, and a line in the activity log saying so.
+ * generated and printed once), every session of the owner closed and their
+ * link to the Telegram bot taken away, the remembered devices forgotten, the
+ * sign-in limits cleared, optionally the second step turned off, and a line in
+ * the activity log saying so.
  *
  * It finds the store the way the panel does (lib/env.ts): RUNPANEL_DB_DRIVER,
  * RUNPANEL_DB_FILE or RUNPANEL_DATA_DIR for SQLite, RUNPANEL_DATABASE_URL (or
@@ -286,7 +287,7 @@ async function main() {
         `  Verifica in due passaggi: ${twoFactorOn ? "attiva" : "non attiva"}`,
         "",
         "Verrà impostata una nuova password, il proprietario sarà disconnesso da ogni",
-        "dispositivo e i limiti ai tentativi di accesso saranno azzerati.",
+        "dispositivo e dal bot Telegram, e i limiti ai tentativi di accesso saranno azzerati.",
         "",
       ]
         .filter((line) => line !== null)
@@ -333,8 +334,13 @@ async function main() {
       const sessions = tables.has("sessions")
         ? await trx.deleteFrom("sessions").where("user_id", "=", owner.id).returning("id").execute()
         : [];
-      for (const table of ["trusted_devices", "login_challenges"]) {
+      // The Telegram bot too: a linked chat acts as the owner like a session,
+      // and a link code not used yet would link one again.
+      for (const table of ["trusted_devices", "login_challenges", "telegram_links"]) {
         if (tables.has(table)) await trx.deleteFrom(table).where("user_id", "=", owner.id).execute();
+      }
+      if (tables.has("notify_actions")) {
+        await trx.deleteFrom("notify_actions").where("kind", "=", "link").where("user_id", "=", owner.id).where("used_at", "is", null).execute();
       }
       if (disable2fa) {
         for (const table of ["user_two_factor", "user_recovery_codes"]) {

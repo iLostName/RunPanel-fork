@@ -279,6 +279,12 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("with no DSN at all: 403", res.status === 403, String(res.status));
   res = await raw("/api/ingest/tunnel/", { method: "POST", body: envelope(errorEvent(), { dsn: tunnelDsn }) });
   r.check("its address with the slash is not redirected either", res.status !== 308, String(res.status));
+  // Before its key matched, only the start of the body is decoded: a first line past 16 KB names none.
+  const padded = () => `${JSON.stringify({ event_id: eventId(), dsn: tunnelDsn, pad: " ".repeat(20_000) })}\n${JSON.stringify({ type: "event" })}\n${JSON.stringify(errorEvent())}\n`;
+  res = await raw("/api/ingest/tunnel", { method: "POST", headers: { "content-encoding": "gzip" }, body: zlib.gzipSync(padded()) });
+  r.check("an envelope whose first line runs past 16 KB names no key through the tunnel: 403", res.status === 403, String(res.status));
+  res = await raw(`${ingest}/envelope/`, { method: "POST", headers: { ...auth, "content-encoding": "gzip" }, body: zlib.gzipSync(padded()) });
+  r.check("the same with its key in the headers is decoded whole: 200", res.status === 200, String(res.status));
 
   // --- grouping, over HTTP --------------------------------------------------------------------------
   const tenTimes = () => errorEvent({ exception: { values: [{ type: "RangeError", value: "Invalid array length", stacktrace: { frames: [{ filename: "/app/src/report.js", function: "build", lineno: 7, in_app: true }] } }] } });
@@ -525,6 +531,30 @@ export async function run({ base, dataDir, repoRoot }) {
     else await new Promise((resolve) => setTimeout(resolve, 250));
   }
   r.check("restored, it collects again", Boolean(trashId) && Boolean(back), `${trashId} ${res.status}`);
+
+  // --- a post that names no key in its headers, counted before its body is read ------------------------
+  // Last: the callers with no key share one window here, with no trusted proxy to tell them apart.
+  const otherTunnel = `http://${otherDsn?.key}@127.0.0.1/api/ingest/${otherDsn?.id}`;
+  let through = 0;
+  for (let i = 0; i < 35; i++) {
+    const answer = await raw("/api/ingest/tunnel", { method: "POST", body: envelope(errorEvent(), { dsn: otherTunnel }) });
+    if (answer.status === 200) through++;
+  }
+  r.check("through the tunnel, a key that matches gives back its turn: 35 in a row get in", through === 35, String(through));
+  let gate = null;
+  for (let i = 0; i < 40 && !gate; i++) {
+    const answer = await raw("/api/ingest/tunnel", { method: "POST", body: envelope(errorEvent()) });
+    if (answer.status === 429) gate = answer;
+  }
+  r.check(
+    "posts that name no key are counted: past 30 a minute, 429",
+    Boolean(gate) && Number(gate.headers.get("retry-after")) > 0 && /^\d+::key$/.test(gate.headers.get("x-sentry-rate-limits") ?? ""),
+    gate ? `${gate.headers.get("retry-after")} ${gate.headers.get("x-sentry-rate-limits")}` : "never"
+  );
+  res = await raw("/api/ingest/tunnel", { method: "POST", body: envelope(errorEvent(), { dsn: otherTunnel }) });
+  r.check("then even one whose envelope names a good key waits, its body unread", res.status === 429, String(res.status));
+  res = await raw(`${otherIngest}/envelope/`, { method: "POST", headers: otherAuth, body: envelope(errorEvent()) });
+  r.check("while a post signed in its headers still gets in", res.status === 200, String(res.status));
 
   if (store) await store.db.destroy();
   return r.result();

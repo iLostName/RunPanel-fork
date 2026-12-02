@@ -7,11 +7,13 @@ import { trustedClientIp } from "@/lib/client-ip";
 import { MemoryRateLimit, retryAfterSeconds } from "@/lib/memory-rate-limit";
 import { readBodyCapped } from "@/lib/read-body";
 import { redactValues } from "@/lib/redact";
+import { decodeBody, decodeHead } from "@/lib/error-body";
 import {
   BODY_MAX_BYTES,
   CORS_ALLOWED_HEADERS,
   CORS_EXPOSED_HEADERS,
   DECODED_MAX_BYTES,
+  ENVELOPE_HEAD_MAX_BYTES,
   EVENT_MAX_BYTES,
   REFUSED_FOR_SECONDS,
   bodyEncoding,
@@ -54,7 +56,11 @@ import { errorValuesCache } from "./values-cache";
  *  1. the key — `X-Sentry-Auth`, `sentry_key` in the query, or for a request
  *     that carries neither (the tunnel) the DSN in the envelope's own header
  *     — compared in constant time; a wrong one is a 403 that tells the SDK to
- *     stop for an hour, the same as a collection switched off;
+ *     stop for an hour, the same as a collection switched off. A request
+ *     that names no key counts against the callers with a key nobody holds
+ *     before a byte of its body is read, and only the start of its body is
+ *     decoded, as far as the first line (16 KB at most); a key that matches
+ *     gives its turn back;
  *  2. the collection on;
  *  3. the origin, when the request has one: a name of the project, or one
  *     added by hand;
@@ -63,7 +69,8 @@ import { errorValuesCache } from "./values-cache";
  *     read at once. Past them, 429 with `Retry-After` and
  *     `X-Sentry-Rate-Limits`;
  *  5. the body: 1 MB as it arrives, 4 MB decoded (gzip, deflate, br, and
- *     zstd where this Node has it), one event at most 1 MB.
+ *     zstd where this Node has it, lib/error-body.ts) only now that the key
+ *     matched, one event at most 1 MB.
  *
  * Then each event is cleaned (lib/error-scrub.ts, the project's own values
  * out with `redactValues`), grouped (lib/error-grouping.ts) and written
@@ -182,39 +189,7 @@ async function originIsAllowed(source: ErrorSourcesTable, origin: string): Promi
 
 // --- Bodies --------------------------------------------------------------------------------
 
-const gunzip = promisify(zlib.gunzip);
 const inflate = promisify(zlib.inflate);
-const inflateRaw = promisify(zlib.inflateRaw);
-const brotli = promisify(zlib.brotliDecompress);
-
-type Decoded = Buffer | "unsupported" | "too-big" | "corrupt";
-
-async function decode(body: Buffer, header: string | null): Promise<Decoded> {
-  const encoding = bodyEncoding(header);
-  if (encoding === null) return "unsupported";
-  const opts = { maxOutputLength: DECODED_MAX_BYTES };
-  try {
-    switch (encoding) {
-      case "identity":
-        return body;
-      case "gzip":
-        return await gunzip(body, opts);
-      case "deflate":
-        // HTTP's deflate is zlib-wrapped; a few clients send it raw.
-        return await inflate(body, opts).catch(() => inflateRaw(body, opts));
-      case "br":
-        return await brotli(body, opts);
-      case "zstd": {
-        const zstd = (zlib as unknown as { zstdDecompress?: (buf: Buffer, o: object, cb: (err: Error | null, out: Buffer) => void) => void }).zstdDecompress;
-        if (typeof zstd !== "function") return "unsupported";
-        return await new Promise<Buffer>((resolve, reject) => zstd(body, opts, (err, out) => (err ? reject(err) : resolve(out))));
-      }
-    }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    return code === "ERR_BUFFER_TOO_LARGE" || err instanceof RangeError ? "too-big" : "corrupt";
-  }
-}
 
 /** The legacy `store` body: JSON, or the base64 of a zlib stream an old SDK sends. */
 async function storeEvent(body: Buffer): Promise<Record<string, unknown> | null> {
@@ -346,6 +321,7 @@ export async function receive(request: NextRequest, route: { dsnId: string | nul
 async function receiveInner(request: NextRequest, route: { dsnId: string | null; kind: Kind }, now: number): Promise<Response> {
   const ip = trustedClientIp(request);
   const origin = request.headers.get("origin");
+  const encoding = bodyEncoding(request.headers.get("content-encoding"));
 
   // 1. The key: a header, the query, or — only for a request that carries
   // neither — the DSN the envelope names in its first line.
@@ -354,22 +330,33 @@ async function receiveInner(request: NextRequest, route: { dsnId: string | null;
     keyFromAuthHeader(request.headers.get("authorization")) ??
     request.nextUrl.searchParams.get("sentry_key");
   let dsnId = route.dsnId;
-  let raw: Buffer | null = null;
+  let body: Buffer | null = null;
+  // Who sends a request that names no key is known only from its body, and
+  // reading and decoding it is the cost: so it counts as a caller with a key
+  // nobody holds before a byte is read, and only the first line is decoded.
+  let counted = false;
   if (!key || !dsnId) {
     if (route.kind === "store") return unknownKey(ip, now);
-    raw = await readBodyCapped(request, BODY_MAX_BYTES);
-    if (!raw) return answer(413, { detail: "too large" });
-    const decoded = await decode(raw, request.headers.get("content-encoding"));
-    if (typeof decoded === "string") return decodeProblem(decoded);
-    raw = decoded;
-    const named = keyFromEnvelopeHeader(envelopeHeader(decoded));
-    if (!named || (dsnId && named.projectId !== dsnId)) return unknownKey(ip, now);
+    const verdict = limits().unknown.hit(unknownBucket(ip), now);
+    if (!verdict.allowed) return tooMany(verdict.retryAfterMs);
+    counted = true;
+    if (!encoding) return decodeProblem("unsupported");
+    body = await readBodyCapped(request, BODY_MAX_BYTES);
+    if (!body) return answer(413, { detail: "too large" });
+    const head = await decodeHead(body, encoding, ENVELOPE_HEAD_MAX_BYTES);
+    if (typeof head === "string") return decodeProblem(head);
+    const named = keyFromEnvelopeHeader(envelopeHeader(head));
+    if (!named || (dsnId && named.projectId !== dsnId)) return refused();
     key = key ?? named.key;
     dsnId = dsnId ?? named.projectId;
   }
-  if (!isDsnId(dsnId) || !isPublicKey(key)) return unknownKey(ip, now);
+  // Already counted, a request with no key of its own is not counted twice.
+  const stranger = () => (counted ? refused() : unknownKey(ip, now));
+  if (!isDsnId(dsnId) || !isPublicKey(key)) return stranger();
   const source = await sourceForDsn(Number(dsnId), now);
-  if (!source || !keyMatches(source, key)) return unknownKey(ip, now);
+  if (!source || !keyMatches(source, key)) return stranger();
+  // The key matched: not a stranger after all, and its turn goes back.
+  if (counted) limits().unknown.refund(unknownBucket(ip), now);
 
   // 2. On. A browser of one of the project's names is let read the answer,
   // so its SDK stops too.
@@ -399,14 +386,12 @@ async function receiveInner(request: NextRequest, route: { dsnId: string | null;
   }
   for (const [limit, bucket] of buckets) limit.hit(bucket, now);
 
-  // 5. The body.
-  if (!raw) {
-    const read = await readBodyCapped(request, BODY_MAX_BYTES);
-    if (!read) return answer(413, { detail: "too large" }, cors);
-    const decoded = await decode(read, request.headers.get("content-encoding"));
-    if (typeof decoded === "string") return decodeProblem(decoded, cors);
-    raw = decoded;
-  }
+  // 5. The body, decoded whole only now.
+  if (!encoding) return decodeProblem("unsupported", cors);
+  const encoded = body ?? (await readBodyCapped(request, BODY_MAX_BYTES));
+  if (!encoded) return answer(413, { detail: "too large" }, cors);
+  const raw = await decodeBody(encoded, encoding, DECODED_MAX_BYTES);
+  if (typeof raw === "string") return decodeProblem(raw, cors);
 
   const events: Record<string, unknown>[] = [];
   let refusedItems: string[] = [];
@@ -435,9 +420,18 @@ async function receiveInner(request: NextRequest, route: { dsnId: string | null;
   return answer(200, lastId ? { id: lastId } : {}, headers);
 }
 
+/**
+ * Callers with a key nobody holds, or none yet, per address. Without a
+ * trusted proxy there is no address to tell them apart: they share one
+ * window, which only ever slows down those guessing.
+ */
+function unknownBucket(ip: string | null): string {
+  return ip ?? "?";
+}
+
 /** A key nobody holds: counted per address, since each costs a lookup, then the same 403 as off. */
 function unknownKey(ip: string | null, now: number): Response {
-  const verdict = limits().unknown.hit(ip ?? "?", now);
+  const verdict = limits().unknown.hit(unknownBucket(ip), now);
   if (!verdict.allowed) return tooMany(verdict.retryAfterMs);
   return refused();
 }

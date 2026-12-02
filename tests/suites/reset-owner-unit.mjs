@@ -13,7 +13,8 @@ import { pathToFileURL } from "node:url";
  * the answers piped in — never against a data directory that matters.
  *
  * What has to hold: nothing changes without the confirmation; afterwards the
- * new password works, every session of the owner is gone, the sign-in limits
+ * new password works, every session of the owner is gone and so is their link
+ * to the Telegram bot, the sign-in limits
  * are cleared (and nobody else's), the second step is off only when asked, and
  * the activity log says what happened.
  */
@@ -58,6 +59,14 @@ export async function run({ repoRoot }) {
   sqlite.prepare("INSERT INTO user_recovery_codes (id, user_id, code_hash, used_at, created_at) VALUES ('rc1', 'owner1', 's1$00$00', NULL, ?)").run(now);
   sqlite.prepare("INSERT INTO trusted_devices (id, user_id, token_hash, user_agent, ip, created_at, last_used_at, expires_at) VALUES ('td1', 'owner1', 'dh1', NULL, NULL, ?, NULL, ?)").run(now, later);
   sqlite.prepare("INSERT INTO trusted_devices (id, user_id, token_hash, user_agent, ip, created_at, last_used_at, expires_at) VALUES ('td2', 'member1', 'dh2', NULL, NULL, ?, NULL, ?)").run(now, later);
+  // The Telegram bot's links and link codes (migration 061), as far as the script reads them.
+  sqlite.exec("CREATE TABLE telegram_links (id TEXT PRIMARY KEY, channel_id TEXT, user_id TEXT NOT NULL, tg_user_id TEXT NOT NULL)");
+  sqlite.exec("CREATE TABLE notify_actions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, user_id TEXT, used_at TEXT)");
+  sqlite.prepare("INSERT INTO telegram_links VALUES ('tl-owner', 'c1', 'owner1', '100')").run();
+  sqlite.prepare("INSERT INTO telegram_links VALUES ('tl-member', 'c1', 'member1', '200')").run();
+  sqlite.prepare("INSERT INTO notify_actions VALUES ('code-owner', 'link', 'owner1', NULL)").run();
+  sqlite.prepare("INSERT INTO notify_actions VALUES ('used-owner', 'link', 'owner1', ?)").run(now);
+  sqlite.prepare("INSERT INTO notify_actions VALUES ('code-member', 'link', 'member1', NULL)").run();
   const limit = sqlite.prepare("INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 99, ?)");
   for (const key of ["login:global", "login:email:abc", "login:2fa:owner1", "login:2fa-day:owner1", "account:pw:owner1", "account:pw:member1", "invite:global"]) {
     limit.run(key, later);
@@ -96,6 +105,12 @@ export async function run({ repoRoot }) {
     r.check("every session of the owner is closed", count("SELECT COUNT(*) n FROM sessions WHERE user_id = 'owner1'") === 0);
     r.check("another account's session is not", count("SELECT COUNT(*) n FROM sessions WHERE user_id = 'member1'") === 1);
     r.check("the owner's remembered devices are forgotten, nobody else's", count("SELECT COUNT(*) n FROM trusted_devices WHERE user_id = 'owner1'") === 0 && count("SELECT COUNT(*) n FROM trusted_devices WHERE user_id = 'member1'") === 1);
+    r.check(
+      "the owner's link to the Telegram bot goes, nobody else's",
+      count("SELECT COUNT(*) n FROM telegram_links WHERE user_id = 'owner1'") === 0 && count("SELECT COUNT(*) n FROM telegram_links WHERE user_id = 'member1'") === 1
+    );
+    const codes = sqlite.prepare("SELECT id FROM notify_actions ORDER BY id").all().map((row) => row.id);
+    r.check("and so does the link code the owner had not used yet", codes.join() === "code-member,used-owner", codes.join());
     r.check("answering no keeps two-step sign-in on", count("SELECT COUNT(*) n FROM user_two_factor WHERE user_id = 'owner1'") === 1 && count("SELECT COUNT(*) n FROM user_recovery_codes") === 1);
     const keys = sqlite.prepare("SELECT key FROM rate_limits ORDER BY key").all().map((row) => row.key);
     r.check("the sign-in limits and the owner's password limit are cleared", keys.join() === "account:pw:member1,invite:global", keys.join());

@@ -17,6 +17,7 @@ import {
   verifyTotp,
 } from "./totp";
 import { generateId } from "./utils";
+import { revokeTelegramLinks } from "@/services/telegram-bot/links";
 
 /**
  * Two-step sign-in, as stored: the seed, the recovery codes, the remembered
@@ -151,7 +152,11 @@ export async function confirmTwoFactorSetup(userId: string, code: string): Promi
     await trx.insertInto("user_recovery_codes").values(rows).execute();
     return true;
   });
-  return enabled ? { ok: true, recoveryCodes: codes } : { ok: false, reason: "none" };
+  if (!enabled) return { ok: false, reason: "none" };
+  // A Telegram account linked before acts as the person without the code:
+  // linking it again is the step that asks for it now.
+  await revokeTelegramLinks(userId);
+  return { ok: true, recoveryCodes: codes };
 }
 
 /**
@@ -167,7 +172,11 @@ async function recoveryRows(userId: string, codes: string[]) {
   return rows;
 }
 
-/** Everything of it: seed, codes, remembered devices, sign-ins in progress. */
+/**
+ * Everything of it: seed, codes, remembered devices, sign-ins in progress —
+ * and the link to the Telegram bot, by the person or by whoever manages users
+ * for a lost phone, which may well have carried that Telegram too.
+ */
 export async function disableTwoFactor(userId: string): Promise<boolean> {
   const db = await getDb();
   const removed = await db.transaction().execute(async (trx) => {
@@ -177,6 +186,7 @@ export async function disableTwoFactor(userId: string): Promise<boolean> {
     await trx.deleteFrom("login_challenges").where("user_id", "=", userId).execute();
     return rowCount(row) > 0;
   });
+  if (removed) await revokeTelegramLinks(userId);
   return removed;
 }
 

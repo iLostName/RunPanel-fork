@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { client, createReporter, SETUP_TOKEN, sleep } from "../harness.mjs";
 import { startTelegram } from "../telegram-fake.mjs";
@@ -16,8 +17,11 @@ import { startTelegram } from "../telegram-fake.mjs";
  * «Sì» works once and only for whoever asked, «Annulla» cancels, a forged
  * button does nothing. A failed deploy's alert carries «⏪ Torna a …», which
  * asks whoever pressed and then deploys the commit that worked, in the
- * activity log as theirs, from Telegram. A 409 from Telegram is said on the
- * channel. Switched off, nothing stays open with Telegram.
+ * activity log as theirs, from Telegram. A link does not outlive the sessions
+ * and the credentials it came with: a new password, «esci da tutti», two-step
+ * sign-in turned on or reset, the account disabled — each takes it away, and
+ * the bot then knows that Telegram account no more. A 409 from Telegram is
+ * said on the channel. Switched off, nothing stays open with Telegram.
  */
 let fake = null;
 
@@ -37,6 +41,8 @@ const GOOD = "a".repeat(40);
 const GROUP = { id: -1001, type: "supergroup", title: "Ops" };
 const MARIO = { id: 1001, username: "mario", first_name: "Mario" };
 const DEV = { id: 3003, username: "dev", first_name: "Dev" };
+const OPS = { id: 4004, username: "ops", first_name: "Ops" };
+const SPARE = { id: 5005, username: "ops_spare", first_name: "Spare" };
 const STRANGER = { id: 2002, username: "chi", first_name: "Chi" };
 const privateChat = (person) => ({ id: person.id, type: "private", first_name: person.first_name });
 
@@ -55,7 +61,7 @@ function storeHandle(dataDir) {
   return new Kysely({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url, max: 2 }) }) });
 }
 
-export async function run({ base, dataDir }) {
+export async function run({ base, dataDir, repoRoot }) {
   const r = createReporter("telegram-bot");
   const db = storeHandle(dataDir);
   try {
@@ -63,7 +69,7 @@ export async function run({ base, dataDir }) {
       r.check("the store and the stand-in are there", false);
       return r.result();
     }
-    await suite(r, base, db, fake);
+    await suite(r, base, db, fake, repoRoot);
   } finally {
     await fake?.close();
     fake = null;
@@ -72,7 +78,7 @@ export async function run({ base, dataDir }) {
   return r.result();
 }
 
-async function suite(r, base, db, tg) {
+async function suite(r, base, db, tg, repoRoot) {
   const show = (res) => `${res.status} ${JSON.stringify(res.body).slice(0, 300)}`;
   const owner = client(base);
   await owner.call("/api/auth/login", json("POST", { setup: true, email: "owner@runpanel.test", setupToken: SETUP_TOKEN, password: "telegram-suite-pw" }));
@@ -270,6 +276,61 @@ async function suite(r, base, db, tg) {
   r.check("in the activity log, with the commit", audit.some((e) => e.action === "project.deploy" && e.detail === "Ritorno a aaaaaaa da Telegram (@mario)"), JSON.stringify(audit.map((e) => e.detail)));
   const leaked = tg.calls.some((call) => call.method !== "getMe" && JSON.stringify(call.body).includes(TOKEN));
   r.check("the token travels only in the address, never in what is sent", !leaked);
+
+  // --- a link goes with the sessions and the credentials -----------------------------------------
+  res = await owner.call("/api/users", json("POST", { email: "ops@runpanel.test", hours: 1 }));
+  const opsId = res.body?.user?.id;
+  const ops = client(base);
+  await ops.call("/api/auth/invite", json("POST", { token: res.body?.invitePath?.split("/").pop(), password: "ops-telegram-pw-1" }));
+  const linkAs = async (account, person) => {
+    const made = await account.call("/api/account/telegram", { method: "POST" });
+    const linkCode = /start=([A-Za-z0-9_-]+)$/.exec(made.body?.url ?? "")?.[1];
+    const before = tg.sentTo(person.id).length;
+    tg.message({ from: person, chat: privateChat(person), text: `/start ${linkCode}` });
+    return /Collegato/.test((await reply(person.id, before + 1))?.text ?? "");
+  };
+  const opsLink = async () => (await ops.call("/api/account/telegram")).body?.link;
+
+  r.check("a third account links itself", await linkAs(ops, OPS));
+  res = await ops.call("/api/account/telegram", { method: "POST" });
+  const unused = /start=([A-Za-z0-9_-]+)$/.exec(res.body?.url ?? "")?.[1];
+  res = await ops.call("/api/account", json("PATCH", { currentPassword: "ops-telegram-pw-1", newPassword: "ops-telegram-pw-2" }));
+  r.check("its password changes", res.status === 200 && res.body?.signedOutOtherDevices === true, show(res));
+  r.check("and its link to the bot goes with its sessions", (await opsLink()) === null);
+  tg.message({ from: OPS, chat: privateChat(OPS), text: "/stato" });
+  said = await reply(OPS.id, 2);
+  r.check("the bot then answers «Non ti conosco»", /Non ti conosco/.test(said?.text ?? ""), JSON.stringify(said));
+  tg.message({ from: SPARE, chat: privateChat(SPARE), text: `/start ${unused}` });
+  said = await reply(SPARE.id, 1);
+  r.check("a code asked for before the change links nobody", /non vale più/.test(said?.text ?? ""), JSON.stringify(said));
+
+  r.check("linked again", await linkAs(ops, SPARE));
+  res = await ops.call("/api/sessions?others=1", { method: "DELETE" });
+  r.check("«esci da tutti» closes the other devices", res.status === 200, show(res));
+  r.check("and the link to the bot with them", (await opsLink()) === null);
+  tg.message({ from: SPARE, chat: privateChat(SPARE), text: "/stato" });
+  said = await reply(SPARE.id, 3);
+  r.check("which then answers «Non ti conosco» there too", /Non ti conosco/.test(said?.text ?? ""), JSON.stringify(said));
+
+  const totp = await import(pathToFileURL(join(repoRoot, "lib", "totp.ts")).href);
+  r.check("linked once more", await linkAs(ops, SPARE));
+  res = await ops.call("/api/auth/two-factor", json("POST", { action: "setup", password: "ops-telegram-pw-2" }));
+  const seed = typeof res.body?.secret === "string" ? totp.base32Decode(res.body.secret) : null;
+  res = await ops.call("/api/auth/two-factor", json("POST", { action: "enable", code: seed ? totp.hotp(seed, totp.totpStep(Date.now())) : "000000" }));
+  r.check("two-step sign-in turned on", res.status === 200 && res.body?.recoveryCodes?.length === 10, show(res));
+  r.check("takes the link away too", (await opsLink()) === null);
+  r.check("linked after it", await linkAs(ops, SPARE));
+  res = await owner.call(`/api/users/${opsId}/two-factor`, { method: "DELETE" });
+  r.check("whoever manages users turns it off, for a lost phone", res.status === 200, show(res));
+  r.check("and the link goes with it", (await opsLink()) === null);
+  r.check("linked a last time", await linkAs(ops, SPARE));
+  res = await owner.call(`/api/users/${opsId}`, json("PATCH", { disabled: true }));
+  r.check("the account disabled", res.status === 200, show(res));
+  res = await owner.call(`/api/users/${opsId}/telegram`);
+  r.check("is linked no more", res.status === 200 && res.body?.link === null, show(res));
+  await owner.call(`/api/users/${opsId}`, json("PATCH", { disabled: false }));
+  res = await owner.call(`/api/users/${opsId}/telegram`);
+  r.check("and enabled again, it gets no link back", res.status === 200 && res.body?.link === null, show(res));
 
   // --- who may switch it, and Telegram saying 409 --------------------------------------------------
   res = await dev.call(`/api/notifications/channels/${channel?.id}`, json("PATCH", { config: { commands: false } }));
