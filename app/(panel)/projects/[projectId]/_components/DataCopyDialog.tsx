@@ -666,6 +666,9 @@ function PreviewStep({
       ))}
 
       <p className="text-muted text-sm">{preview.estimate.text}</p>
+      {preview.estimate.bytes !== null && preview.estimate.bytes > 512 * 1024 ** 2 && (
+        <p className="text-muted text-xs">La copia legge tutta la produzione in una volta: su un database così, meglio in un&apos;ora tranquilla.</p>
+      )}
 
       <Technical>
         {family && DUMP_FLAGS[family] && (

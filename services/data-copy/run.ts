@@ -160,10 +160,12 @@ export async function startDataCopy(input: StartCopyInput): Promise<StartCopyOut
     releaseDataCopy(input.copyId);
     throw err;
   }
-  void execute(input, controller.signal).finally(() => {
-    release();
-    releaseDataCopy(input.copyId);
-  });
+  void execute(input, controller.signal)
+    .catch((err) => console.error("[data-copy] A copy ended badly:", err instanceof Error ? err.message : err))
+    .finally(() => {
+      release();
+      releaseDataCopy(input.copyId);
+    });
   return { ok: true, copyId: input.copyId };
 }
 
@@ -608,7 +610,12 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
         emit(`Non sono riuscito a riavviare l'app: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (err) {
+      // Left for the next boot, which removes every copy's folder.
+      emit(`Non sono riuscito a cancellare i file temporanei: ${err instanceof Error ? err.message : String(err)}`);
+    }
     log.flush();
     await finish(input, { failure, cancelled, phase, stats });
   }
@@ -675,7 +682,11 @@ async function finish(
  * started on half a database would do more harm than one left stopped.
  */
 export async function reconcileDataCopies(): Promise<void> {
-  fs.rmSync(copyTmpRoot(), { recursive: true, force: true });
+  try {
+    fs.rmSync(copyTmpRoot(), { recursive: true, force: true });
+  } catch (err) {
+    console.error("[data-copy] Could not remove the temporary files of interrupted copies:", err instanceof Error ? err.message : err);
+  }
   const db = await getDb();
   const running = await db.selectFrom("data_copies").selectAll().where("status", "=", "running").execute();
   for (const copy of running) {
