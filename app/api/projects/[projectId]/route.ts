@@ -21,7 +21,10 @@ import { parseRepoMove, repoLocation } from "@/services/project-repo";
 import { readAccess, reportGate, syncGate } from "@/services/access";
 import { allocateLoopbackPort } from "@/services/access-gate";
 import { restartFromLastDeployment } from "@/services/project-restart";
-import { currentRelease } from "@/services/project-releases";
+import { currentRelease, projectWorkDir } from "@/services/project-releases";
+import { normalizeRoot, watchRuleError } from "@/lib/watch-paths";
+import { resolveInside } from "@/lib/fs-safe";
+import fs from "fs";
 import { releasesSupported } from "@/lib/releases";
 import { getPreset } from "@/services/deploy-presets";
 import { queuedForProject } from "@/services/one-time-commands";
@@ -175,7 +178,20 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // «Cartella dell'app»: whether the version online has that folder, for the
+    // settings to say right after it is saved. Null without a folder set;
+    // `found` null with nothing on disk yet.
+    app_root: appRootOnDisk(project),
   });
+}
+
+function appRootOnDisk(project: ProjectsTable): { root: string; found: boolean | null } | null {
+  const root = normalizeRoot(parseContractJson(project.builder_config).repo.root);
+  if (!root) return null;
+  const base = projectWorkDir(project.slug);
+  if (!fs.existsSync(base)) return { root, found: null };
+  const inside = resolveInside(base, root);
+  return { root, found: Boolean(inside && fs.existsSync(inside) && fs.statSync(inside).isDirectory()) };
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {
@@ -353,6 +369,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       if (!parsed.success) {
         return NextResponse.json(
           { error: "Configurazione di deploy non valida", details: parsed.error.issues },
+          { status: 400 }
+        );
+      }
+      // «Cartelle osservate»: each rule a path inside the repository (lib/watch-paths.ts).
+      const watchProblem = parsed.data.repo.watch.map((line) => (line.trim() ? watchRuleError(line.trim()) : null)).find(Boolean);
+      if (watchProblem) {
+        return NextResponse.json(
+          { error: watchProblem, details: [{ path: ["builderConfig", "repo", "watch"], message: watchProblem }] },
           { status: 400 }
         );
       }

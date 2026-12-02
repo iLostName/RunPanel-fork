@@ -6,6 +6,7 @@ import { isValidTimeZone } from "@/lib/cron";
 import { supersededByDeploy } from "@/lib/ci-gate";
 import { executeDeploy } from "./deploy-pipeline";
 import { projectEvents } from "./events";
+import { BuildLogFile } from "./build-logs";
 import {
   isPanelClosing,
   lockHolder,
@@ -52,6 +53,8 @@ interface QueuedRequest {
    * moved on since.
    */
   exactCommit?: string;
+  /** Lines that open the deploy's log: why it started (the watched folders, services/auto-deploy.ts). */
+  preface?: string[];
 }
 
 export interface EnqueueResult {
@@ -241,6 +244,11 @@ async function launch(claimed: Claimed, request: QueuedRequest): Promise<string 
     await supersedeWaiting(project.id, deploymentId).catch((err) => {
       console.error(`[deploy-queue] Could not close the waiting pushes of ${project.slug}:`, err);
     });
+  }
+  if (request.preface && request.preface.length > 0) {
+    const log = new BuildLogFile(deploymentId);
+    for (const line of request.preface) log.append(line);
+    log.flush();
   }
 
   const controller = new AbortController();

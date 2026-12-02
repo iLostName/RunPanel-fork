@@ -21,6 +21,9 @@ import {
 import { cancelDeploy, enqueueDeploy } from "./deploy-queue";
 import { parseCiSettings } from "@/lib/ci-gate";
 import { startCiWait } from "./ci-gate";
+import { parseContractJson } from "@/lib/deploy-contract";
+import { compileWatch, decideByPaths } from "@/lib/watch-paths";
+import { compareWithGithub } from "./auto-deploy";
 import { giveAddress } from "./environments";
 import { processManager } from "./process-manager";
 import { insertProjectCopy } from "./project-copy";
@@ -281,6 +284,21 @@ export async function handlePullRequest(
     }
     case "deploy": {
       const record = await upsertRecord(production, pr);
+      /*
+        «Cartelle osservate» (lib/watch-paths.ts): a pull request that touches
+        none of them makes no preview, and an open one is left as it is. The
+        whole pull request counts — its head against the commit it is
+        compared with — so any status of the comparison is good. Not known,
+        it deploys, as for production.
+      */
+      const { rules } = compileWatch(parseContractJson(production.builder_config).repo.watch);
+      if (rules.length > 0) {
+        const changed = pr.baseSha
+          ? await compareWithGithub(production, pr.baseSha, decision.sha, { anyStatus: true })
+          : { unknown: "la pull request non dice da quale commit parte" };
+        const paths = decideByPaths(rules, changed);
+        if (!paths.deploy) return ignored("no watched path changed");
+      }
       const outcome = await deployPreview(production, record, decision.sha, trigger);
       if (!outcome.ok) return { status: "ignored", message: `Preview not deployed: ${outcome.error}`, summary: { ...summary, reason: outcome.error }, deploymentId: null };
       return {

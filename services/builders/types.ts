@@ -11,6 +11,12 @@ export interface BuildContext {
   startCmd?: string;
   installCmd?: string;
   packageManager?: "auto" | "npm" | "bun" | "pnpm" | "yarn";
+  /**
+   * The root of the repository when the app is built from a folder of it
+   * («Cartella dell'app»): where a workspace keeps the lockfile the app's
+   * folder does not have. Undefined when `projectDir` is the root.
+   */
+  workspaceDir?: string;
   envVars: Record<string, string>;
   onLog: (line: string) => void;
 

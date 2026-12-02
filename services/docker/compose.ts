@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { docker, dockerTry, dockerStream, lines } from "./cli";
 import { config } from "@/lib/config";
+import { resolveInside } from "@/lib/fs-safe";
 import type { ResolvedComposeConfig } from "@/lib/compose-network";
 
 /**
@@ -71,6 +72,50 @@ export interface ComposeContext {
  */
 export function composeOverridePath(slug: string): string {
   return path.join(config.dataDir, "compose", `${slug}.override.yml`);
+}
+
+/**
+ * Where a stack whose compose file lives in a subfolder of the repository
+ * («Cartella dell'app», lib/watch-paths.ts) was started from: the folder,
+ * relative to the checkout, in a file next to the override. Written by the
+ * driver's start, so stop, status and logs — which only know the slug —
+ * act on the stack that runs. No file is the checkout itself, as always.
+ */
+export function composeRootPath(slug: string): string {
+  return path.join(config.dataDir, "compose", `${slug}.root`);
+}
+
+/** Remember the folder a stack starts from; the checkout itself leaves no file. */
+export function recordComposeRoot(slug: string, checkout: string, appDir: string): void {
+  const relative = path.relative(checkout, appDir).split(path.sep).join("/");
+  const file = composeRootPath(slug);
+  try {
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, relative, "utf8");
+  } catch {
+    /* the next start writes it again; meanwhile the checkout is assumed */
+  }
+}
+
+/**
+ * The folder a project's stack was started from: the remembered subfolder
+ * when it is still inside the checkout, the checkout otherwise.
+ */
+export function composeAppDir(slug: string, checkout: string): string {
+  let relative = "";
+  try {
+    relative = fs.readFileSync(composeRootPath(slug), "utf8").trim();
+  } catch {
+    return checkout;
+  }
+  if (!relative || relative.includes("..") || relative.includes("\\") || path.isAbsolute(relative)) return checkout;
+  // Resolved for real: a link in the checkout that leads out of it is no folder of the app.
+  const dir = resolveInside(checkout, relative);
+  return dir && fs.existsSync(dir) ? dir : checkout;
 }
 
 export function composeContext(slug: string, projectDir: string): ComposeContext | null {

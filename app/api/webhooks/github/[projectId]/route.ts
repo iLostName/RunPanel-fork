@@ -231,6 +231,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     trigger: "webhook",
     commitSha: payload.head_commit?.id ?? null,
     commitMessage: payload.head_commit?.message ?? null,
+    // Its commits say which files it changed, for the watched folders.
+    push: payload,
   });
 
   const summary = {
@@ -258,6 +260,13 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (result.status === "waiting") {
     await recordDelivery("accepted", { ...summary, waiting: "ci" }, result.deploymentId);
     return NextResponse.json({ message: "Waiting for CI before deploying", deploymentId: result.deploymentId });
+  }
+
+  // The push touched none of the watched folders (lib/watch-paths.ts): the
+  // panel chose not to act, which is what `ignored` records.
+  if (result.status === "skipped") {
+    await recordDelivery("ignored", { ...summary, reason: "no watched path changed" }, result.deploymentId);
+    return NextResponse.json({ message: "No watched path changed", deploymentId: result.deploymentId });
   }
 
   await recordDelivery("accepted", summary, result.deploymentId ?? null);

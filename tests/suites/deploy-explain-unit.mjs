@@ -26,6 +26,12 @@ export async function run({ repoRoot }) {
   r.check("private repo without access, from the log", code("Build failed", "Cloning…\nremote: Repository not found.\nfatal: Authentication failed for 'https://github.com/x/y.git/'") === "repo-access");
   r.check("custom runtime without start", code("Il runtime custom richiede un comando di avvio: impostalo nelle impostazioni del progetto.") === "start-command-missing");
   r.check("missing package.json", code("Build failed", "npm error code ENOENT\nnpm error path /srv/app/package.json\nnpm error enoent Could not read package.json") === "no-package-json");
+  const folder = explainDeployError("La cartella dell'app «apps/web» non c'è nel commit abc1234: controllala in Impostazioni › Build e avvio.");
+  r.check("an app folder the commit does not have names the folder", folder.code === "app-folder-missing" && folder.title.includes("apps/web") && folder.fixes[0] === "runtime", JSON.stringify(folder));
+  r.check(
+    "and it names the field that now exists for an app in a subfolder",
+    explainDeployError("Build failed", "npm error enoent Could not read package.json").hint.includes("«Cartella dell'app»")
+  );
   r.check("out of memory beats install failure", code("Build failed", "npm error something\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory") === "out-of-memory");
   r.check("docker step failure", code("docker build failed", "#8 ERROR [build 4/6] RUN npm ci\nfailed to solve: process \"/bin/sh -c npm ci\" did not complete successfully") === "docker-build-failed");
   r.check("npm resolution failure", code("Build failed", "npm ERR! code ERESOLVE\nnpm ERR! ERESOLVE unable to resolve dependency tree") === "install-failed");
