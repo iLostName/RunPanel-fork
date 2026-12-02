@@ -392,7 +392,8 @@ async function evaluate(deploymentId: string, opts: { force?: boolean; now?: Dat
 
   // While it waited, the project may have changed under it. A preview is
   // always held at its pull request's head, which is the commit it waits for.
-  if (!preview) {
+  // «Deploy adesso» was asked by a person, after those checks: it goes.
+  if (!preview && state.outcome !== "now") {
     if (project.pinned_sha && project.pinned_sha !== row.commit_sha) {
       return close(ctx, "superseded", `Progetto fermato su ${project.pinned_sha.slice(0, 7)} durante l'attesa`);
     }
