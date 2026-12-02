@@ -1205,6 +1205,76 @@ export interface ProjectTaskRunsTable {
   repeats: number;
 }
 
+/**
+ * An epoch in milliseconds, or a byte count, stored as `bigint`: `pg` hands
+ * it back as a string, so every reader goes through `Number()`.
+ */
+type BigIntColumn = ColumnType<number | string, number, number>;
+type NullableBigIntColumn = ColumnType<number | string | null, number | null, number | null>;
+
+/** Traffic counts of a project or one of its names, per bucket — see migration 058 and `lib/traffic.ts`. */
+export interface TrafficSamplesTable {
+  project_id: string;
+  /** '' for the whole project. */
+  hostname: string;
+  /** 300000 | 3600000 | 86400000 */
+  tier: number;
+  ts: BigIntColumn;
+  requests: number;
+  pageviews: number;
+  s2xx: number;
+  s3xx: number;
+  s4xx: number;
+  s5xx: number;
+  page_served: number;
+  bots: number;
+  bytes: number;
+  /** JSON: counts per bin of `LATENCY_BINS`. */
+  latency: string | null;
+  /** The day tier only, once the day is over. */
+  visitors: number | null;
+}
+
+/** A day's most viewed pages and referring sites — see migration 058. */
+export interface TrafficTopTable {
+  project_id: string;
+  day: BigIntColumn;
+  /** `'path'` | `'referrer'` */
+  kind: string;
+  value: string;
+  hits: number;
+}
+
+/** Where the traffic reader is in a name's log — see `lib/traffic-files.ts`. */
+export interface TrafficFilesTable {
+  hostname: string;
+  project_id: string;
+  ino: NullableBigIntColumn;
+  offset: BigIntColumn;
+  prev_ino: NullableBigIntColumn;
+  prev_offset: BigIntColumn;
+  /** The first line's time: the file's identity. */
+  started_at: NullableBigIntColumn;
+  read_at: NullableBigIntColumn;
+  lag_bytes: BigIntColumn;
+  last_error: string | null;
+}
+
+/** The unique visitors of a day still open, as a HyperLogLog in base64. */
+export interface TrafficSketchesTable {
+  project_id: string;
+  hostname: string;
+  day: BigIntColumn;
+  registers: string;
+}
+
+/** When a person last reached the project: bots and the panel's own page left out. */
+export interface ProjectTrafficTable {
+  project_id: string;
+  last_request_at: NullableBigIntColumn;
+  updated_at: BigIntColumn;
+}
+
 /** An app that stopped answering its uptime check — see migration 034. */
 export interface UptimeIncidentsTable {
   id: string;
@@ -1272,6 +1342,11 @@ export interface Database {
   project_hosts: ProjectHostsTable;
   panel_hosts: PanelHostsTable;
   metric_samples: MetricSamplesTable;
+  traffic_samples: TrafficSamplesTable;
+  traffic_top: TrafficTopTable;
+  traffic_files: TrafficFilesTable;
+  traffic_sketches: TrafficSketchesTable;
+  project_traffic: ProjectTrafficTable;
   uptime_incidents: UptimeIncidentsTable;
   project_tasks: ProjectTasksTable;
   project_task_runs: ProjectTaskRunsTable;

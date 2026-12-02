@@ -205,6 +205,76 @@ export async function run({ repoRoot }) {
   r.check("a file name is only made from a valid hostname", throws(() => render.siteFileName("../../etc/x")));
   r.check("the site file is the hostname", render.siteFileName("app.esempio.it") === "app.esempio.it.conf");
 
+  // --- the traffic statistics' logs -------------------------------------------------------
+  // Off — absent or null — every block is what it was before they existed.
+  const page = { planned: false, bypassToken: null };
+  const variants = [
+    base,
+    { ...base, certificate },
+    { ...base, certificate, allow: ["192.168.1.0/24"], auth, cloudflare: true },
+    { ...base, maintenance: page },
+    { ...twin, certificate: twinCertificate, redirect: { hostname: "esempio.it", https: true } },
+  ];
+  r.check(
+    "without traffic every block is identical, byte for byte",
+    variants.every((input) => render.renderSite({ ...input, traffic: null }) === render.renderSite(input) && !render.renderSite(input).includes("access_log") && !render.renderSite(input).includes("log_format"))
+  );
+  const logged = render.renderSite({ ...base, traffic: { copyToNginxLog: false } });
+  const logFile = `${render.LOGS_DIR}/${render.accessLogFileName("app.esempio.it")}`;
+  r.check("with traffic the name declares its own format at the top", logged.split("\n")[1] === render.trafficLogFormat("app.esempio.it") && logged.split("\n")[1].startsWith("log_format runpanel_app.esempio.it escape=json '{"));
+  r.check(
+    "and logs to its file with it, buffered",
+    logged.includes(`    access_log ${logFile} runpanel_app.esempio.it buffer=32k flush=${render.TRAFFIC_LOG_FLUSH};`)
+  );
+  r.check("without a certificate, on the port 80 that serves the app", logged.match(/access_log /g)?.length === 1 && logged.indexOf("access_log") < logged.indexOf("proxy_pass"));
+  r.check("adding the logs changes nothing else", logged.replace(/^log_format .*\n\n/m, "").replace(/^ {4}access_log .*\n\n/m, "") === plain, "the block differs beyond the two log lines");
+  const loggedTls = render.renderSite({ ...base, certificate, traffic: { copyToNginxLog: false } });
+  const [logged80, logged443] = loggedTls.split("\nserver {").slice(1);
+  r.check("with a certificate, only on 443", !logged80.includes("access_log") && logged443?.includes(`access_log ${logFile} `));
+  const copied = render.renderSite({ ...base, certificate, traffic: { copyToNginxLog: true } });
+  r.check("the expert copy keeps a line in nginx's own log", copied.includes(`    access_log ${render.NGINX_ACCESS_LOG} combined;`) && !loggedTls.includes(render.NGINX_ACCESS_LOG));
+  const twinLogged = render.renderSite({ ...twin, certificate: twinCertificate, redirect: { hostname: "esempio.it", https: true }, traffic: { copyToNginxLog: true } });
+  r.check("a twin that only redirects logs as before", twinLogged === twinTls);
+  const formats = ["app.esempio.it", "www.esempio.it", "esempio.it", "a-b.esempio.it"].map((name) => render.logFormatName(name));
+  r.check("every name has a format name of its own", new Set(formats).size === formats.length);
+  r.check("the logs live outside the swapped sites, in the proxy's directory", render.LOGS_DIR.startsWith(`${render.PROXY_ROOT}/`) && !render.LOGS_DIR.startsWith(render.SITES_DIR) && logFile.startsWith(`${render.LOGS_DIR}/`));
+  r.check("the log file is never a .conf the include would read", !render.accessLogFileName("app.esempio.it").endsWith(".conf"));
+  r.check("a log file is only made from a valid hostname", throws(() => render.accessLogFileName("../x")) && throws(() => render.logFormatName("a b")));
+
+  // What nginx would write with that format, read back by the collector's parser.
+  const traffic = await import(pathToFileURL(join(repoRoot, "lib", "traffic.ts")).href);
+  const sample = {
+    msec: "1764681234.123",
+    request_method: "GET",
+    request_uri: "/a?b=1",
+    status: "200",
+    bytes_sent: "321",
+    upstream_response_time: "0.020",
+    sent_http_content_type: "text/html",
+    [`sent_http_${render.MAINTENANCE_HEADER.toLowerCase().replace(/-/g, "_")}`]: "",
+    http_referer: "https://altro.it/x",
+    http_user_agent: 'agente "con" virgolette',
+    remote_addr: "198.51.100.4",
+  };
+  const template = render.trafficLogFormat("app.esempio.it").match(/'(.*)'/)[1];
+  const written = template.replace(/\$([a-z_]+)/g, (_, name) => JSON.stringify(sample[name] ?? "").slice(1, -1));
+  const read = traffic.parseLine(written);
+  r.check(
+    "the collector reads every field of the format",
+    read?.at === 1764681234123 && read.status === 200 && read.bytes === 321 && read.upstreamMs === 20 && read.uri === "/a?b=1" && read.agent === 'agente "con" virgolette' && read.pageServed === false,
+    written
+  );
+  r.check("the maintenance page's header is the one the format reads", template.includes(`$sent_http_${render.MAINTENANCE_HEADER.toLowerCase().replace(/-/g, "_")}`));
+
+  r.check("JSON logs need nginx 1.11.8", render.jsonLogSupported("nginx version: nginx/1.11.8") && !render.jsonLogSupported("nginx version: nginx/1.11.7") && !render.jsonLogSupported("nginx/1.10.3"));
+  r.check("every recent nginx has them", render.jsonLogSupported("nginx version: nginx/1.24.0 (Ubuntu)") && render.jsonLogSupported("nginx/1.27.3") && render.jsonLogSupported("nginx/2.0.0"));
+  r.check("an unreadable version has none", !render.jsonLogSupported(null) && !render.jsonLogSupported("boh"));
+  const selinux = `nginx: [emerg] open() "${logFile}" failed (13: Permission denied)\nnginx: configuration file /etc/nginx/nginx.conf test failed`;
+  r.check("a refused log file is the logs' fault", render.logPathBlamed(selinux));
+  r.check("which blames no name, so it would stop every apply", render.blamedNames(selinux).blocks.length === 0 && render.blamedNames(selinux).certificates.length === 0);
+  r.check("a warning about the logs fails nothing", !render.logPathBlamed(`nginx: [warn] something about ${logFile}`));
+  r.check("a broken block is not the logs' fault", !render.logPathBlamed(`nginx: [emerg] unknown directive "x" in ${render.SITES_DIR}/app.esempio.it.conf:3`));
+
   // --- the panel's own name ------------------------------------------------------------------
   // In front of the panel itself, so a mistake here is the owner's way in: every
   // directive the project page's live events, an upload or the sign-in depend

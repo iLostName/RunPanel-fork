@@ -138,6 +138,14 @@ export async function register() {
 
   if (env.disableSchedulers) {
     console.log("[RunPanel] Timer di fondo disattivati (RUNPANEL_DISABLE_SCHEDULERS)");
+    // The traffic suite's stand-in for nginx: a directory of logs it writes,
+    // read like the real ones. Never set outside the suite, and fenced off
+    // in a production build (lib/traffic.ts).
+    const { trafficTestDir } = await import("./services/traffic/settings");
+    if (trafficTestDir()) {
+      const { startTrafficCollector } = await import("./services/traffic/collector");
+      startTrafficCollector();
+    }
     return;
   }
 
@@ -167,6 +175,12 @@ export async function register() {
     console.error("[proxy] Reconcile failed:", err instanceof Error ? err.message : err);
   });
   startProxyRenewal();
+
+  // The traffic statistics: the logs nginx writes for each name, read every
+  // fifteen seconds once they are turned on in Domains. Off, a look at an
+  // empty directory.
+  const { startTrafficCollector } = await import("./services/traffic/collector");
+  startTrafficCollector();
 
   // Housekeeping on a timer, in addition to the per-project sweep after each
   // deploy: a project deleted while Docker was unreachable leaves resources
