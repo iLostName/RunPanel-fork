@@ -35,7 +35,7 @@ Three steps, and the project is created only at the end: source (GitHub, or a ZI
 ## The project page
 
 - It opens on **Panoramica** (overview): the state in one sentence and the next thing to do, the last deploy, resources and charts, uptime, addresses, linked databases.
-- Tabs **Traffico** (traffic, for projects with a port, see below), **Deploy** (with **Ripristina** on earlier versions and **Annulla** on the deploy in progress), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
+- Tabs **Traffico** (traffic, for projects with a port, see below), **Deploy** (with **Ripristina** on earlier versions and **Annulla** on the deploy in progress), **Log**, **Errori** (the app's errors, see below), **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
 - **Notes, new**: a list of things to fix and to add for every project, each with where it stands. An AI assistant connected over MCP reads it and does it in the code: in Claude Code, `/mcp__runpanel__appunti` in the project's folder is enough. Each note goes to **In corso** (in progress), then to **Fatto** (done) with what was changed, or to **Serve una risposta** (needs an answer) with a question. See [Notes](mcp.md#notes).
 - Settings have a side menu (Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa) and a single save bar. The old "Aggiungi al progetto › App" path is gone: the source is changed from **Impostazioni › Sorgente**.
 - A failed deploy states its cause and the fix in words; for Docker projects, when the new version does not answer, the previous one comes back online by itself. Native projects can turn it on, see below.
@@ -84,6 +84,10 @@ The **GitHub** page connects several accounts (personal, work, an organisation's
 ## The database page
 
 The same header as the project page and tabs Panoramica, Connessione, Console, **Dati** (data), Database interni, Backup, Impostazioni. **Dati** shows tables and rows (PostgreSQL, MySQL), keys (Redis) and documents (MongoDB), and runs queries: always read-only, with a row and a time limit, and every read goes to the activity log. On creation the panel proposes the name and a free port. The Nginx, Apache and Caddy cards, which did nothing, are gone.
+
+## App errors
+
+**App errors, new**, off by default: an app sends its errors to the panel with the Sentry SDK it already uses (Node, Python, the browser…), and they show in the project's **Errori** tab, grouped, with the stack, what happened just before, the request and the deploy they appeared with — no outside service, everything stays on the server. **Attiva la raccolta** (switch on collecting) turns it on; **Passa SENTRY_DSN all'app** (hand SENTRY_DSN to the app), off by default, gives the app `SENTRY_DSN`, `SENTRY_RELEASE` and `SENTRY_ENVIRONMENT` from its next deploy or restart, so `Sentry.init()` is enough, and a `SENTRY_DSN` of your own always wins. **Risolvi**, **Ignora**, **Riapri**; a resolved error that comes back becomes a **Regressione** with one notification, like a new error, for production only. **Crea un appunto** turns an error into a note for the AI assistant. Cookies, authentication headers, IP addresses, emails, passwords, tokens and the project's variable values are removed before anything is written. See [App errors](operations.md#app-errors).
 
 ## README badges and the «Deploy su RunPanel» link
 

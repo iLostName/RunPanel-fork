@@ -35,7 +35,7 @@ Tre passi, e il progetto viene creato solo alla fine: sorgente (GitHub o ZIP tra
 ## La pagina del progetto
 
 - Si apre sulla **Panoramica**: lo stato in una frase e la prossima cosa da fare, l'ultimo deploy, risorse e grafici, uptime, indirizzi, database collegati.
-- Schede **Traffico** (per i progetti con una porta, vedi sotto), **Deploy** (con **Ripristina** sulle versioni precedenti e **Annulla** sul deploy in corso), **Log**, **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
+- Schede **Traffico** (per i progetti con una porta, vedi sotto), **Deploy** (con **Ripristina** sulle versioni precedenti e **Annulla** sul deploy in corso), **Log**, **Errori** (gli errori dell'app, vedi sotto), **Variabili**, **Appunti**, **File**, **Terminale**, **Impostazioni**.
 - **Appunti, novità**: una lista di cose da sistemare e da aggiungere per ogni progetto, con lo stato di ciascuna. Un assistente AI collegato via MCP la legge e la fa nel codice: in Claude Code basta `/mcp__runpanel__appunti` nella cartella del progetto. Ogni appunto passa a **In corso**, poi a **Fatto** con cosa è stato cambiato, o a **Serve una risposta** con una domanda. Vedi [Appunti](mcp.md#appunti).
 - Le impostazioni hanno un menu laterale (Generale, Sorgente, Build e avvio, Indirizzi, Manutenzione, Rete, Risorse, Automazioni, Backup, Avanzate, Permessi, Zona pericolosa) e una sola barra per salvare. Il vecchio passaggio «Aggiungi al progetto › App» non c'è più: la sorgente si cambia da **Impostazioni › Sorgente**.
 - Un deploy fallito dice la causa in parole e il rimedio; per i progetti Docker, se la nuova versione non risponde, torna online da sola quella precedente. Per i progetti nativi si può accendere, vedi sotto.
@@ -84,6 +84,10 @@ La pagina **GitHub** collega più account (personale, di lavoro, di un'organizza
 ## La pagina del database
 
 Stesso header della pagina progetto e schede Panoramica, Connessione, Console, **Dati**, Database interni, Backup, Impostazioni. In **Dati** si guardano tabelle e righe (PostgreSQL, MySQL), chiavi (Redis) e documenti (MongoDB), e si scrivono query: sempre in sola lettura, con un limite di righe e di tempo, e ogni lettura finisce nel registro attività. Alla creazione nome e porta libera vengono proposti dal pannello. Le card Nginx, Apache e Caddy, che non facevano niente, sono state tolte.
+
+## Errori delle app
+
+**Errori delle app, novità**, spenti di serie: un'app manda i suoi errori al pannello con l'SDK di Sentry che usa già (Node, Python, il browser…) e li trovi nella scheda **Errori** del progetto, raggruppati, con lo stack, quello che è successo prima, la richiesta e il deploy con cui sono comparsi — senza servizi esterni, tutto resta sul server. **Attiva la raccolta** la accende; **Passa SENTRY_DSN all'app**, spento di serie, dà all'app `SENTRY_DSN`, `SENTRY_RELEASE` e `SENTRY_ENVIRONMENT` dal prossimo deploy o riavvio, così basta `Sentry.init()`, e una `SENTRY_DSN` tua vince sempre. **Risolvi**, **Ignora**, **Riapri**; un errore risolto che torna diventa **Regressione** con una sola notifica, come un errore nuovo, solo per la produzione. **Crea un appunto** trasforma un errore in un appunto per l'assistente AI. Cookie, intestazioni di accesso, IP, email, password, token e valori delle variabili del progetto vengono tolti prima di salvare. Vedi [Errori delle app](operations.md#errori-delle-app).
 
 ## Badge per il README e link «Deploy su RunPanel»
 
