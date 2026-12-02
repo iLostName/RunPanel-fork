@@ -1,6 +1,9 @@
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { client, createReporter, startServer, SETUP_TOKEN } from "../harness.mjs";
 
 /**
@@ -438,6 +441,166 @@ export async function run({ base, repoRoot }) {
       pushed = Boolean(res.body.access?.permissions?.includes("storage"));
     }
     r.check("the node pushes the edit to the panel by itself", pushed, JSON.stringify(res.body.access));
+
+    // --- API tokens: the token forward ----------------------------------------------------
+    // `runpanel --server` reaches another server through /api/cluster/forward,
+    // on the panel the token belongs to: inside the proxy, which applies the
+    // read-only limit on the method; the paths MCP refuses refused; bodies
+    // stopped at 10 MB. /api/nodes stays the browser's and never takes a token.
+    await a.call("/api/api-tokens", { method: "PATCH", body: JSON.stringify({ enabled: true }) });
+    const mint = async (name, access) =>
+      (await a.call("/api/api-tokens", { method: "POST", body: JSON.stringify({ name, access, expiresInDays: 30 }) })).body;
+    const fullToken = (await mint("Riga di comando", "full"))?.token;
+    const readToken = (await mint("Lettura", "read"))?.token;
+    const withToken = (token, path, init = {}) => fetch(`${base}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } });
+    const putJson = (vars, headers = {}) => ({ method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ vars }) });
+    const forward = `/api/cluster/forward/${memberB.id}`;
+
+    let reply = await withToken(fullToken, `${forward}/projects/${projectId}`);
+    r.check("a token reads a project of B through the forward", reply.status === 200 && (await reply.json()).id === projectId, String(reply.status));
+    reply = await withToken(fullToken, `/api/nodes/${memberB.id}/projects`);
+    r.check("the browser's forward still takes no token", reply.status === 401, String(reply.status));
+
+    const envOnB = `${forward}/projects/${projectId}/env`;
+    reply = await withToken(fullToken, envOnB, putJson([{ key: "SU_B", value: "segreto-di-b" }]));
+    r.check("a full token writes on B", reply.status === 200, String(reply.status));
+    reply = await withToken(readToken, envOnB, putJson([]));
+    r.check("a read-only token does not: refused on the method before anything is forwarded", reply.status === 403 && (await reply.json()).error === "Questo token è in sola lettura", String(reply.status));
+    reply = await withToken(readToken, `${envOnB}?reveal=true`);
+    const etagOnB = reply.headers.get("etag");
+    const varsOnB = await reply.json().catch(() => null);
+    r.check(
+      "it reads, with B's revision and reveal header passed back",
+      reply.status === 200 && /^"/.test(etagOnB ?? "") && reply.headers.get("x-runpanel-revealed") === "1" && Array.isArray(varsOnB) && varsOnB.some((v) => v.value === "segreto-di-b"),
+      `${reply.status} ${etagOnB}`
+    );
+    reply = await withToken(fullToken, envOnB, putJson([], { "if-match": '"stale"' }));
+    r.check("If-Match reaches B: a stale one is a 412", reply.status === 412, String(reply.status));
+    reply = await withToken(fullToken, envOnB, putJson([{ key: "SU_B", value: "segreto-di-b" }, { key: "ALTRA", value: "1" }], { "if-match": etagOnB }));
+    r.check("the current one saves", reply.status === 200 && reply.headers.get("etag") !== null, String(reply.status));
+
+    res = await a.call(`/api/nodes/${memberB.id}/audit?action=project.env.reveal`);
+    const revealsOnB = res.body?.entries ?? [];
+    r.check(
+      "B records the values a token read in clear through the forward, naming the token",
+      revealsOnB.some((e) => e.scopeId === projectId && /Lettura \(owner@cluster\.test\), da un altro server del cluster/.test(e.detail ?? "")) && !JSON.stringify(revealsOnB).includes("segreto-di-b"),
+      JSON.stringify(revealsOnB).slice(0, 300)
+    );
+
+    // What only a browser may do stays so on another server: through the
+    // forward and through MCP's `server`, never through a token.
+    reply = await withToken(fullToken, `${forward}/users/${opsId}/two-factor`, { method: "DELETE" });
+    r.check("the forward refuses a token another user's two-step sign-in", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    reply = await withToken(fullToken, `${forward}/account/telegram`, { method: "POST" });
+    r.check("the link to the Telegram bot", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    reply = await withToken(fullToken, `${forward}/projects/${projectId}?permanent=1&confirm=non-il-suo-nome`, { method: "DELETE" });
+    r.check("and deleting for good", reply.status === 403 && (await reply.json()).code === "browser_only", String(reply.status));
+    res = await a.call(`/api/nodes/${memberB.id}/users/${opsId}/two-factor`, { method: "DELETE" });
+    r.check("while a browser still reaches it through /api/nodes", res.status === 409, `${res.status} ${JSON.stringify(res.body)}`);
+    res = await a.call(`/api/nodes/${memberB.id}/account/telegram`, { method: "POST" });
+    r.check("the Telegram link too (no bot listens on B)", res.status === 409, `${res.status} ${JSON.stringify(res.body)}`);
+    const tool = async (name, args) => {
+      const answer = await withToken(fullToken, "/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      });
+      const body = await answer.json().catch(() => ({}));
+      return body.result?.content?.[0]?.text ?? JSON.stringify(body);
+    };
+    let said = await tool("api_request", { method: "DELETE", path: `/api/users/${opsId}/two-factor`, server: memberB.id });
+    r.check("MCP's server refuses it the same", said.startsWith("HTTP 403") && said.includes("browser_only"), said.slice(0, 200));
+    said = await tool("api_request", { method: "POST", path: "/api/account/telegram", server: memberB.id });
+    r.check("and the Telegram link", said.startsWith("HTTP 403") && said.includes("browser_only"), said.slice(0, 200));
+
+    // MCP on B: reading to merge, inside the panel, is no reveal; reading for the assistant is.
+    const revealsOnBCount = async () => ((await a.call(`/api/nodes/${memberB.id}/audit?action=project.env.reveal&limit=200`)).body?.entries ?? []).length;
+    const beforeMcp = await revealsOnBCount();
+    said = await tool("set_project_env", { projectId, set: { DA_MCP: "1" }, server: memberB.id });
+    r.check("set_project_env saves on B", said.startsWith("HTTP 200"), said.slice(0, 200));
+    r.check("its read to merge is no reveal on B", (await revealsOnBCount()) === beforeMcp);
+    said = await tool("get_project_env", { projectId, reveal: true, server: memberB.id });
+    r.check("get_project_env with reveal on B is", said.startsWith("HTTP 200") && said.includes("segreto-di-b") && (await revealsOnBCount()) === beforeMcp + 1, said.slice(0, 200));
+
+    for (const [label, path] of [
+      ["the token routes", "api-tokens"],
+      ["itself", `cluster/forward/${selfA.id}/projects`],
+      ["the browser's forward", `nodes/${selfA.id}/projects`],
+      ["the calls between servers", "cluster/ping"],
+      ["a database's rows", "services/x/browse"],
+    ]) {
+      reply = await withToken(fullToken, `${forward}/${path}`);
+      r.check(`the forward refuses ${label}, as MCP does`, reply.status === 403, String(reply.status));
+    }
+    reply = await withToken(fullToken, `${forward}/projects%2F..%2Fapi-tokens`);
+    r.check("nor behind an encoded slash", reply.status === 400 || reply.status === 403 || reply.status === 404, String(reply.status));
+    reply = await withToken(fullToken, `/api/cluster/forward/${selfA.id}/projects`);
+    r.check("this server is the local API", reply.status === 400, String(reply.status));
+    reply = await withToken(fullToken, "/api/cluster/forward/no-such-member/projects");
+    r.check("an unknown server is a 404", reply.status === 404, String(reply.status));
+    reply = await withToken(fullToken, `${forward}/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(10 * 1024 * 1024 + 16) });
+    r.check("a body over 10 MB is a 413, not half a body", reply.status === 413, String(reply.status));
+
+    // The command line through it, as a CI job runs it.
+    const work = mkdtempSync(join(tmpdir(), "runpanel-cluster-cli-"));
+    try {
+      const cli = (args, env = {}, input = undefined) =>
+        spawnSync(process.execPath, [join(repoRoot, "cli", "runpanel.mjs"), ...args], {
+          cwd: work,
+          env: { ...process.env, RUNPANEL_URL: base, RUNPANEL_TOKEN: fullToken, RUNPANEL_CONFIG: join(work, "config.json"), NO_COLOR: "1", ...env },
+          input,
+          encoding: "utf8",
+          timeout: 60_000,
+        });
+      const said = (run) => `exit ${run.status}; ${(run.stderr || run.stdout || "").trim().split("\n").slice(-3).join(" | ")}`;
+      let run = cli(["projects", "--json"]);
+      let listing = null;
+      try {
+        listing = JSON.parse(run.stdout);
+      } catch {
+        listing = null;
+      }
+      r.check("runpanel projects lists every server's", run.status === 0 && listing?.items?.some((p) => p.id === projectId && p.memberId === memberB.id), said(run));
+      run = cli(["status", "rinominato", "--server", "nodo-b"]);
+      r.check("runpanel --server reaches B", run.status === 0 && /Rinominato · nodo-b/.test(run.stdout), said(run));
+      run = cli(["env", "pull", "Rinominato", "b.env"]);
+      const pulledOnB = existsSync(join(work, "b.env")) ? readFileSync(join(work, "b.env"), "utf8") : "";
+      r.check("runpanel env pull from B", run.status === 0 && /SU_B=segreto-di-b/.test(pulledOnB) && / su nodo-b/.test(pulledOnB), said(run));
+      run = cli(["env", "push", "Rinominato", "b.env", "--yes"]);
+      r.check("and push back through the forward, with B's revision", run.status === 0 && /Niente da cambiare/.test(run.stderr), said(run));
+      run = cli(["deploy", "Rinominato"], { RUNPANEL_TOKEN: readToken });
+      r.check("a read-only token cannot deploy through it either", run.status === 1 && /sola lettura/.test(run.stderr), said(run));
+      run = cli(["login", serverB.base, "--token-stdin"], { RUNPANEL_URL: "", RUNPANEL_TOKEN: "" }, `${fullToken}\n`);
+      r.check("runpanel login on a node says to use the panel that manages it", run.status === 1 && /nodo del cluster/.test(run.stderr) && run.stderr.includes(base), said(run));
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+
+    // A stream through the forward ends when its token does, as a local one would.
+    const leaving = await mint("Da revocare", "full");
+    const tokenStream = await withToken(leaving.token, `${forward}/projects/${projectId}/stream`, { headers: { accept: "text/event-stream" } });
+    let frames = "";
+    let ended = false;
+    if (tokenStream.ok && tokenStream.body) {
+      const reader = tokenStream.body.getReader();
+      const readFor = async (ms) => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          const next = await Promise.race([reader.read().catch(() => ({ done: true })), new Promise((resolve) => setTimeout(() => resolve(null), deadline - Date.now()))]);
+          if (next === null) return false;
+          if (next.done) return true;
+          frames += Buffer.from(next.value).toString("utf8");
+          if (frames.includes('"type":"ready"') && ms === 5000) return false;
+        }
+        return false;
+      };
+      await readFor(5000);
+      await a.call(`/api/api-tokens?id=${encodeURIComponent(leaving.id)}`, { method: "DELETE" });
+      ended = await readFor(8000);
+      await reader.cancel().catch(() => undefined);
+    }
+    r.check("a token's stream through the forward is relayed", tokenStream.status === 200 && frames.includes('"type":"ready"'), `${tokenStream.status} ${frames.slice(0, 120)}`);
+    r.check("and closes once the token is revoked", ended);
 
     // --- what only a panel may call -----------------------------------------------------
     // `/api/nodes` signs whatever path it is given. A forwarded call carries a user,

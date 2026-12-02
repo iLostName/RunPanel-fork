@@ -48,7 +48,7 @@ The project's token has to read the CI: *Checks* and *Commit statuses* read perm
 
 Expert mode only: **Solo questi controlli** (only these checks: one name per line; empty, all of them — for optional checks that often fail), **Anche per le anteprime** (previews too: a push to a pull request waits for its CI before the preview is updated; the `runpanel/preview` status stays "In attesa della CI") and, on each waiting row, the list of checks with their state.
 
-From the project's **Altro** menu, **Deploy quando la CI è verde** (deploy when the CI is green) makes a manual deploy wait too: the head of the branch (or the commit the project is pinned to) waits for its checks like a push, and the outcome arrives as a notification. Staging copies the choice from production when it is created; **Promuovi** (promote) does not wait.
+From the project's **Altro** menu, **Deploy quando la CI è verde** (deploy when the CI is green) makes a manual deploy wait too: the head of the branch (or the commit the project is pinned to) waits for its checks like a push, and the outcome arrives as a notification. Staging copies the choice from production when it is created; **Promuovi** (promote) does not wait. From a terminal or a CI job: `runpanel deploy <project> --wait-ci --wait`, which exits 1 with the reason when the CI is red (see [Command line](mcp.md#command-line)).
 
 ## Watched folders
 

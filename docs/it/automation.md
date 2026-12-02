@@ -48,7 +48,7 @@ Il token del progetto deve leggere la CI: permesso *Checks* e *Commit statuses* 
 
 Solo in modalità esperto: **Solo questi controlli** (un nome per riga; vuoto, tutti — per i controlli facoltativi che falliscono spesso), **Anche per le anteprime** (il push su una pull request aspetta la sua CI prima di aggiornare l'anteprima; lo stato `runpanel/preview` resta «In attesa della CI») e, su ogni riga in attesa, l'elenco dei controlli con il loro stato.
 
-Dal menu **Altro** del progetto, **Deploy quando la CI è verde** fa aspettare anche un deploy a mano: la testa del branch (o il commit su cui il progetto è fermo) aspetta i suoi controlli come un push, e l'esito arriva come notifica. Lo staging copia la scelta dalla produzione quando viene creato; **Promuovi** non aspetta.
+Dal menu **Altro** del progetto, **Deploy quando la CI è verde** fa aspettare anche un deploy a mano: la testa del branch (o il commit su cui il progetto è fermo) aspetta i suoi controlli come un push, e l'esito arriva come notifica. Lo staging copia la scelta dalla produzione quando viene creato; **Promuovi** non aspetta. Dal terminale o da una CI: `runpanel deploy <progetto> --wait-ci --wait`, che esce con 1 e il motivo se la CI è rossa (vedi [Riga di comando](mcp.md#riga-di-comando)).
 
 ## Cartelle osservate
 

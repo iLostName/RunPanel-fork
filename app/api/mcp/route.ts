@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requireUser } from "@/lib/auth-guard";
 import { apiTokensEnabled } from "@/lib/api-tokens";
+import { actorLabel } from "@/services/actor-label";
 import { handleMessage, rpcError, type McpContext } from "@/services/mcp/server";
 
 /**
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
       userId: ctx.session.user.id,
       authorization: request.headers.get("authorization"),
       cookie: request.headers.get("cookie"),
+      viaToken: ctx.session.apiToken ? await actorLabel(ctx.session) : null,
     },
     readOnly: ctx.session.apiToken?.access === "read",
   };

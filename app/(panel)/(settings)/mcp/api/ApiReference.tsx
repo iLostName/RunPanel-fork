@@ -36,6 +36,7 @@ const AREA_LABEL: Record<string, string> = {
   audit: "Registro attività",
   autostart: "Avvio automatico",
   backups: "Backup",
+  cli: "Riga di comando",
   cluster: "Server collegati",
   deployments: "Deploy",
   diagnostics: "Diagnostica",

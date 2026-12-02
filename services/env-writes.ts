@@ -5,6 +5,7 @@ import { encrypt, tryDecrypt } from "@/lib/crypto";
 import { generateId } from "@/lib/utils";
 import type { Principal } from "@/lib/authz";
 import { findCycle, parseValue, type EnvPair } from "@/lib/env-refs";
+import { ENV_CHANGED_MESSAGE, envRevision, ifMatchAllows } from "@/lib/env-revision";
 import {
   HISTORY_PURPOSE,
   decodeSnapshot,
@@ -62,6 +63,20 @@ export interface WriteMeta {
   reason: VersionReason;
   /** For a restore: the number of the version it puts back. */
   restoredFrom?: number | null;
+  /**
+   * The client's `If-Match` (lib/env-revision.ts): the list it read must be the
+   * one this write replaces, or nothing is written (`EnvChangedError`).
+   * Absent, a write is what it always was.
+   */
+  ifMatch?: "*" | readonly string[];
+}
+
+/** The list moved since the client read it: the write it asked for is not made. */
+export class EnvChangedError extends Error {
+  constructor() {
+    super(ENV_CHANGED_MESSAGE);
+    this.name = "EnvChangedError";
+  }
 }
 
 export interface WriteResult {
@@ -144,6 +159,32 @@ function openInput(input: EnvInput): HistoryEntry {
 /** An owner's list as it is stored now, values decrypted where this panel can. */
 export async function loadEntries(owner: EnvOwner): Promise<HistoryEntry[]> {
   return (await readRows(await getDb(), owner)).map(entryOf);
+}
+
+/** The newest version of a list, read with `db`: see `latestVersion` in services/env-history.ts. */
+export async function latestVersionIn(db: Db, owner: EnvOwner): Promise<{ id: string; seq: number } | null> {
+  const row = await db
+    .selectFrom("env_versions")
+    .select(["id", "seq"])
+    .where(ownerFilter(owner))
+    .orderBy("seq", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row ? { id: row.id, seq: Number(row.seq) } : null;
+}
+
+/**
+ * A list's revision, the `ETag` of its `GET` (lib/env-revision.ts), read with
+ * `db` — inside a write's transaction, the list that write is about to replace.
+ *
+ * The version first, the rows after: a write landing between the two then
+ * leaves a revision older than the rows read, which only costs the client a
+ * 412 and a fresh read. The other order could pair rows from before a write
+ * with the version that write recorded, and let a stale list through.
+ */
+export async function listRevision(db: Db, owner: EnvOwner): Promise<string> {
+  const latest = await latestVersionIn(db, owner);
+  return envRevision(latest, await readRows(db, owner));
 }
 
 // --- versions ----------------------------------------------------------------------
@@ -230,6 +271,11 @@ export async function replaceVars(db: Db, owner: EnvOwner, vars: readonly EnvInp
   const write = async (trx: Db): Promise<WriteResult> => {
     const now = nowIso();
     await lockOwner(trx, owner, now);
+    // After the lock, so a save running at the same time is either all before
+    // this check or all after it.
+    if (meta.ifMatch !== undefined && !ifMatchAllows(meta.ifMatch, await listRevision(trx, owner))) {
+      throw new EnvChangedError();
+    }
     const before = (await readRows(trx, owner)).map(entryOf);
     const after = vars.map(openInput);
     await writeRows(
@@ -285,6 +331,8 @@ export interface SaveInput {
   vars: readonly EnvInput[];
   reason: "edit" | "restore";
   restoredFrom?: number;
+  /** See `WriteMeta.ifMatch`: a 412 when the list moved since the client read it. */
+  ifMatch?: "*" | readonly string[];
 }
 
 const refuse = (status: number, body: Record<string, unknown>): SaveOutcome => ({ ok: false, response: NextResponse.json(body, { status }) });
@@ -330,11 +378,18 @@ export async function saveProjectVars(input: SaveInput & { projectId: string }):
   });
   if (issues.length > 0) return refuseIssues(issues);
 
-  const written = await replaceVars(db, { scope: "project", projectId: input.projectId }, input.vars, {
-    actor: input.actor,
-    reason: input.reason,
-    restoredFrom: input.restoredFrom,
-  });
+  let written: WriteResult;
+  try {
+    written = await replaceVars(db, { scope: "project", projectId: input.projectId }, input.vars, {
+      actor: input.actor,
+      reason: input.reason,
+      restoredFrom: input.restoredFrom,
+      ifMatch: input.ifMatch,
+    });
+  } catch (err) {
+    if (err instanceof EnvChangedError) return refuse(412, { error: err.message, code: "env_changed" });
+    throw err;
+  }
   return { ok: true, ...written, changed: written.version !== null };
 }
 

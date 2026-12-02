@@ -148,6 +148,10 @@ Avvisi via email, Telegram, Discord, Slack, ntfy o webhook firmato: per ogni can
 
 **Il bot Telegram risponde, novità** (spento di serie): con **Comandi e bottoni** acceso nel canale Telegram, il bot mette gli stessi bottoni sotto gli avvisi e risponde in privato a `/stato`, `/log`, `/deploy` e `/riavvia`, dopo una conferma dove serve e sempre con i permessi di chi scrive. Ognuno collega il proprio account da **Account › Telegram**, con un link o un QR; a chi non è collegato il bot dice solo «Non ti conosco». Il pannello ascolta con il long polling, quindi non serve un indirizzo pubblico; un canale per server, e un bot diverso per ogni server del cluster. Vedi [Il bot Telegram](notifications.md#il-bot-telegram-comandi-e-bottoni).
 
+## Riga di comando
+
+**runpanel, novità**: il pannello dal terminale e dalla CI. Si installa con un comando da **Impostazioni › AI e API › Riga di comando** (macOS, Linux e Windows, con Node o Bun), e `runpanel login` chiede un token senza mostrarlo. `runpanel deploy negozio --wait` segue il deploy dal vivo ed esce con 0 se riesce e con 1 se fallisce, con la causa; `--wait-ci` aspetta prima la CI verde. `runpanel logs negozio -f` segue il log dell'app, `runpanel projects` e `status` mostrano progetti e server di tutto il cluster. `runpanel env pull` scrive le variabili in un `.env` leggibile solo da te, `env push` le rimanda mostrando cosa cambia e si ferma se nel frattempo qualcuno le ha cambiate dal pannello. In CI bastano `RUNPANEL_URL` e `RUNPANEL_TOKEN`. I valori delle variabili letti in chiaro con un token ora finiscono nel registro attività. Vedi [Riga di comando](mcp.md#riga-di-comando).
+
 ## Account e sicurezza
 
 - **Verifica in due passaggi** con app di autenticazione e codici di recupero, «ricorda questo dispositivo», sessioni visibili e chiudibili.

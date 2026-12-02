@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isBrowserSession } from "@/lib/auth";
 import { isDenied, requireUser } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { consumeRateLimit } from "@/lib/rate-limit";
@@ -43,8 +44,10 @@ export async function GET() {
 export async function POST() {
   const ctx = await requireUser();
   if (isDenied(ctx)) return ctx;
-  if (ctx.session.apiToken) {
-    return NextResponse.json({ error: "Si collega dal pannello, non con un token" }, { status: 403 });
+  // A person at a browser, here or on the panel that forwarded the call
+  // (lib/auth.ts): never a token, here or through another server.
+  if (!isBrowserSession(ctx.session)) {
+    return NextResponse.json({ error: "Si collega dal pannello, non con un token", code: "browser_only" }, { status: 403 });
   }
   const channel = await botChannel();
   const botUsername = channel && typeof channel.config.botUsername === "string" ? channel.config.botUsername : null;

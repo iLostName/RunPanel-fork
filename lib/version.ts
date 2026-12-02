@@ -29,6 +29,27 @@ export function panelVersion(): string {
   return cached;
 }
 
+let buildIdRead: Promise<string | null> | null = null;
+
+/**
+ * The id `next build` gave the build that is running: opaque, new with every
+ * build and the same across restarts of one. What a file the panel hands to
+ * anyone says about it instead of the version — the service worker, the
+ * command line — since a scanner learns nothing from it.
+ *
+ * Null outside a build directory we know. Read once per process: the build
+ * cannot change under a running server, and a self-update restarts it.
+ * `RUNPANEL_DIST_DIR` as in next.config.ts.
+ */
+export function buildId(): Promise<string | null> {
+  return (buildIdRead ??= fs.promises
+    .readFile(path.join(process.cwd(), process.env.RUNPANEL_DIST_DIR || ".next", "BUILD_ID"), "utf8")
+    .then(
+      (id) => id.trim() || null,
+      () => null
+    ));
+}
+
 export interface ReleaseParts {
   /** From `package.json`. The only part a human writes. */
   version: string;

@@ -237,5 +237,51 @@ export async function run({ base }) {
     JSON.stringify(settings.body)
   );
 
+  // --- a token revokes itself, and only itself -----------------------------
+  //
+  // `runpanel logout`. The one thing a token may do to tokens, and a narrow
+  // one: no id is taken, so no other token can be reached, and a read-only
+  // token may do it too, since it only takes access away.
+  await owner.call("/api/api-tokens", { method: "PATCH", body: JSON.stringify({ enabled: true }) });
+  const mint = async (name, access) =>
+    (await owner.call("/api/api-tokens", { method: "POST", body: JSON.stringify({ name, access, expiresInDays: null }) })).body;
+  const kept = await mint("tenuto", "full");
+  const leaving = await mint("in uscita", "read");
+  const withToken = (token, path, init = {}) => fetch(base + path, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } });
+
+  r.check("a token still cannot revoke another one by id", (await withToken(kept.token, `/api/api-tokens?id=${leaving.id}`, { method: "DELETE" })).status === 403);
+  r.check("a read-only token still cannot write anywhere else", (await withToken(leaving.token, "/api/api-tokens?self=0", { method: "DELETE" })).status === 403);
+  const self = await withToken(leaving.token, `/api/api-tokens?self=1&id=${kept.id}`, { method: "DELETE" });
+  r.check("a read-only token revokes itself, whatever id it names", self.status === 200 && (await self.json()).name === "in uscita", String(self.status));
+  r.check("and stops working", (await withToken(leaving.token, "/api/projects")).status === 401);
+  r.check("the other token is untouched", (await withToken(kept.token, "/api/projects")).status === 200);
+  r.check("a browser has no token of its own to revoke", (await owner.call("/api/api-tokens?self=1", { method: "DELETE" })).status === 400);
+
+  // --- the revision of a project's variables -------------------------------
+  //
+  // The ETag `runpanel env push` compares (lib/env-revision.ts): the same for
+  // whoever sees the values masked, unmoved by reads and by saves that change
+  // nothing, moved by a change — and never a word about a value.
+  const envPath = `/api/projects/${projectId}/env`;
+  const etagOf = async (path) => (await fetch(base + path, { headers: { cookie: owner.cookie } })).headers.get("etag");
+  const putVars = (vars, headers = {}) => fetch(base + envPath, { method: "PUT", headers: { cookie: owner.cookie, "content-type": "application/json", ...headers }, body: JSON.stringify({ vars }) });
+
+  const empty = await etagOf(envPath);
+  r.check("a list without history has a revision too", /^"[A-Za-z0-9_-]{27}"$/.test(empty ?? ""), String(empty));
+  await putVars([{ key: "PAYMENT_KEY", value: "sk_live_security_suite" }]);
+  const masked = await etagOf(envPath);
+  r.check("the same masked and revealed", masked !== null && masked === (await etagOf(`${envPath}?reveal=true`)) && masked !== empty);
+  r.check("unmoved by a read", (await etagOf(envPath)) === masked);
+  await putVars([{ key: "PAYMENT_KEY", value: "sk_live_security_suite" }]);
+  r.check("unmoved by a save that changes nothing", (await etagOf(envPath)) === masked);
+  r.check("saying nothing about the value", !String(masked).includes("sk_live"));
+  const stale = await putVars([], { "if-match": empty });
+  r.check("a save naming an older revision is refused, and nothing is written", stale.status === 412 && (await etagOf(envPath)) === masked);
+  await owner.call(`${envPath}/history`, { method: "DELETE" });
+  const emptied = await etagOf(envPath);
+  r.check("with the history emptied, a digest of the rows, stable", emptied !== masked && (await etagOf(envPath)) === emptied);
+  const fresh = await putVars([{ key: "PAYMENT_KEY", value: "sk_live_security_suite" }, { key: "B", value: "2" }], { "if-match": emptied });
+  r.check("and a save naming it goes through", fresh.status === 200 && fresh.headers.get("etag") === (await etagOf(envPath)), String(fresh.status));
+
   return r.result();
 }

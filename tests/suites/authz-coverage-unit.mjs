@@ -52,6 +52,8 @@ const PUBLIC_PAGES = new Set([
   "badge/[...path]/route.ts",
   // «Deploy su RunPanel»: a redirect to the sign-in or to the wizard, which creates nothing.
   "deploy/route.ts",
+  // The command line, for curl: the same file for everyone, with an opaque build id and no secret.
+  "cli/runpanel.mjs/route.ts",
 ]);
 
 /**

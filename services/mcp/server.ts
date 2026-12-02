@@ -324,7 +324,9 @@ const TOOLS: Tool[] = [
     write: true,
     async run({ projectId, set, unset, server }, ctx) {
       const path = `/api/projects/${enc(projectId)}/env`;
-      const current = await callPanel(ctx.caller, { method: "GET", path, query: { reveal: "true" }, server });
+      // Read to merge and written back: the values never reach the assistant,
+      // so this is no reveal in the activity log (services/env-reveal.ts).
+      const current = await callPanel(ctx.caller, { method: "GET", path, query: { reveal: "true" }, server }, { internalRead: true });
       if (current.status >= 400) return reply(current);
       const list = Array.isArray(current.body) ? (current.body as { key: string; value: string }[]) : [];
       // The route replaces the whole set: writing back masked values would

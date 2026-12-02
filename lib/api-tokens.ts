@@ -41,6 +41,17 @@ export const HDR_API_TOKEN_MARK = "x-runpanel-api-token";
 /** The MCP endpoint: the one write a read-only token may send, its tools keep the limit. */
 export const MCP_PATH = "/api/mcp";
 
+/** Where tokens are managed; with `DELETE ?self=1` a token revokes itself and nothing else. */
+export const API_TOKENS_PATH = "/api/api-tokens";
+
+/**
+ * A token revoking itself (`runpanel logout`): the other write a read-only
+ * token may send, since all it can do is take its own access away.
+ */
+export function isSelfRevoke(method: string, pathname: string, search: URLSearchParams): boolean {
+  return method === "DELETE" && pathname === API_TOKENS_PATH && search.get("self") === "1";
+}
+
 /** The synthetic session id a token's requests carry. */
 export const TOKEN_SESSION_PREFIX = "token:";
 
@@ -79,6 +90,28 @@ export function apiTokenMark(tokenHash: string): string {
 export function isApiTokenMark(tokenHash: string, mark: string | null): boolean {
   if (!mark || !/^[0-9a-f]{64}$/.test(mark)) return false;
   const expected = Buffer.from(apiTokenMark(tokenHash), "hex");
+  const given = Buffer.from(mark, "hex");
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
+
+// --- the MCP server's own reads ---
+
+/**
+ * Set by the MCP server on a call it makes to this panel for itself, not for
+ * the token holder: `set_project_env` reads the values to merge a change into
+ * them and writes them back, and they never leave the panel. Such a read is no
+ * `project.env.reveal`. An HMAC of the call's own `Authorization`, so no client
+ * can make one, and one seen cannot serve another token.
+ */
+export const HDR_INTERNAL_READ = "x-runpanel-internal-read";
+
+export function internalReadMark(authorization: string): string {
+  return crypto.createHmac("sha256", getSecret()).update(`internal-read\n${authorization}`).digest("hex");
+}
+
+export function isInternalReadMark(authorization: string | null, mark: string | null): boolean {
+  if (!authorization || !mark || !/^[0-9a-f]{64}$/.test(mark)) return false;
+  const expected = Buffer.from(internalReadMark(authorization), "hex");
   const given = Buffer.from(mark, "hex");
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }

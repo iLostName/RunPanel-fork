@@ -19,9 +19,11 @@ import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { formatRelative } from "@/lib/format";
 import { useMe } from "@/lib/hooks/useMe";
 import { useResource } from "@/lib/hooks/useResource";
+import { CommandLinePanel } from "./_components/CommandLinePanel";
 
 /**
- * Tokens for an AI assistant (MCP, `/api/mcp`) or a script (the REST API).
+ * Tokens for an AI assistant (MCP, `/api/mcp`), a script (the REST API) or
+ * the command line (`runpanel`, «Riga di comando»).
  *
  * Each token is yours and acts as you: it can never do more than you can from
  * here, and `Sola lettura` makes it do less. The switch at the top is the
@@ -68,6 +70,7 @@ export default function McpPage() {
 
   const enabled = data?.enabled ?? false;
   const endpoint = typeof window === "undefined" ? "/api/mcp" : `${window.location.origin}/api/mcp`;
+  const panelOrigin = typeof window === "undefined" ? "" : window.location.origin;
 
   async function send(url: string, init: RequestInit, failure: string): Promise<Record<string, unknown> | null> {
     try {
@@ -174,6 +177,8 @@ export default function McpPage() {
               />
             </Panel>
 
+            <CommandLinePanel />
+
             {created && (
               <Panel className="space-y-4">
                 <PanelHeader
@@ -193,6 +198,14 @@ export default function McpPage() {
                 <div className="space-y-1.5">
                   <span className="text-muted text-xs font-medium">Altri client MCP (.mcp.json)</span>
                   <CommandBlock commands={[mcpJson]} label="Configurazione copiata" />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-muted text-xs font-medium">Riga di comando (runpanel)</span>
+                  <CommandBlock commands={[`runpanel login ${panelOrigin}`]} label="Comando copiato" />
+                  <FieldHint>
+                    Incolla il token quando runpanel lo chiede: così non finisce nella cronologia del terminale. Meglio un
+                    token per computer, che si revoca da solo.
+                  </FieldHint>
                 </div>
               </Panel>
             )}
