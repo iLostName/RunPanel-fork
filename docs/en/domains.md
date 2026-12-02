@@ -150,6 +150,42 @@ How many people visit your addresses, which pages they open, where they come fro
 
 **Several servers.** Every server reads its own nginx and keeps its own numbers; the tab asks the project's server, like the rest of the page. Numbers of different servers are not added up.
 
+## Apps that sleep
+
+A project can fall asleep after some minutes without visits: its app stops and gives the server back its memory and CPU. The first visit wakes it: whoever opens the site sees the maintenance page saying «Sto svegliando l'app…» (waking the app up), and the page reloads by itself as soon as the app answers. Off by default, it is turned on per project from **Impostazioni › Risorse › Mettila a dormire quando nessuno la usa** (put it to sleep when nobody uses it), choosing after how many minutes: 5, 15, 30 (the default), 60, 120 or 240. Below it, the panel says how long the last wake took.
+
+**What it needs.** An address served by nginx, since only a visit to an address can wake it; the [traffic statistics](#traffic-statistics) on for the server, which say when the last visit came; nginx ready. A static site costs next to nothing and does not need it. When something is missing the switch stays off and says why, with **Attiva le statistiche** (turn the statistics on) for whoever has the *Host access* permission.
+
+**When it falls asleep.** The panel looks once a minute and puts the app to sleep only if:
+
+- no person visited it for the chosen minutes — bots and search engines do not count — and there was no deploy, start or wake since;
+- no connection to the app is open: a WebSocket, a stream or a long download keep it awake;
+- no deploy or other operation on the project, scheduled task or planned maintenance is under way;
+- the reading of the logs is up to date. Without fresh data it never sleeps: if the panel has not read the latest visits yet, it waits for the next round.
+
+Asleep, the app is **Dormiente** (asleep, with a moon) in the header, the lists, the overview and the Monitor; the overview offers **Sveglia ora** (wake it now). The API keeps saying `stopped` and adds `asleepSince`: no client breaks.
+
+**When it wakes.** When nginx cannot find the app, it hands the request to the panel on this machine, through an internal `location` that repeats the address's IP list and password and passes the panel neither the app's cookies nor the password. The panel starts the last successful deploy again, like **Avvia**, and waits for it to answer its health check, two minutes at most:
+
+- a browser gets the waking page at once, `503` with `Retry-After: 5`, in the design of your maintenance page. The page checks every 3 seconds, even when the design has its check off, and reloads when the app answers. A page of your own HTML is replaced by the template, with your colours and logo, because it might never reload;
+- an API or a webhook waits up to 25 seconds and gets a `307` back to the same address, which the client repeats with the same method and body; if the app is not ready yet, `503` with `Retry-After: 10`.
+
+If the wake fails, the app goes back to sleep and the panel tries again at the next visit, after 1, 5, 15 and then 30 minutes; meanwhile visitors see the maintenance page. A single **Un'app dormiente non si è svegliata** notification is sent (a sleeping app did not wake up), and one when it wakes again. Visits can wake it at most 12 times an hour. With the panel down it does not wake: the maintenance page shows.
+
+**Good to know.**
+
+- With Compose every container of the stack stops, workers included. Databases created by the panel stay on.
+- Opening the app at `IP:port` does not wake it: only the addresses do.
+- If the app does work of its own (cron, queues), it does not do it while asleep. Use [scheduled tasks](automation.md#scheduled-tasks): they wake a container app before they start, and say so in the run's log.
+- A webhook that arrives while it sleeps may fail the first time: senders usually retry.
+- For a site that lives off search engines sleeping is not recommended. A short `503` with `Retry-After` does not drop the pages from the index, but a crawler's first visit waits.
+
+**The rest of the panel.** The uptime check does not ask it while it sleeps, and the time asleep does not count in the uptime. The public status page shows it as **Operativo** (operational). The scheduled restart skips it. After a server reboot it stays asleep, and the autostart says so: «Dormiente: si sveglia alla prima richiesta». A deploy wakes it. **Ferma** (stop) is a real stop: afterwards no visit wakes it. A duplicate or a staging does not inherit the sleep; previews sleep as production's **Impostazioni › Anteprime** says (see [Previews](environments.md#pull-request-previews)). With several servers each server puts its own projects to sleep and wakes them; a server on an older release shows them as **Fermo** (stopped).
+
+In expert mode the section shows the connections open now, the last visit, when it will fall asleep, how many times it woke today, and the **Addormenta ora** and **Sveglia ora** buttons (put to sleep now, wake now). The activity log records the switch and the buttons; automatic sleeps and wakes are not, as they would fill it.
+
+Over the API: `GET`, `PUT` and `POST /api/projects/{id}/sleep` (details in the [AI and MCP](mcp.md) catalogue); `control_project` with `start` wakes an app that sleeps.
+
 ## The panel itself over HTTPS
 
 The panel can open on a name of yours, with the padlock — `https://panel.example.com` instead of `http://203.0.113.7:3000` — through the same nginx and certbot. Owner only, from **Impostazioni › Pannello › Metti il pannello su HTTPS**:

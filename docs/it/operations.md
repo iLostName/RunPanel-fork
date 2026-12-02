@@ -17,7 +17,7 @@ Il pannello non esegue mai `systemctl start`, che metterebbe un secondo pannello
 
 La pagina controlla anche ciò che serve davvero al riavvio: Docker abilitato all'avvio (pulsante **Abilita**) e la lista di PM2 salvata (pulsante **pm2 save**), quando PM2 fa girare almeno un'app. Senza, dopo un riavvio il pannello torna e le app no.
 
-Dopo un riavvio torna su quello che era acceso e quello che si era fermato da solo. Un progetto o un servizio fermato a mano resta fermo.
+Dopo un riavvio torna su quello che era acceso e quello che si era fermato da solo. Un progetto o un servizio fermato a mano resta fermo, e un'[app dormiente](domains.md#app-dormienti) resta addormentata: si sveglia alla prima visita.
 
 Ogni progetto e servizio ha un interruttore, un ordine, un ritardo e se aspettare che sia pronto prima di passare al successivo, al massimo un minuto: un servizio quando il motore risponde, un progetto quando passa l'health check del suo ultimo deploy (o, con l'health check spento, quando il processo è acceso). Di default i servizi ripartono e vengono attesi, i progetti no; i servizi partono sempre prima dei progetti. Al boot il pannello aspetta 20 secondi che Docker riavvii da sé quello che sa, poi avvia solo quello che è ancora giù, a 2 secondi di distanza, senza mai lanciare un build. **Simula** mostra cosa farebbe, **Esegui ora** lo fa subito.
 
@@ -35,6 +35,7 @@ Al momento stabilito:
 - **Fermato da te**: lo lascia fermo.
 - **Caduto da solo**: fa **un solo tentativo** di rimetterlo su, e ci riprova solo se torna su e cade di nuovo.
 - **Deploy in corso** o **ultimo deploy fallito**: lo salta.
+- **Dormiente**: lo salta, senza svegliarlo. Lo sveglia la prima visita.
 
 La pagina mostra l'ultima occorrenza e cosa ha fatto. Se il pannello era spento all'ora prevista, il riavvio avviene una volta sola appena torna su, anche se nel frattempo ne sono saltati più d'uno. Con le notifiche attive arriva un messaggio per ogni riavvio eseguito o fallito, non per i salti.
 
@@ -99,7 +100,7 @@ Si imposta in **Impostazioni › Generale › Pagina di stato pubblica**, ed è 
 
 - **Indirizzo**: `<indirizzo del pannello>/status/<percorso>`. Il percorso proposto è casuale, dodici lettere e cifre, così la pagina la trova solo chi riceve il link. Puoi sceglierne uno facile da ricordare, per esempio `stato`, ma allora chiunque può arrivarci provando. **Nuovo indirizzo** ne genera un altro: quello vecchio smette di funzionare quando salvi. La pagina risponde ovunque risponda il pannello, anche al suo indirizzo HTTPS, e il link da copiare usa l'indirizzo pubblico del pannello, se l'hai impostato.
 - **Titolo** e **messaggio**: il messaggio è facoltativo e compare in cima alla pagina così com'è, per esempio per annunciare una manutenzione.
-- **Progetti**: quali compaiono, in che ordine e con che nome. Il nome proposto è quello del progetto nel pannello: lo confermi o lo cambi, e da lì resta quello che hai scritto, anche se il progetto viene rinominato. Accanto a un progetto che il controllo non interroga (controllo di salute spento, nessuna porta, app ferma) il pannello dice cosa comparirà sulla pagina.
+- **Progetti**: quali compaiono, in che ordine e con che nome. Il nome proposto è quello del progetto nel pannello: lo confermi o lo cambi, e da lì resta quello che hai scritto, anche se il progetto viene rinominato. Accanto a un progetto che il controllo non interroga (controllo di salute spento, nessuna porta, app ferma) il pannello dice cosa comparirà sulla pagina. Un'[app dormiente](domains.md#app-dormienti) compare **Operativo**: la prima visita la sveglia.
 - **Motori di ricerca**: spento di default; la pagina chiede di non essere indicizzata.
 
 La pagina dice in una frase come vanno le cose e, per ogni progetto, lo stato (**Operativo**, **Non risponde**, **In aggiornamento** durante un deploy o un riavvio, **Nessun dato** quando non ci sono controlli recenti), l'uptime delle ultime 24 ore e degli ultimi 30 giorni, una barra per ogni giorno e le interruzioni degli ultimi 30 giorni, con l'inizio, la fine e la durata. Gli orari sono nel fuso orario del pannello, che la pagina indica. Non mostra mai il nome interno dei progetti, porte, percorsi, indirizzi, server né il motivo tecnico di un'interruzione: solo il titolo, il messaggio e i nomi che hai scritto. Funziona su telefono, in chiaro e in scuro, e anche senza JavaScript.

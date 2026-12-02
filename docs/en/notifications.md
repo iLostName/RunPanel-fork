@@ -141,6 +141,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Un progetto si è fermato da solo**, **Un servizio si è fermato da solo** | The process is gone and the panel did not stop it (two separate switches, confirmed over two readings) |
 | **Riavvio programmato** | A scheduled restart performed, or the attempt after a crash failed |
 | **Docker non risponde** | The daemon becomes unreachable, and when it is back (not if it was already down when the panel started) |
+| **Un'app dormiente non si è svegliata** | A visit tried to wake an [app that sleeps](domains.md#apps-that-sleep) and it did not start: once per series of attempts, and again when it wakes up again |
 | **Deploy concluso** | Always for automatic deploys; for manual ones only when they fail |
 | **Backup concluso** | Succeeded, partial or failed, with artifacts, size and duration |
 | **Aggiornamento del pannello disponibile** | The check found new commits |

@@ -141,6 +141,7 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **Un progetto si è fermato da solo**, **Un servizio si è fermato da solo** | Il processo non c'è più e non l'ha fermato il pannello (due interruttori separati, conferma su due letture) |
 | **Riavvio programmato** | Un riavvio programmato eseguito, o il tentativo dopo un crash fallito |
 | **Docker non risponde** | Il daemon diventa irraggiungibile, e quando torna (non se era già giù all'avvio del pannello) |
+| **Un'app dormiente non si è svegliata** | Una visita ha provato a svegliare un'[app dormiente](domains.md#app-dormienti) e non è ripartita: una sola volta per serie di tentativi, e di nuovo quando torna a svegliarsi |
 | **Deploy concluso** | Sempre per i deploy automatici; per quelli manuali solo se falliscono |
 | **Backup concluso** | Riuscito, parziale o fallito, con artefatti, dimensione e durata |
 | **Aggiornamento del pannello disponibile** | Il controllo ha trovato commit nuovi |
