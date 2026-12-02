@@ -41,6 +41,8 @@ export interface Project {
   github_account_id?: string | null;
   /** Notes still waiting, and how many of them on an answer (the Appunti tab). */
   notes?: { pending: number; question: number };
+  /** Whether a failed deploy opens a note (lib/deploy-notes.ts); absent from older servers. */
+  deployNotes?: { setting: "auto" | "on" | "off"; enabled: boolean };
   source_branch: string;
   runtime_type: string;
   status: string;

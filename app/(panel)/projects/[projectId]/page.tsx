@@ -586,7 +586,15 @@ export default function ProjectDetailPage() {
         />
       )}
 
-      {shownTab === "notes" && <NotesTab projectId={projectId} projectName={project.name} onChange={() => void refreshProject()} />}
+      {shownTab === "notes" && (
+        <NotesTab
+          projectId={projectId}
+          projectName={project.name}
+          // A preview never opens one: its pull request shows how it went.
+          deployNotes={project.environment === "preview" ? null : project.deployNotes}
+          onChange={() => void refreshProject()}
+        />
+      )}
 
       {shownTab === "files" && (
         <FilesTab projectId={projectId} runtimeType={project.runtime_type} onGoToOverview={() => goTo("overview")} />
