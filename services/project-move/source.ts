@@ -855,6 +855,8 @@ async function stepSwitch(ctx: StepContext): Promise<StepOutcome> {
   );
   journal.switched.targetAddresses = { v4: served.addresses.v4 ?? [], v6: served.addresses.v6 ?? [] };
   const names = served.hosts.filter((host) => !host.instant);
+  // No record moves towards a server whose nginx cannot serve the name.
+  if (!served.proxy && names.length > 0) throw new MoveError(`Su «${member.name}» nginx non è pronto: i nomi del progetto non si possono servire lì`);
   // The other nginx answers for each name before a visitor is sent there.
   if (served.proxy) {
     for (const host of names) {
