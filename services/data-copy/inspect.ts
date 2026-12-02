@@ -4,6 +4,7 @@ import { mysqlPrepared, mysqlScript, type MysqlDialect } from "@/lib/db-browser/
 import { execArgs, mongoShellCall, type ServiceTarget } from "@/lib/service-exec";
 import { SERVICE_ENGINES, clientAuthEnv, serviceEngine } from "@/lib/service-versions";
 import type { CopyRule, RuleFamily } from "@/lib/data-copy/rules";
+import { redactEngineText } from "@/lib/data-copy/text";
 import {
   MYSQL_SCHEMA_SQL,
   PG_AVAILABLE_EXTENSIONS_SQL,
@@ -53,9 +54,13 @@ function asReadError(err: unknown, who: string): CopyReadError {
   if (err instanceof CopyReadError) return err;
   if (err instanceof BrowseError) {
     const stopped = err.status === 409;
-    return new CopyReadError(stopped ? `${who} è fermo: avvialo e riprova.` : `${who} non ha risposto: ${err.message}`, stopped ? 409 : err.status >= 500 ? 502 : err.status);
+    // The engine's words, without a value they may quote.
+    return new CopyReadError(
+      stopped ? `${who} è fermo: avvialo e riprova.` : `${who} non ha risposto: ${redactEngineText(err.message)}`,
+      stopped ? 409 : err.status >= 500 ? 502 : err.status
+    );
   }
-  return new CopyReadError(`${who} non ha risposto: ${err instanceof Error ? err.message : String(err)}`);
+  return new CopyReadError(`${who} non ha risposto: ${redactEngineText(err instanceof Error ? err.message : String(err))}`);
 }
 
 /** Rows of JSON arrays from psql, in a read-only session. */

@@ -13,7 +13,8 @@ type Params = { params: Promise<{ projectId: string; copyId: string }> };
  * what the engines said, with every value they quoted taken out.
  *
  * DELETE stops it. Nothing written yet stays as it was; a destination it had
- * started to write is emptied, so it never holds half a copy.
+ * started to write is emptied, so it never holds half a copy. Once the whole
+ * copy is written and checked there is nothing left to stop: 409 `finishing`.
  */
 export async function GET(request: NextRequest, { params }: Params) {
   const { projectId, copyId } = await params;
@@ -34,7 +35,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
   const row = await getCopy(copyId);
   if (!row || row.environment_id !== projectId) return NextResponse.json({ error: "Copia non trovata" }, { status: 404 });
-  if (row.status !== "running" || !cancelDataCopy(row.id)) {
+  const outcome = row.status === "running" ? cancelDataCopy(row.id) : "not_running";
+  if (outcome === "finishing") {
+    return NextResponse.json(
+      { error: "La copia ha già scritto tutto ed è stata controllata: non c'è più niente da annullare.", code: "finishing" },
+      { status: 409 }
+    );
+  }
+  if (outcome !== "cancelling") {
     return NextResponse.json({ error: "La copia è già finita.", code: "not_running" }, { status: 409 });
   }
   await audit({

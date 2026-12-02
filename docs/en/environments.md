@@ -90,9 +90,10 @@ How it works:
 
 - **The same value becomes the same fake** in every table and every copy (an HMAC with a key of production's): relations hold, and without the key nothing leads back to the real value. NULLs stay NULL.
 - **A rule changes a whole column**: it does not see personal data inside free text or a JSON. That is why the preview lists the columns that look personal and asks for a confirmation.
-- **All or nothing**: when a copy fails, or is cancelled while it writes, the environment's database is emptied, never left half written. Cancelled before, it stays as it was. A panel restart halfway through the write empties it too.
+- **All or nothing**: when a copy fails, or is cancelled while it writes, the environment's database is emptied, never left half written. Cancelled before, it stays as it was; once everything is written and checked there is nothing left to cancel. A panel restart halfway through the write empties it too, and the environment's app stays stopped. While a copy runs, its two databases cannot be moved to another project nor deleted.
 - **One copy at a time** per server, never during a restore. The limit is 10 GB, and the disk needs about twice the estimate plus 2 GB free. The temporary files are readable by the panel only, and the one holding the data in clear is deleted as soon as it is read.
-- **MongoDB, Redis and Valkey are copied as they are**: rules do not apply, and the **Copia senza anonimizzazione** box is required. For Redis and Valkey it is not recommended: they often hold users' sessions and tokens.
+- **MongoDB, Redis and Valkey are copied as they are**: rules do not apply, and the **Copia senza anonimizzazione** box is required. For Redis and Valkey it is not recommended: they often hold users' sessions and tokens. Redis and Valkey are read with `--rdb -`, never making production write anything: a version that does not know it is not copied.
+- **Who sees what**: whoever manages the environment opens the preview; the rows a «Rimuovi righe» condition finds, and the sample values, only whoever also has the console on production's database, since they tell what it holds.
 - **PostgreSQL** checks foreign keys at the end, so removing rows other rows point to blocks the copy already in the preview. **MySQL and MariaDB** would copy them anyway: the preview warns. MySQL and MariaDB do not mix.
 - The rules are in the **project configuration** the backups save: restoring it puts them back.
 

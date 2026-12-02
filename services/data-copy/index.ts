@@ -320,6 +320,8 @@ export interface CopyPreview {
   errors: string[];
   warnings: string[];
   canStart: boolean;
+  /** The rows conditions remove were not counted: only with production's console. */
+  conditionCountsHidden: boolean;
 }
 
 const SAMPLE_SHOWN = 80;
@@ -338,6 +340,12 @@ export async function preview(input: {
   choice: Extract<ChoiceOutcome, { ok: true }>;
   rules: CopyRule[];
   samples: boolean;
+  /**
+   * Whether rows a condition removes are counted. A condition is a value typed
+   * by whoever asks, and its count says whether production holds it: only to
+   * whoever may read production's data anyway, with its console.
+   */
+  conditionCounts: boolean;
 }): Promise<CopyPreview> {
   const { choice, rules } = input;
   const { source, target, family, production, environment } = choice;
@@ -379,6 +387,7 @@ export async function preview(input: {
       errors,
       warnings: [],
       canStart: errors.length === 0,
+      conditionCountsHidden: false,
     };
   }
 
@@ -386,11 +395,16 @@ export async function preview(input: {
   const database = choice.sourceDatabase as string;
   const parsed = await readSchema(ruleFamily, source.type, sourceAccess, database);
   const valid = analyzeRules({ family: ruleFamily, schema: parsed.schema, rules });
-  const countable = valid.rules.filter((report) => report.problems.length === 0).map((report) => ({ index: report.index, rule: report.rule }));
+  const countable = valid.rules
+    .filter((report) => report.problems.length === 0)
+    .filter((report) => input.conditionCounts || !(report.rule.action === "remove" && report.rule.condition))
+    .map((report) => ({ index: report.index, rule: report.rule }));
   const counts = await ruleCounts(ruleFamily, source.type, sourceAccess, database, countable, rules.length);
   const analysis = analyzeRules({ family: ruleFamily, schema: parsed.schema, rules, counts });
 
-  const samples = input.samples ? await ruleSamples(ruleFamily, source.type, sourceAccess, database, countable) : new Map<number, string[]>();
+  const samples = input.samples
+    ? await ruleSamples(ruleFamily, source.type, sourceAccess, database, countable.filter(({ rule }) => rule.column !== null))
+    : new Map<number, string[]>();
   const key = input.samples && samples.size > 0 ? purposeKey(`data-copy:${production.id}`) : null;
   const tableOf = (rule: CopyRule): SchemaTable | undefined => parsed.schema.tables.find((t) => t.schema === rule.schema && t.name === rule.table);
 
@@ -444,6 +458,7 @@ export async function preview(input: {
     errors,
     warnings: analysis.warnings,
     canStart: errors.length === 0,
+    conditionCountsHidden: !input.conditionCounts && rules.some((rule) => rule.action === "remove" && rule.condition !== null),
   };
 }
 

@@ -238,6 +238,17 @@ export function mongoRestoreCall(target: WriteTarget, from: string, to: string):
   return { env, argv: [...execArgs(target, env, { interactive: true }), ...argv] };
 }
 
+/**
+ * Redis and Valkey: a snapshot over the replication protocol, to stdout. Never
+ * the backups' BGSAVE fallback, which makes production fork and rewrite its
+ * own file: a copy only reads, and a server too old for `--rdb -` says so.
+ */
+export function redisDumpCall(source: ReadTarget): DockerCall {
+  const env = clientAuthEnv(source.type, source.credentials.password);
+  const cli = source.type === "valkey" ? SERVICE_ENGINES.valkey.binaries.client : SERVICE_ENGINES.redis.binaries.client;
+  return { env, argv: [...execArgs(source, env), cli, "--no-auth-warning", "--rdb", "-"] };
+}
+
 /** And read with its own tools, one database. */
 export function mongoDumpCall(source: ReadTarget, database: string): DockerCall {
   const { env, argv } = mongoToolCall(source, ["mongodump", "--archive", "--gzip", `--db=${database}`]);

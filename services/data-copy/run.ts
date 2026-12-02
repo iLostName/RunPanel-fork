@@ -40,6 +40,7 @@ import {
   pgRestoreCall,
   pgSessionsSql,
   readTarget,
+  redisDumpCall,
   writeTarget,
   type WriteTarget,
 } from "@/lib/data-copy/commands";
@@ -48,24 +49,25 @@ import {
   maxBytesOf,
   outcomeSentence,
   redactEngineLine,
+  redactEngineText,
   sizeProblem,
   spaceProblem,
   MAX_GB_SETTING,
   type CopyPhase,
 } from "@/lib/data-copy/text";
+import { DumpFormatError } from "@/lib/data-copy/lines";
 import { getSetting } from "@/lib/settings";
 import { AppendLogFile, logPathFor } from "../log-file";
-import { docker, dockerFromFile, dockerToFile, dockerTry } from "../docker/cli";
+import { DockerError, docker, dockerFromFile, dockerToFile, dockerTry } from "../docker/cli";
 import { containerMounts } from "../docker/volumes";
 import { processManager } from "../process-manager";
 import { appIsUp } from "../project-restart";
 import { busyMessage, isPanelClosing, PANEL_CLOSING_MESSAGE, tryLock } from "../project-lock";
 import { databaseAdmin, serviceTarget } from "../service-databases";
 import { FREE_SPACE_RESERVE } from "../backup/paths";
-import { dumpServiceDatabase } from "../backup/dumpers";
 import { activeRestoreId, restoreRedis } from "../backup/restore";
 import { notify } from "../notify";
-import { activeDataCopy, claimDataCopy, markTouched, releaseDataCopy, DATA_COPY_BUSY_MESSAGE } from "./active";
+import { activeDataCopy, claimDataCopy, markFinishing, markTouched, releaseDataCopy, DATA_COPY_BUSY_MESSAGE } from "./active";
 import { containerRunning, destinationCounts, missingExtensions, plainSize, readSchema, ruleCounts } from "./inspect";
 import { insertCopy, updateCopy, type CopyCounts } from "./store";
 
@@ -130,7 +132,8 @@ export async function startDataCopy(input: StartCopyInput): Promise<StartCopyOut
   if (activeRestoreId()) {
     return { ok: false, status: 409, error: "È in corso un ripristino su questo server: aspetta che finisca.", code: "restore_running" };
   }
-  const controller = claimDataCopy(input.copyId);
+  // Both databases are held from here: nothing links them to another project until it ends.
+  const controller = claimDataCopy(input.copyId, [input.source.id, input.target.id]);
   if (!controller) return { ok: false, status: 409, error: DATA_COPY_BUSY_MESSAGE, code: "busy" };
   const release = tryLock(input.environment.id, "data-copy");
   if (!release) {
@@ -169,12 +172,23 @@ export async function startDataCopy(input: StartCopyInput): Promise<StartCopyOut
   return { ok: true, copyId: input.copyId };
 }
 
-/** Stop the copy under way, if it is this one. What it touched is emptied by the copy itself. */
-export function cancelDataCopy(copyId: string): boolean {
+/**
+ * Stop the copy under way, if it is this one and it can still be stopped:
+ * once the destination holds the whole copy, checked, there is nothing left to
+ * undo. What it touched before that is emptied by the copy itself.
+ */
+export function cancelDataCopy(copyId: string): "cancelling" | "finishing" | "not_running" {
   const active = activeDataCopy();
-  if (!active || active.id !== copyId) return false;
+  if (!active || active.id !== copyId) return "not_running";
+  if (active.finishing) return "finishing";
   active.controller.abort();
-  return true;
+  return "cancelling";
+}
+
+/** An engine's words in an error, without a value it may quote; the panel's own sentences as they are. */
+function failureText(err: unknown): string {
+  if (err instanceof DockerError || err instanceof DumpFormatError) return redactEngineText(err.message);
+  return err instanceof Error ? err.message : String(err);
 }
 
 class Cancelled extends Error {
@@ -367,6 +381,22 @@ function countsOf(rules: readonly CopyRule[], stats: TransformStats | null, fami
   };
 }
 
+/**
+ * The destination, read again before it is emptied on the way out: still the
+ * environment's, in the container that was written. Anything else — a
+ * database linked elsewhere since, a container renamed — is left alone.
+ */
+async function cleanupTarget(input: StartCopyInput, written: WriteTarget): Promise<{ service: ServicesTable; write: WriteTarget } | null> {
+  const db = await getDb();
+  const [service, environment] = await Promise.all([
+    db.selectFrom("services").selectAll().where("id", "=", input.target.id).executeTakeFirst(),
+    db.selectFrom("projects").select(["id", "environment_of"]).where("id", "=", input.environment.id).executeTakeFirst(),
+  ]);
+  if (!service || !environment?.environment_of || service.project_id !== environment.id) return null;
+  if (service.container_name !== written.containerName) return null;
+  return { service, write: writeTarget(service.type, serviceTarget(service)) };
+}
+
 async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void> {
   const id = input.copyId;
   const log = new AppendLogFile(copyLogPath(id));
@@ -377,28 +407,34 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
   let phase: CopyPhase = "check";
   let bytesDone = 0;
   let bytesTotal: number | null = null;
+  /** The destination has been touched: a failure or a stop from here empties it. */
   let touched = false;
+  /** It holds the whole copy, checked: nothing undoes it any more. */
+  let complete = false;
   let stoppedApp: { slug: string; runtime: string } | null = null;
   let failure: string | null = null;
+  let warning: string | null = null;
   let cancelled = false;
   let stats: TransformStats | null = null;
-  let rows: Awaited<ReturnType<typeof currentRows>> | null = null;
   let write: WriteTarget | null = null;
 
-  const setPhase = (next: CopyPhase) => {
+  // The phase is written only here, awaited and in order: a restart reads it to
+  // know whether the destination was touched, and a late write must never
+  // take it back. The heartbeat writes progress only.
+  const setPhase = async (next: CopyPhase) => {
     phase = next;
     bytesDone = 0;
-    void updateCopy(id, { phase: next, bytes_done: 0, heartbeat_at: nowIso() }).catch(() => {});
+    await updateCopy(id, { phase: next, bytes_done: 0, heartbeat_at: nowIso() });
   };
   const heartbeat = setInterval(() => {
-    void updateCopy(id, { phase, bytes_done: bytesDone, heartbeat_at: nowIso() }).catch(() => {});
+    void updateCopy(id, { bytes_done: bytesDone, heartbeat_at: nowIso() }).catch(() => {});
   }, 2_000);
   heartbeat.unref?.();
 
   try {
     // --- 1. check -------------------------------------------------------------------------------
     emit("Controllo origine e destinazione…");
-    rows = await currentRows(input);
+    let rows = await currentRows(input);
     const { source, target } = rows;
     const family = engineFamily(source.type);
     if (!family) throw new Error(`Non so copiare un database di tipo «${source.type}».`);
@@ -443,7 +479,7 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
     stopIfCancelled(signal);
 
     // --- 2. dump ----------------------------------------------------------------------------------
-    setPhase("dump");
+    await setPhase("dump");
     emit("Leggo la produzione…");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const raw = path.join(dir, "production.dump");
@@ -477,9 +513,16 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
         const call = mongoDumpCall(sourceAccess, input.sourceDatabase as string);
         await dockerToFile(call.argv, raw, { env: call.env, compress: false, onStderr: engineLine, signal });
       } else {
-        // Redis and Valkey: the backup's own dumper, with its fallback for older servers.
-        const dumped = await dumpServiceDatabase(source, null, { runId: id, stagingDir: dir, log: emit, signal });
-        fs.renameSync(dumped.absolutePath, raw);
+        // Redis and Valkey: a snapshot read over the wire, never a BGSAVE that makes production write.
+        const call = redisDumpCall(sourceAccess);
+        try {
+          await dockerToFile(call.argv, raw, { env: call.env, compress: true, onStderr: engineLine, signal });
+        } catch (err) {
+          if (signal.aborted) throw err;
+          throw new Error(
+            `Il database della produzione non dà un'istantanea con --rdb - (${failureText(err)}): una versione più recente sì. Niente è stato scritto.`
+          );
+        }
       }
     } finally {
       clearInterval(watch);
@@ -488,7 +531,7 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
     stopIfCancelled(signal);
 
     // --- 3. transform -------------------------------------------------------------------------------
-    setPhase("transform");
+    await setPhase("transform");
     if (withRules) {
       emit(input.rules.length > 0 ? `Anonimizzo con ${input.rules.length} regol${input.rules.length === 1 ? "a" : "e"}…` : "Preparo la copia: nessuna regola…");
       const plans = buildPlans(input.rules, schema?.schema ?? null);
@@ -527,20 +570,27 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
     }
     stopIfCancelled(signal);
 
-    // --- 4. write -------------------------------------------------------------------------------------
-    setPhase("write");
-    // The guards once more, on rows read now: nothing has been written yet.
+    // --- 4. prepare: the app stopped, its connections gone, nothing touched ------------------------------
+    await setPhase("prepare");
     rows = await currentRows(input);
-    write = writeTarget(rows.target.type, serviceTarget(rows.target));
     const environment = rows.environment;
     if (await appIsUp(environment)) {
       emit("Fermo l'app dell'ambiente…");
       stoppedApp = { slug: environment.slug, runtime: environment.runtime_type };
     }
     await processManager.stop(environment.slug, environment.runtime_type).catch(() => {});
-    if (family === "postgresql" || family === "mysql") await refuseOpenSessions(family, write, input.targetDatabase as string);
+    if (family === "postgresql" || family === "mysql") {
+      await refuseOpenSessions(family, writeTarget(rows.target.type, serviceTarget(rows.target)), input.targetDatabase as string);
+    }
     stopIfCancelled(signal);
 
+    // --- 5. write -------------------------------------------------------------------------------------
+    // The guards one last time, right before the first write, on rows read now;
+    // and the phase saved before anything is touched, so that a restart of the
+    // panel from here on empties the destination, and not before.
+    rows = await currentRows(input);
+    write = writeTarget(rows.target.type, serviceTarget(rows.target));
+    await setPhase("write");
     emit("Svuoto il database dell'ambiente…");
     touched = true;
     markTouched(id);
@@ -553,8 +603,11 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
       const call = mysqlRestoreCall(write, input.targetDatabase as string);
       await dockerFromFile(call.argv, restoreFile, { env: call.env, decompress: restoreCompressed, onStderr: engineLine, signal });
     } else if (family === "mongodb") {
+      // Not stopped halfway: mongorestore would go on inside its container after
+      // its client was killed, and fill the database again behind the emptying.
+      // A stop waits for it, then empties.
       const call = mongoRestoreCall(write, input.sourceDatabase as string, input.targetDatabase as string);
-      await dockerFromFile(call.argv, restoreFile, { env: call.env, decompress: false, onStderr: engineLine, signal });
+      await dockerFromFile(call.argv, restoreFile, { env: call.env, decompress: false, onStderr: engineLine });
     } else {
       await restoreRedis(rows.target, restoreFile, emit);
     }
@@ -573,29 +626,46 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
       }
       emit(`  righe controllate in ${tables.length} tabell${tables.length === 1 ? "a" : "e"}`);
     }
+    stopIfCancelled(signal);
+    // The point of no return: the destination holds the whole copy, checked.
+    complete = true;
+    markFinishing(id);
 
-    // --- 5. restart -------------------------------------------------------------------------------------
-    setPhase("restart");
+    // --- 6. restart -------------------------------------------------------------------------------------
+    // Saved before the app is touched: a restart of the panel from here keeps the data.
+    await setPhase("restart").catch(() => {});
     if (stoppedApp) {
       emit("Riavvio l'app dell'ambiente…");
       const app = stoppedApp;
       stoppedApp = null;
-      await processManager.restart(app.slug, app.runtime);
+      try {
+        await processManager.restart(app.slug, app.runtime);
+      } catch (err) {
+        // The data is there and stays: only the app did not come back.
+        warning = `I dati sono stati copiati, ma l'app non è ripartita: ${failureText(err)} Avviala dalla pagina dell'ambiente.`;
+        emit(warning);
+      }
     }
     phase = "done";
     emit("Copia completata.");
   } catch (err) {
     cancelled = signal.aborted || err instanceof Cancelled;
-    failure = cancelled ? "Copia annullata." : err instanceof Error ? err.message : String(err);
+    failure = cancelled ? "Copia annullata." : failureText(err);
     emit(cancelled ? "Copia annullata." : `ERRORE: ${failure}`);
-    if (touched && rows && write) {
-      // Either the whole anonymised data or nothing: never half of it.
+    if (touched && !complete && write) {
+      // Either the whole anonymised data or nothing: never half of it. Only
+      // if it is still the environment's database, read again now.
       try {
-        emit("Svuoto il database dell'ambiente, che la copia aveva cominciato a scrivere…");
-        await emptyDestination(rows.target, write, input.targetDatabase, true, emit);
-        failure = `${failure} Il database dell'ambiente è stato svuotato.`;
+        const again = await cleanupTarget(input, write);
+        if (!again) {
+          failure = `${failure} Il database non risulta più dell'ambiente: non l'ho svuotato.`;
+        } else {
+          emit("Svuoto il database dell'ambiente, che la copia aveva cominciato a scrivere…");
+          await emptyDestination(again.service, again.write, input.targetDatabase, true, emit);
+          failure = `${failure} Il database dell'ambiente è stato svuotato.`;
+        }
       } catch (cleanup) {
-        failure = `${failure} Non sono riuscito a svuotare il database dell'ambiente: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`;
+        failure = `${failure} Non sono riuscito a svuotare il database dell'ambiente: ${failureText(cleanup)}`;
       }
       emit(failure);
     }
@@ -607,7 +677,7 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
         emit("Riavvio l'app dell'ambiente…");
         await processManager.restart(stoppedApp.slug, stoppedApp.runtime);
       } catch (err) {
-        emit(`Non sono riuscito a riavviare l'app: ${err instanceof Error ? err.message : String(err)}`);
+        emit(`Non sono riuscito a riavviare l'app: ${failureText(err)}`);
       }
     }
     try {
@@ -617,13 +687,13 @@ async function execute(input: StartCopyInput, signal: AbortSignal): Promise<void
       emit(`Non sono riuscito a cancellare i file temporanei: ${err instanceof Error ? err.message : String(err)}`);
     }
     log.flush();
-    await finish(input, { failure, cancelled, phase, stats });
+    await finish(input, { failure, warning, cancelled, phase, stats });
   }
 }
 
 async function finish(
   input: StartCopyInput,
-  result: { failure: string | null; cancelled: boolean; phase: CopyPhase; stats: TransformStats | null }
+  result: { failure: string | null; warning: string | null; cancelled: boolean; phase: CopyPhase; stats: TransformStats | null }
 ): Promise<void> {
   const status = result.cancelled ? "cancelled" : result.failure ? "failed" : "success";
   const family = engineFamily(input.source.type);
@@ -634,7 +704,8 @@ async function finish(
       status,
       phase: status === "success" ? "done" : result.phase,
       counts: JSON.stringify(counts),
-      error: result.failure,
+      // A copy that worked may still say why its app did not come back.
+      error: result.failure ?? result.warning,
       finished_at: nowIso(),
       heartbeat_at: nowIso(),
     });
@@ -674,12 +745,17 @@ async function finish(
   }
 }
 
+/** Times the boot tries to empty a destination a restart left half written, and how far apart: Docker may still be starting it. */
+const EMPTY_ATTEMPTS = 10;
+const EMPTY_DELAY_MS = 15_000;
+
 /**
  * At boot: a copy still `running` was cut short by the restart. It becomes
- * `failed`; one that was writing has its destination emptied, in the
- * background — Docker may take a moment — and the files it left are removed.
- * Its app is left as it is: the copy that stopped it is gone, and an app
- * started on half a database would do more harm than one left stopped.
+ * `failed`; one that was writing has its destination emptied — in the
+ * background, a few times while Docker starts its containers, with the
+ * environment held so that nothing starts its app on half a database
+ * meanwhile — and the files it left are removed. Its app stays stopped:
+ * started on the emptied database, it would do more harm than good.
  */
 export async function reconcileDataCopies(): Promise<void> {
   try {
@@ -691,20 +767,26 @@ export async function reconcileDataCopies(): Promise<void> {
   const running = await db.selectFrom("data_copies").selectAll().where("status", "=", "running").execute();
   for (const copy of running) {
     const writing = copy.phase === "write";
-    const restarting = copy.phase === "restart";
-    const message = restarting
-      ? "Il pannello si è riavviato prima di riaccendere l'ambiente: i dati sono stati copiati, avvia l'app quando vuoi."
-      : writing
-        ? "Il pannello si è riavviato mentre scrivevo nel database dell'ambiente: lo svuoto."
-        : "Il pannello si è riavviato durante la copia: niente è stato scritto nell'ambiente.";
+    const message =
+      copy.phase === "restart"
+        ? "Il pannello si è riavviato prima di riaccendere l'ambiente: i dati sono stati copiati, avvia l'app quando vuoi."
+        : writing
+          ? "Il pannello si è riavviato mentre scrivevo nel database dell'ambiente: lo svuoto."
+          : copy.phase === "prepare"
+            ? "Il pannello si è riavviato mentre fermavo l'app dell'ambiente: niente è stato scritto, avviala quando vuoi."
+            : "Il pannello si è riavviato durante la copia: niente è stato scritto nell'ambiente.";
     await db
       .updateTable("data_copies")
       .set({ status: "failed", error: message, finished_at: nowIso(), heartbeat_at: nowIso() })
       .where("id", "=", copy.id)
       .execute();
     const environment = await db.selectFrom("projects").selectAll().where("id", "=", copy.environment_id).executeTakeFirst();
-    if (writing) void emptyAfterRestart(copy.id, copy.target_service_id, copy.target_database, environment ?? null);
-    if (environment && !restarting) {
+    if (writing && environment) {
+      // Taken now, before the autostart looks at it: released once emptied.
+      const release = tryLock(environment.id, "data-copy");
+      void emptyAfterRestart(copy.id, copy.target_service_id, copy.target_database, environment).finally(() => release?.());
+    }
+    if (environment && copy.phase !== "restart") {
       void notify({
         key: "data-copy.finished",
         name: environment.name,
@@ -720,21 +802,30 @@ export async function reconcileDataCopies(): Promise<void> {
   }
 }
 
-async function emptyAfterRestart(copyId: string, targetId: string, database: string | null, environment: ProjectsTable | null): Promise<void> {
+async function emptyAfterRestart(copyId: string, targetId: string, database: string | null, environment: ProjectsTable): Promise<void> {
   const db = await getDb();
-  let outcome: string;
-  try {
-    const target = await db.selectFrom("services").selectAll().where("id", "=", targetId).executeTakeFirst();
-    if (!target) throw new Error("il database dell'ambiente non c'è più");
-    // The guards hold here too: only ever a database of an environment.
-    const owner = target.project_id
-      ? await db.selectFrom("projects").select(["id", "environment_of"]).where("id", "=", target.project_id).executeTakeFirst()
-      : null;
-    if (!owner?.environment_of || owner.id !== environment?.id) throw new Error("il database non è più dell'ambiente: non lo tocco");
-    await emptyDestination(target, writeTarget(target.type, serviceTarget(target)), database, true, () => {});
-    outcome = "Il pannello si è riavviato mentre scrivevo nel database dell'ambiente: l'ho svuotato.";
-  } catch (err) {
-    outcome = `Il pannello si è riavviato mentre scrivevo nel database dell'ambiente, e non sono riuscito a svuotarlo: ${err instanceof Error ? err.message : String(err)}`;
+  let outcome = "";
+  await processManager.stop(environment.slug, environment.runtime_type).catch(() => {});
+  for (let attempt = 1; attempt <= EMPTY_ATTEMPTS; attempt++) {
+    try {
+      const target = await db.selectFrom("services").selectAll().where("id", "=", targetId).executeTakeFirst();
+      if (!target) throw new Error("il database dell'ambiente non c'è più");
+      // The guards hold here too: only ever a database of this environment.
+      const owner = target.project_id
+        ? await db.selectFrom("projects").select(["id", "environment_of"]).where("id", "=", target.project_id).executeTakeFirst()
+        : null;
+      if (!owner?.environment_of || owner.id !== environment.id) {
+        outcome = "Il pannello si è riavviato mentre scrivevo nel database dell'ambiente, che non risulta più dell'ambiente: non l'ho toccato.";
+        break;
+      }
+      if (engineFamily(target.type) !== "redis" && !(await containerRunning(target.container_name))) throw new Error("il database dell'ambiente non è ancora partito");
+      await emptyDestination(target, writeTarget(target.type, serviceTarget(target)), database, true, () => {});
+      outcome = "Il pannello si è riavviato mentre scrivevo nel database dell'ambiente: l'ho svuotato. L'app è rimasta ferma.";
+      break;
+    } catch (err) {
+      outcome = `Il pannello si è riavviato mentre scrivevo nel database dell'ambiente, e non sono riuscito a svuotarlo: ${failureText(err)}`;
+      if (attempt < EMPTY_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, EMPTY_DELAY_MS));
+    }
   }
   await db.updateTable("data_copies").set({ error: outcome }).where("id", "=", copyId).execute().catch(() => {});
 }

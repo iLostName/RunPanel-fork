@@ -635,6 +635,10 @@ function PreviewStep({
             </ul>
           )}
 
+          {preview.conditionCountsHidden && (
+            <p className="text-muted text-xs">Le righe che una condizione toglie le conta solo chi ha la console sul database della produzione.</p>
+          )}
+
           {preview.foreignKeys.map((note) => (
             <Hint key={note.message} tone="warn">
               <span className={note.blocking ? "text-danger" : undefined}>{note.message}</span>

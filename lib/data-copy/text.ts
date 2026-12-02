@@ -11,8 +11,13 @@ import type { CopyAction } from "./rules";
 export const COPY_STATUSES = ["running", "success", "failed", "cancelled"] as const;
 export type CopyStatus = (typeof COPY_STATUSES)[number];
 
-/** The steps, in order. `check` happens before anything is read; `restart` after the destination is written. */
-export const COPY_PHASES = ["check", "dump", "transform", "write", "restart", "done"] as const;
+/**
+ * The steps, in order. `check` happens before anything is read; `prepare`
+ * stops the environment's app and waits for its connections, touching
+ * nothing; `write` begins right before the destination is touched — what a
+ * restart of the panel empties — and `restart` once it holds the whole copy.
+ */
+export const COPY_PHASES = ["check", "dump", "transform", "prepare", "write", "restart", "done"] as const;
 export type CopyPhase = (typeof COPY_PHASES)[number];
 
 export function isCopyPhase(value: unknown): value is CopyPhase {
@@ -46,6 +51,7 @@ export function phaseIndex(phase: string): number {
       return 0;
     case "transform":
       return 1;
+    case "prepare":
     case "write":
       return 2;
     case "restart":
@@ -143,13 +149,25 @@ export function spaceProblem(bytes: number | null, freeBytes: number | null, res
 /**
  * A line an engine wrote, with what may be a value taken out. psql quotes the
  * value it refused (`"abc"`), a duplicate key names its value
- * (`Key (email)=(…)`), MySQL quotes it too (`Duplicate entry '…'`): the log
- * keeps the line and loses the data.
+ * (`Key (email)=(…)`), a check names the whole row (`Failing row contains
+ * (…)`), MySQL quotes it (`Duplicate entry '…'`), MongoDB prints the key
+ * (`dup key: { … }`): the log keeps the line and loses the data.
  */
 export function redactEngineLine(line: string): string {
   return line
+    .replace(/\bcontains \(.*\)/gi, "contains (…)")
+    .replace(/\bdup key: \{.*\}/gi, "dup key: { … }")
     .replace(/"(?:[^"\\]|\\.)*"/g, '"…"')
     .replace(/'(?:[^'\\]|\\.|'')*'/g, "'…'")
     .replace(/=\((?:[^()]|\([^()]*\))*\)/g, "=(…)")
     .slice(0, 500);
+}
+
+/** A message made of an engine's lines — an error's, whole — the same way, line by line. */
+export function redactEngineText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => redactEngineLine(line))
+    .join("\n")
+    .slice(0, 2000);
 }

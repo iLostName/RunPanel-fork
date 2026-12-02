@@ -55,10 +55,13 @@ export async function POST(request: NextRequest, { params }: Params) {
     rules = checked.rules;
   }
 
-  const samples =
-    input.samples === true && isBrowserSession(denied.session) && (await serviceAllows(denied.principal, choice.source.id, "console"));
+  // Production's values — a sample, or whether a condition typed here finds
+  // rows — only to whoever may read them anyway: its console. Samples only
+  // from a browser, for expert mode: never into an assistant's context.
+  const hasConsole = await serviceAllows(denied.principal, choice.source.id, "console");
+  const samples = input.samples === true && isBrowserSession(denied.session) && hasConsole;
   try {
-    const result = await preview({ choice, rules, samples });
+    const result = await preview({ choice, rules, samples, conditionCounts: hasConsole });
     const shown = result.rules.filter((report) => report.samples && report.samples.length > 0);
     if (samples && shown.length > 0) {
       // Values of production read in the clear, as the data browser reads them: said where its reads are.

@@ -163,9 +163,13 @@ function LastCopy({ copy }: { copy: DataCopyRun }) {
   const when = formatRelative(copy.finishedAt ?? copy.startedAt);
   if (copy.status === "success") {
     return (
-      <p className="text-sm">
-        <span className="text-foreground">Ultima copia {when}:</span> <span className="text-muted">{copy.outcome}</span>
-      </p>
+      <div className="space-y-1 text-sm">
+        <p>
+          <span className="text-foreground">Ultima copia {when}:</span> <span className="text-muted">{copy.outcome}</span>
+        </p>
+        {/* The data arrived; the app may not have come back. */}
+        {copy.error && <p className="text-warning">{copy.error}</p>}
+      </div>
     );
   }
   if (copy.status === "cancelled") return <p className="text-muted text-sm">Ultima copia annullata {when}.</p>;

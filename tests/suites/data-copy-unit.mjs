@@ -649,6 +649,15 @@ export async function run({ repoRoot }) {
     r.check("a connection is killed only by a number", commands.mysqlKillSql("42") === "KILL 42" && commands.mysqlKillSql("1; DROP") === null);
     const mongo = commands.mongoRestoreCall(commands.writeTarget("mongodb", target), "shop", "app");
     r.check("MongoDB under the destination's name", mongo.argv.includes("--nsFrom=shop.*") && mongo.argv.includes("--nsTo=app.*") && mongo.argv.includes("--drop"));
+    const redis = commands.redisDumpCall(commands.readTarget("redis", { ...source, credentials: { ...source.credentials, password: "s3cr3t-redis" } }));
+    const valkey = commands.redisDumpCall(commands.readTarget("valkey", source));
+    r.check(
+      "Redis and Valkey are read over the wire with their own cli, never with a BGSAVE that writes on production",
+      redis.argv.slice(-4).join(" ") === "redis-cli --no-auth-warning --rdb -" &&
+        valkey.argv.includes("valkey-cli") &&
+        !redis.argv.some((a) => /bgsave|s3cr3t/i.test(a)) &&
+        redis.env.REDISCLI_AUTH === "s3cr3t-redis"
+    );
   }
 
   // --- the SQL it reads with ---------------------------------------------------------------------------------------
@@ -703,7 +712,35 @@ export async function run({ repoRoot }) {
       'CONTEXT:  COPY users, line 5, column email: "mario@rossi.it"',
     ].map(text.redactEngineLine);
     r.check("an engine's message keeps its words and loses the value", lines4.every((line) => !line.includes("mario@rossi.it")) && lines4[0].includes("invalid input syntax"), lines4.join(" | "));
+    const whole = text.redactEngineText(
+      'ERROR:  new row for relation "users" violates check constraint "users_age_check"\nDETAIL:  Failing row contains (17, Mario Rossi, via Roma 3, 1980-01-01).\nE11000 duplicate key error collection: shop.users index: email_1 dup key: { email: mario@rossi.it }'
+    );
+    r.check(
+      "a failing row and a duplicate key lose their values, every line of an error",
+      !/Mario|Roma|1980|mario@/.test(whole) && whole.includes("Failing row contains (…)") && whole.includes("dup key: { … }") && whole.split("\n").length === 3,
+      whole
+    );
     r.check("the steps", text.phaseSteps("staging", false).map((s) => s.label).join(" → ") === "Leggo la produzione → Anonimizzo → Scrivo nello staging → Riavvio lo staging");
+    r.check(
+      "stopping the app is shown with the writing, before anything is touched",
+      text.phaseIndex("prepare") === text.phaseIndex("write") && text.COPY_PHASES.indexOf("prepare") < text.COPY_PHASES.indexOf("write")
+    );
+  }
+
+  // --- the copy under way holds its databases ---------------------------------------------------------------------
+  {
+    const active = await loadTs(repoRoot, "services", "data-copy", "active.ts");
+    const controller = active.claimDataCopy("copy-1", ["src", "dst"]);
+    r.check("one copy at a time per server", controller !== null && active.claimDataCopy("copy-2", ["a", "b"]) === null);
+    r.check("its two databases are held, no other", active.dataCopyHolds("src") && active.dataCopyHolds("dst") && !active.dataCopyHolds("other"));
+    active.markFinishing("copy-2");
+    r.check("another copy's marks change nothing", active.activeDataCopy()?.finishing === false);
+    active.markFinishing("copy-1");
+    r.check("past its point of no return it says so", active.activeDataCopy()?.finishing === true);
+    active.releaseDataCopy("copy-2");
+    r.check("only its own end releases it", active.activeDataCopyId() === "copy-1");
+    active.releaseDataCopy("copy-1");
+    r.check("and then nothing is held", active.activeDataCopyId() === null && !active.dataCopyHolds("src"));
   }
 
   // --- migration 073 ------------------------------------------------------------------------------------------

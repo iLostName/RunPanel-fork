@@ -413,5 +413,6 @@ export interface DataCopyPreview {
   warnings: string[];
   canStart: boolean;
   samplesShown: boolean;
+  conditionCountsHidden: boolean;
 }
 

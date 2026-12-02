@@ -90,9 +90,10 @@ Come funziona:
 
 - **Lo stesso valore diventa lo stesso finto** in ogni tabella e in ogni copia (un HMAC con una chiave della produzione): le relazioni reggono, e senza la chiave non si torna al valore vero. I valori vuoti (NULL) restano vuoti.
 - **Una regola cambia una colonna intera**: un testo libero o un JSON che contiene dati personali non lo vede. Per questo l'anteprima elenca le colonne che sembrano personali e chiede conferma.
-- **O tutto o niente**: se la copia non riesce o la annulli mentre scrive, il database dell'ambiente viene svuotato, mai lasciato a metà. Se la annulli prima, resta com'era. Anche un riavvio del pannello a metà scrittura lo svuota.
+- **O tutto o niente**: se la copia non riesce o la annulli mentre scrive, il database dell'ambiente viene svuotato, mai lasciato a metà. Se la annulli prima, resta com'era; quando è già tutto scritto e controllato non c'è più niente da annullare. Anche un riavvio del pannello a metà scrittura lo svuota, e l'app dell'ambiente resta ferma. Finché la copia è in corso, i due database non si spostano su un altro progetto e non si eliminano.
 - **Una copia alla volta** per server, mai durante un ripristino. Il limite è 10 GB, e servono libero sul disco circa il doppio della stima più 2 GB. I file temporanei sono leggibili solo dal pannello, e quello con i dati in chiaro si cancella appena letto.
-- **MongoDB, Redis e Valkey si copiano così come sono**: le regole non valgono, e serve la casella **Copia senza anonimizzazione**. Per Redis e Valkey è sconsigliato: spesso contengono sessioni e token degli utenti.
+- **MongoDB, Redis e Valkey si copiano così come sono**: le regole non valgono, e serve la casella **Copia senza anonimizzazione**. Per Redis e Valkey è sconsigliato: spesso contengono sessioni e token degli utenti. Redis e Valkey si leggono con `--rdb -`, senza mai far scrivere niente alla produzione: una versione che non lo conosce non si copia.
+- **Chi vede cosa**: l'anteprima la apre chi gestisce l'ambiente; le righe che una condizione di «Rimuovi righe» trova, e gli esempi di valori, solo chi ha anche la console sul database della produzione, perché dicono cosa contiene.
 - **PostgreSQL**: le chiavi esterne si controllano alla fine, quindi rimuovere righe a cui altre puntano blocca la copia già nell'anteprima. **MySQL e MariaDB** le copierebbero lo stesso: l'anteprima avvisa. MySQL e MariaDB non si mescolano tra loro.
 - Le regole sono nella **configurazione del progetto** salvata dai backup: ripristinarla le rimette.
 
