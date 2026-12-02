@@ -758,6 +758,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     const outcome = await deleteProject(project, { deleteServices });
     if (!outcome.ok) return NextResponse.json({ error: outcome.error, environmentsDeleted }, { status: outcome.status });
+    // A staging, or a database of the project, that was in the trash is gone with it: so is its entry.
+    await store.forgetEmptyEntries().catch(() => 0);
 
     return NextResponse.json({
       success: true,

@@ -44,6 +44,30 @@ export async function itemHolding(kind: TrashKind, id: string): Promise<TrashIte
   return null;
 }
 
+/**
+ * Entries whose rows are all gone — a staging in the trash deleted for good
+ * with its production, a database taken by its project's delete — are
+ * forgotten: listed, they would promise to bring back nothing.
+ */
+export async function forgetEmptyEntries(): Promise<number> {
+  const db = await getDb();
+  let forgotten = 0;
+  for (const item of await listItems()) {
+    if (item.state !== "trashed" && item.state !== "failed") continue;
+    const members = parseMembers(item.members);
+    const projectIds = item.kind === "project" ? (members.projects.length > 0 ? members.projects : [item.ref_id]) : [];
+    const serviceIds = item.kind === "service" ? [item.ref_id] : [];
+    const [projects, services] = await Promise.all([
+      projectIds.length > 0 ? db.selectFrom("projects").select("id").where("id", "in", projectIds).execute() : [],
+      serviceIds.length > 0 ? db.selectFrom("services").select("id").where("id", "in", serviceIds).execute() : [],
+    ]);
+    if (projects.length + services.length > 0) continue;
+    await deleteItem(item.id);
+    forgotten++;
+  }
+  return forgotten;
+}
+
 /** The room the trash takes, as measured: what «disk.low» adds a line about. */
 export async function trashBytes(): Promise<number> {
   return (await listItems()).reduce((sum, item) => sum + (item.bytes ?? 0), 0);

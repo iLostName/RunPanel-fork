@@ -20,6 +20,8 @@ export async function sweepTrash(now = Date.now()): Promise<{ purged: number; fa
   for (const item of items) {
     if (restoredExpired(item, now)) await store.deleteItem(item.id);
   }
+  // An entry whose rows went another way (deleted for good with their project) holds nothing.
+  await store.forgetEmptyEntries();
 
   for (const item of purgeOrder(items.filter((candidate) => purgeDue(candidate, now)))) {
     // Taken meanwhile — restored, deleted by hand, or the database of a project purged just before.

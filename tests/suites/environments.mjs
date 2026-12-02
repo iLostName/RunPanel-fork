@@ -326,6 +326,12 @@ export async function run({ base, dataDir }) {
   r.check("both are back", (await owner.call(`/api/projects/${shop.id}`)).status === 200 && (await owner.call(`/api/projects/${stage.id}`)).status === 200);
   res = await owner.call(`/api/projects/${shop.id}/environments`);
   r.check("a family again", res.body?.family?.staging?.id === stage.id, JSON.stringify(res.body?.family));
+  res = await owner.call(`/api/projects/${stage.id}`, { method: "DELETE" });
+  r.check("the staging alone into the trash again", res.status === 200 && res.body?.trashed === true, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await deleteProjectForGood(owner, shop.id, "environments=delete");
+  r.check("production deleted for good takes it along", res.status === 200 && res.body?.environmentsDeleted === 1, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call("/api/trash");
+  r.check("and its entry, which would bring back nothing", (res.body?.items ?? []).length === 0, JSON.stringify(res.body?.items));
 
   await store?.close();
   return r.result();
