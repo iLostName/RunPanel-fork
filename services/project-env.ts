@@ -385,6 +385,8 @@ export interface ProjectEnv {
   applyOrigin(target: Record<string, string>, origin: ConnectionOrigin): void;
   /** For the deploy log: where the variables came from, never their values. */
   summary: string[];
+  /** The inherited names held back because they read production's databases: missing, for the app. */
+  withheld: string[];
 }
 
 /**
@@ -448,6 +450,7 @@ export async function loadProjectEnv(
       }
     },
     summary,
+    withheld: withheld.map((v) => v.key),
   };
 }
 

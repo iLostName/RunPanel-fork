@@ -29,12 +29,28 @@ export interface ParsedEnv {
   invalid: { line: number; text: string; reason: string }[];
   /** Keys that appeared more than once: the last value wins, as in a shell. */
   duplicates: string[];
+  /**
+   * The help a file gives each name, for a `.env.example`: the comment lines
+   * right above it (a blank line ends them), or else the comment after its
+   * value. A commented-out assignment is never help — it may hold a value —
+   * and it ends the comment above it. For a repeated name, the first help
+   * found. Without a prototype, so `__proto__` is a name like any other.
+   */
+  comments: Record<string, string>;
 }
 
 /** Same rule as the variables API (`envVarsSchema`), so nothing parsed here is refused there. */
 const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_KEY = 64;
 const MAX_VALUE = 65_536;
+/** A comment that is a variable switched off, `# KEY=value`: never help. */
+const COMMENTED_ASSIGNMENT = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=/;
+const MAX_COMMENT = 300;
+
+/** The text of a comment, without its `#`s; empty for a bare `#`. */
+function commentText(raw: string): string {
+  return raw.replace(/^#+/, "").trim();
+}
 
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
 
@@ -48,11 +64,25 @@ export function parseDotenv(text: string): ParsedEnv {
   const values = new Map<string, string>();
   const duplicates = new Set<string>();
   const invalid: ParsedEnv["invalid"] = [];
+  const comments: Record<string, string> = Object.create(null);
+  // The comment lines since the last blank line, assignment or variable.
+  let above: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1;
     const trimmed = lines[i].trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!trimmed) {
+      above = [];
+      continue;
+    }
+    if (trimmed.startsWith("#")) {
+      const text = commentText(trimmed);
+      if (COMMENTED_ASSIGNMENT.test(text)) above = [];
+      else if (text) above.push(text);
+      continue;
+    }
+    const help = above.join(" ");
+    above = [];
 
     const body = trimmed.replace(/^export\s+/, "");
     const eq = body.indexOf("=");
@@ -69,6 +99,7 @@ export function parseDotenv(text: string): ParsedEnv {
 
     let rest = body.slice(eq + 1).trimStart();
     let value: string;
+    let inline = "";
     const quote = rest[0];
 
     if (quote === '"' || quote === "'" || quote === "`") {
@@ -94,10 +125,12 @@ export function parseDotenv(text: string): ParsedEnv {
         invalid.push({ line: lineNo, text: trimmed, reason: "testo dopo le virgolette di chiusura" });
         continue;
       }
+      inline = commentText(rest);
     } else {
       // An unquoted value ends at a comment that follows whitespace: `a#b` is a value.
       const comment = rest.search(/\s#/);
       value = (comment >= 0 ? rest.slice(0, comment) : rest).trim();
+      if (comment >= 0) inline = commentText(rest.slice(comment).trim());
     }
 
     if (value.length > MAX_VALUE) {
@@ -108,12 +141,15 @@ export function parseDotenv(text: string): ParsedEnv {
     if (values.has(key)) duplicates.add(key);
     else order.push(key);
     values.set(key, value);
+    const said = help || (COMMENTED_ASSIGNMENT.test(inline) ? "" : inline);
+    if (said && !(key in comments)) comments[key] = said.length > MAX_COMMENT ? `${said.slice(0, MAX_COMMENT - 1).trimEnd()}…` : said;
   }
 
   return {
     vars: order.map((key) => ({ key, value: values.get(key) ?? "" })),
     invalid,
     duplicates: [...duplicates],
+    comments,
   };
 }
 

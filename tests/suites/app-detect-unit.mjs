@@ -13,7 +13,7 @@ export const meta = { name: "app-detect-unit", needsDocker: false, drivers: [], 
 
 export async function run({ repoRoot }) {
   const r = createReporter("app-detect-unit");
-  const { detectApp } = await import(pathToFileURL(join(repoRoot, "lib", "app-detect.ts")).href);
+  const { detectApp, DETECT_FILES } = await import(pathToFileURL(join(repoRoot, "lib", "app-detect.ts")).href);
   const pkg = (deps, scripts = {}) => JSON.stringify({ dependencies: deps, scripts });
 
   const next = detectApp({ files: ["package.json", "package-lock.json", "next.config.js"], contents: { "package.json": pkg({ next: "15", react: "19", "@prisma/client": "5" }, { build: "next build", start: "next start" }) } });
@@ -62,6 +62,17 @@ export async function run({ repoRoot }) {
   r.check("a broken package.json falls through instead of throwing", broken.recognised === false || broken.runtime !== undefined);
 
   r.check("every recognised result says why", [next, vite, compose, docker, bot, fastapi, go, html].every((d) => d.evidence.length > 0));
+
+  // «Variabili mancanti»: the example file's names, read by the caller, come back with the detection.
+  r.check("without an example file there is nothing to propose", next.env === null);
+  const withEnv = detectApp({
+    files: ["package.json", ".env.example"],
+    contents: { "package.json": pkg({ express: "4" }) },
+    env: { file: ".env.example", keys: [{ key: "STRIPE_KEY", comment: "the secret key" }, { key: "SMTP_URL", comment: null }] },
+  });
+  r.check("with one, its names and their help", withEnv.env?.file === ".env.example" && withEnv.env.keys.length === 2 && withEnv.env.keys[0].comment === "the secret key");
+  r.check("and a line in what was found", withEnv.evidence.some((line) => line === ".env.example: 2 variabili da impostare"), withEnv.evidence.join(" | "));
+  r.check("the example files are read with the manifests", DETECT_FILES.includes(".env.example") && DETECT_FILES.includes(".env.sample") && DETECT_FILES.includes(".env.template"));
 
   return r.result();
 }

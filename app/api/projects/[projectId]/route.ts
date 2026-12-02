@@ -40,6 +40,7 @@ import { githubAccountExists } from "@/services/github-accounts";
 import { notesSummary } from "@/services/project-notes";
 import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gate";
 import { probeCiAccess } from "@/services/ci-gate";
+import { envCheckColumn, mergeEnvCheck, parseEnvCheck } from "@/lib/env-check";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -225,7 +226,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
     }
 
-    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId, ciSettings } =
+    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId, ciSettings, envCheck } =
       parsed.data;
 
     // What code runs, and how, is where `manage` would reach the machine —
@@ -324,6 +325,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         previews: ciSettings.previews ?? ciBefore.previews,
       };
       updates.ci_settings = JSON.stringify(next);
+    }
+    // «Variabili mancanti»: merged the same way; NULL again at every default.
+    if (envCheck !== undefined) {
+      updates.env_check = envCheckColumn(mergeEnvCheck(parseEnvCheck(project.env_check), envCheck));
     }
     if (restartCron !== undefined) {
       // The next occurrence is computed on save, so the page can show it at

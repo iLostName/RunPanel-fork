@@ -1049,6 +1049,8 @@ async function restoreProjectConfig(
         ...(payload.project.backup_settings !== undefined
           ? { backup_settings: payload.project.backup_settings }
           : {}),
+        // «Variabili mancanti», the same way.
+        ...(payload.project.env_check !== undefined ? { env_check: payload.project.env_check } : {}),
         updated_at: nowIso(),
       })
       .where("id", "=", targetId)

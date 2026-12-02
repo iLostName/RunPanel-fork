@@ -42,6 +42,34 @@ export async function run({ repoRoot }) {
   r.check("a repeated key keeps its first position and last value", JSON.stringify(dup.vars) === JSON.stringify([{ key: "A", value: "3" }, { key: "B", value: "2" }]));
   r.check("and is reported", JSON.stringify(dup.duplicates) === JSON.stringify(["A"]));
 
+  // The help an example file gives each name («Variabili mancanti», lib/env-check.ts).
+  const example = parseDotenv(
+    [
+      "# Stripe",
+      "# the secret key, from the dashboard",
+      "STRIPE_KEY=",
+      "",
+      "# a header far from anything",
+      "",
+      "PORT=3000 # where it listens",
+      "# DEBUG=sk_live_commented_out",
+      "SMTP_URL=",
+      "# Shown above a value with a quoted comment after it",
+      'NAME="x" # inline',
+      "NOHELP=1",
+      "#",
+      "__proto__=1",
+    ].join("\n")
+  );
+  r.check("the comment lines right above a name are its help", example.comments.STRIPE_KEY === "Stripe the secret key, from the dashboard", JSON.stringify(example.comments));
+  r.check("a blank line ends them", !("PORT" in example.comments) || example.comments.PORT === "where it listens", example.comments.PORT);
+  r.check("else the comment after the value", example.comments.PORT === "where it listens");
+  r.check("a commented-out assignment is never help, and ends what is above", !("SMTP_URL" in example.comments), JSON.stringify(example.comments));
+  r.check("the comment above wins over the one after", example.comments.NAME === "Shown above a value with a quoted comment after it");
+  r.check("a name without comments has no help", !("NOHELP" in example.comments));
+  r.check("__proto__ is a name like any other", parseDotenv("# help\n__proto__=1").comments.__proto__ === "help" && Object.getPrototypeOf(example.comments) === null);
+  r.check("no value ever ends up in the help", !JSON.stringify(example.comments).includes("sk_live"));
+
   const existing = [{ key: "A", value: "1" }, { key: "B", value: "2" }];
   const incoming = [{ key: "B", value: "20" }, { key: "C", value: "3" }, { key: "A", value: "1" }];
   const over = mergeEnv(existing, incoming, "overwrite");

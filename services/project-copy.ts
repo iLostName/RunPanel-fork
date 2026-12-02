@@ -118,6 +118,8 @@ export async function insertProjectCopy(input: CopyRowInput): Promise<ProjectsTa
         ? {
             // Whether a push waits for its CI: staging follows production's choice.
             ci_settings: source.ci_settings,
+            // The same code expects the same variables.
+            env_check: source.env_check,
             autostart: source.autostart,
             autostart_order: source.autostart_order,
             autostart_delay_s: source.autostart_delay_s,

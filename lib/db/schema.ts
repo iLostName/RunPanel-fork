@@ -192,6 +192,12 @@ export interface ProjectsTable {
    * for a green CI. NULL is every default, which is off. Migration 066.
    */
   ci_settings: string | null;
+  /**
+   * JSON — `EnvCheckSettings` in lib/env-check.ts: whether a deploy stops when
+   * the code expects a variable the app does not receive, and the names it
+   * does without. NULL is a warning only, nothing ignored. Migration 068.
+   */
+  env_check: string | null;
   created_at: string;
   updated_at: string;
 }

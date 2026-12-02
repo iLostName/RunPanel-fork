@@ -105,6 +105,23 @@ export async function run({ repoRoot }) {
     );
   }
   {
+    // «Variabili mancanti» (lib/env-check.ts): `variables` describes the code, so a runpanel.json may set it.
+    const plain = parseContractJson("{}");
+    r.check("no variables declared by default", plain.variables.required.length === 0 && plain.variables.optional.length === 0, JSON.stringify(plain.variables));
+    const repo = stripPanelOnlyFields({ variables: { required: ["STRIPE_KEY"], optional: ["SENTRY_DSN"] }, commands: { build: "make" } });
+    r.check("a runpanel.json keeps its variables", !repo.rejected.some((field) => field.startsWith("variables")), repo.rejected.join());
+    const merged = resolveContract({}, repo.contract);
+    r.check(
+      "and they reach the resolved contract with the rest of it",
+      merged.variables.required.join() === "STRIPE_KEY" && merged.variables.optional.join() === "SENTRY_DSN" && merged.commands.build === "make",
+      JSON.stringify(merged.variables)
+    );
+    const odd = resolveContract({}, { variables: { required: ["not a name", "OK_NAME"] }, commands: { build: "make" } });
+    r.check("a name that is not one does not cost the repository its whole contract", odd.commands.build === "make" && odd.variables.required.length === 2);
+    r.check("the panel may set them too", isContractInput({ variables: { required: ["A"] } }) && deployContractSchema.safeParse({ variables: { optional: ["B"] } }).success);
+    r.check("at most five hundred names", !deployContractSchema.safeParse({ variables: { required: Array.from({ length: 501 }, (_, i) => `V${i}`) } }).success);
+  }
+  {
     // Deploys without downtime: off unless the operator asks, and never from the repository.
     const plain = parseContractJson("{}");
     r.check("deploys without downtime are off by default, with a 15 s drain", plain.zeroDowntime.enabled === false && plain.zeroDowntime.drainSec === 15);

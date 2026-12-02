@@ -44,6 +44,7 @@ import { checkLoopbackLeak, listenPort, readAccess, syncGate } from "./access";
 import { closeGate } from "./access-gate";
 import { injectLinkedServiceEnv } from "./service-injection";
 import { loadProjectEnv } from "./project-env";
+import { checkExpectedVars } from "./env-check";
 import { alignServiceNames } from "./service-rename";
 import { connectionOrigin, maskUrlPassword } from "@/lib/service-env";
 import { composeContext } from "./docker/compose";
@@ -622,6 +623,26 @@ async function runDeploy(
         );
       }
     }
+
+    /*
+      «Variabili mancanti» (lib/env-check.ts): the names the code expects —
+      its .env.example, the contract's `variables` — against the ones the app
+      receives, said in the log. With «Blocca il deploy se mancano» on, the
+      deploy stops here: before a version folder is made, a rebuild stops the
+      app, a one-time command runs or anything is built, so the version online
+      is never touched. Without an example file or `variables`, nothing at all.
+    */
+    await checkExpectedVars({
+      project,
+      contract,
+      sourceDir,
+      appRoot,
+      envVars,
+      withheld: projectEnv.withheld,
+      repoSetVariables: typeof rawRepoContract === "object" && rawRepoContract !== null && Object.hasOwn(rawRepoContract, "variables"),
+      log: appendLog,
+    });
+    checkpoint();
 
     /*
       Without downtime, or the ordinary way. Decided on the resolved contract,

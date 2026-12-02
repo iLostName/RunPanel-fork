@@ -60,7 +60,7 @@ const MARKERS: [RegExp, DeployPhase][] = [
   [/^\s*--- (Health check|Switching traffic) ---/m, "health"],
   [/^\s*--- Starting application ---/m, "start"],
   [/^\s*--- (Building|Release) ---/m, "build"],
-  [/^\s*--- (Fetching source|Preflight) ---/m, "source"],
+  [/^\s*--- (Fetching source|Variabili attese|Preflight) ---/m, "source"],
 ];
 
 /** The furthest phase the log has reached. */
@@ -73,6 +73,7 @@ export function deployPhase(log: string | null | undefined): DeployPhase {
 export type DeployErrorCode =
   | "cancelled"
   | "env-unresolved"
+  | "env-missing"
   | "no-source"
   | "app-folder-missing"
   | "branch-missing"
@@ -121,6 +122,17 @@ const RULES: Rule[] = [
     explain: () => ({
       title: "Una variabile non si risolve",
       hint: "Il deploy si è fermato prima di toccare l'app: correggi il riferimento o il gruppo condiviso indicato nella scheda Variabili, poi riprova.",
+      fixes: ["env"],
+    }),
+  },
+  {
+    // `missingMessage` (lib/env-check.ts): «Blocca il deploy se mancano» is on
+    // and the code expects a name the app does not receive.
+    code: "env-missing",
+    test: /Manca(?:no)? \d+ variabil[ei] richiest[ae] da /,
+    explain: () => ({
+      title: "Mancano delle variabili",
+      hint: "Il deploy si è fermato prima di toccare l'app: aggiungi nella scheda Variabili quelle indicate, oppure segnale come «Ignora» se l'app ne fa a meno.",
       fixes: ["env"],
     }),
   },
