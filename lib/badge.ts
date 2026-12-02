@@ -316,6 +316,20 @@ export function isMemberIdShape(value: unknown): value is string {
 }
 
 /**
+ * Answers one address may have computed in a minute: each is a read of the
+ * store or a call to another server. The cache answers the rest, and past it
+ * the address gets the grey badge until the minute turns. A README's badges
+ * are a handful of addresses, asked again every five minutes at most.
+ */
+export const BADGE_MISS_RATE = { max: 60, windowMs: 60_000 } as const;
+
+/** Calls to one other server of the cluster at once, for the badges it holds: past them, the grey badge. */
+export const BADGE_MEMBER_IN_FLIGHT_MAX = 8;
+
+/** How long the list of the cluster's servers is kept: an address naming one that is not there costs a look at memory. */
+export const BADGE_MEMBERS_TTL_MS = 30_000;
+
+/**
  * Where a badge is served: `/badge/<token>/<file>` for a project of the panel
  * serving it, `/badge/<member>/<token>/<file>` for one of another server of
  * the cluster, which that panel asks.

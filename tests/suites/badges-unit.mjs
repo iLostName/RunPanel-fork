@@ -259,6 +259,28 @@ export async function run({ repoRoot }) {
       read("next.config.ts").includes('source: "/badge/:path*"') && read("next.config.ts").includes("default-src 'none'; style-src 'unsafe-inline'")
     );
     r.check("a deleted project's badges go from the cache with it", read("services", "project-delete.ts").includes("invalidateBadges()"));
+
+    // What the public address may cost: misses per reader, calls per server.
+    r.check(
+      "60 answers a minute the cache did not have, per address; 8 calls at once to one server; the cluster's list kept half a minute",
+      badge.BADGE_MISS_RATE.max === 60 && badge.BADGE_MISS_RATE.windowMs === 60_000 && badge.BADGE_MEMBER_IN_FLIGHT_MAX === 8 && badge.BADGE_MEMBERS_TTL_MS === 30_000
+    );
+    r.check(
+      "the public route counts per address only what the cache does not have",
+      route.includes("trustedClientIp(request)") && route.includes("admitMiss(ip, now)") && serve.indexOf("if (admit && !admit()) return Promise.resolve(null);") > serve.indexOf("if (hit && now - hit.at < TTL_MS")
+    );
+    r.check("another panel asking for its reader is not counted", read("app", "api", "cluster", "badge", "route.ts").includes("localBadge(token, file);"));
+    const remote = serve.slice(serve.indexOf("export async function remoteBadge"));
+    r.check(
+      "a server that is not in the cluster is refused before the cache, from the list kept half a minute",
+      remote.indexOf("await knownMembers(now)") > 0 && remote.indexOf("if (!member) return null;") < remote.indexOf("remember(key, () => askMember") && !serve.includes("getMember(")
+    );
+    const ask = serve.slice(serve.indexOf("async function askMember"));
+    r.check(
+      "calls to one server are capped, a place given back whatever happens, and past the cap the grey badge kept nowhere",
+      ask.indexOf("if (!limit.enter(member.id)) throw new MemberBusy();") < ask.indexOf("signedFetch(") && /finally \{\s*limit\.leave\(member\.id\);/.test(ask)
+    );
+    r.check("a server that does not answer is a miss kept the minute, not asked again at every request", /\} catch \{\s*return null;\s*\} finally/.test(ask));
     r.check("the link answers with a path of this panel, never cached", deploy.includes("Location: location") && deploy.includes('"Cache-Control": "no-store"') && !/new URL\(|redirect\(/.test(deploy));
   }
 

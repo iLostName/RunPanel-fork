@@ -10,12 +10,19 @@ import { pathToFileURL } from "node:url";
  * The part that needs one is the public address: no session and no cookie,
  * the picture with its cache headers and its ETag, and one 404 — the same
  * bytes and the same headers — for a secret nobody holds, a badge switched
- * off, a deleted project and a file that is not one. Then who may see the
+ * off, a deleted project, a file that is not one, and a reader who asked this
+ * minute for more answers than the cache had. Then who may see the
  * addresses, a new address that retires the old one at once, the activity
  * log, and where `/deploy` sends a browser. Run on Postgres too when it is
  * configured, for migration 060.
  */
-export const meta = { name: "badges", needsDocker: false, drivers: ["sqlite", "postgres"] };
+export const meta = {
+  name: "badges",
+  needsDocker: false,
+  drivers: ["sqlite", "postgres"],
+  // One proxy in front, so readers can be told apart by address.
+  env: { RUNPANEL_TRUSTED_PROXY_HOPS: "1" },
+};
 
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
@@ -288,6 +295,26 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("the project is deleted", res.status < 400, `${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
   const gone = await fetchBadge(base, gonePath);
   r.check("its badge is the same 404, byte for byte", gone.status === 404 && gone.text === unknown.text && shape(gone) === shape(unknown), String(gone.status));
+
+  // --- a reader who asks for more than the cache has ----------------------------------------------------
+  {
+    const { BADGE_MISS_RATE } = await import(pathToFileURL(join(repoRoot, "lib", "badge.ts")).href);
+    // A save empties the cache: the badge is an answer still to compute.
+    res = await owner.call(`/api/projects/${projectId}/badges`, json("PUT", { deploy: true }));
+    const live = res.body?.paths?.["deploy.svg"] ?? "";
+    const reader = { "x-forwarded-for": "203.0.113.7" };
+    for (let i = 0; i < BADGE_MISS_RATE.max; i++) await fetchBadge(base, `/badge/${"Q".repeat(18)}${String(i).padStart(4, "0")}/deploy.svg`, reader);
+    badge = await fetchBadge(base, live, reader);
+    r.check(
+      `past ${BADGE_MISS_RATE.max} answers a minute the cache did not have, one address gets the grey 404, even for a real badge`,
+      badge.status === 404 && badge.text === unknown.text && shape(badge) === shape(unknown),
+      `${badge.status} ${shape(badge)}`
+    );
+    badge = await fetchBadge(base, live, { "x-forwarded-for": "203.0.113.8" });
+    r.check("another address is not held back", badge.status === 200, String(badge.status));
+    badge = await fetchBadge(base, live, reader);
+    r.check("and what the cache has is served to the first one too", badge.status === 200, String(badge.status));
+  }
 
   // --- «Deploy su RunPanel» ----------------------------------------------------------------------------
   const go = async (path, cookie) => {
