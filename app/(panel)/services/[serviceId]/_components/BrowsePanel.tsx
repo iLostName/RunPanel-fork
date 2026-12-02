@@ -15,6 +15,7 @@ import { useBrowseCall } from "./BrowseKit";
 import { BrowseSql } from "./BrowseSql";
 import { BrowseRedis } from "./BrowseRedis";
 import { BrowseMongo } from "./BrowseMongo";
+import { serviceFamily } from "@/lib/service-versions";
 
 /**
  * The "Dati" tab: what is inside the database, for reading only.
@@ -34,8 +35,6 @@ interface ServiceDatabase {
   primary: boolean;
   present: boolean;
 }
-
-const BROWSABLE = new Set(["postgresql", "mysql", "redis", "mongodb"]);
 
 /** Whether this account may read rows: the console's permission. */
 export function canBrowseData(permission: Service["permission"]): boolean {
@@ -69,8 +68,10 @@ export function BrowsePanel({
   const api = useNodeApi();
   const call = useBrowseCall(serviceId);
   const allowed = canBrowseData(permission);
-  const supported = BROWSABLE.has(type);
-  const named = type !== "redis";
+  // By family: MariaDB browses like MySQL, Valkey like Redis.
+  const family = serviceFamily(type);
+  const supported = family !== null;
+  const named = family !== "redis";
 
   const { data, error, refresh } = useResource<{ supported: boolean; running: boolean; databases: ServiceDatabase[] }>(
     opened && allowed && supported && running && named ? api(`/api/services/${serviceId}/databases`) : null
@@ -94,7 +95,7 @@ export function BrowsePanel({
     body = <Hint tone="warn">Il database è fermo: avvialo per vedere i dati.</Hint>;
   } else if (!opened) {
     body = null;
-  } else if (type === "redis") {
+  } else if (family === "redis") {
     body = <BrowseRedis call={call} />;
   } else if (error && !data) {
     body = <LoadError what="l'elenco dei database" error={error} onRetry={() => void refresh()} />;
@@ -118,10 +119,10 @@ export function BrowsePanel({
             Database <span className="text-foreground font-mono">{chosen}</span>
           </p>
         )}
-        {type === "mongodb" ? (
+        {family === "mongodb" ? (
           <BrowseMongo key={chosen} call={call} database={chosen} />
         ) : (
-          <BrowseSql key={chosen} engine={type === "mysql" ? "mysql" : "postgresql"} database={chosen} call={call} />
+          <BrowseSql key={chosen} engine={family === "mysql" ? "mysql" : "postgresql"} database={chosen} call={call} />
         )}
       </div>
     );

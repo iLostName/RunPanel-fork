@@ -19,6 +19,7 @@ import { BuildSection } from "./settings/BuildSection";
 import { DangerSection } from "./settings/DangerSection";
 import { AdvancedSection, AutomationsSection, GeneralSection } from "./settings/MoreSections";
 import { MaintenanceSection } from "./settings/MaintenanceSection";
+import { BadgesSection } from "./settings/BadgesSection";
 import { NetworkSection } from "./settings/NetworkSection";
 import { ResourcesSection } from "./settings/ResourcesSection";
 import { SourceSection } from "./settings/SourceSection";
@@ -32,6 +33,7 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: string }[] = [
   { id: "build", label: "Build e avvio", icon: "solar:play-circle-linear" },
   { id: "addresses", label: "Indirizzi", icon: "solar:global-linear" },
   { id: "maintenance", label: "Manutenzione", icon: "solar:sledgehammer-linear" },
+  { id: "badges", label: "Badge e link", icon: "solar:medal-ribbon-linear" },
   { id: "network", label: "Rete", icon: "solar:routing-linear" },
   { id: "resources", label: "Risorse", icon: "solar:cpu-bolt-linear" },
   { id: "automations", label: "Automazioni", icon: "solar:calendar-linear" },
@@ -47,6 +49,7 @@ const SECTION_IDS = SECTIONS.map((s) => s.id);
 /** Which menu entry a section that saves on its own (see pending-saves.ts) belongs to. */
 const PENDING_SECTION: Record<string, SettingsSectionId> = {
   backup: "backup",
+  badges: "badges",
   maintenance: "maintenance",
   "one-time": "build",
   previews: "previews",
@@ -202,6 +205,9 @@ export function SettingsTab({
             onGoToSection={setSection}
             onPlannedChange={(maintenance) => onProjectChange((prev) => ({ ...prev, maintenance }))}
           />
+        </div>
+        <div {...show("badges")}>
+          <BadgesSection project={project} active={section === "badges"} registerPending={registerPending} />
         </div>
         <div {...show("network")}>
           <NetworkSection form={form} project={project} onProjectChange={onProjectChange} />

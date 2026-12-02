@@ -143,7 +143,20 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
 
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      /*
+        A README badge (`app/(public)/badge`) is an image anyone can open on its
+        own, where an SVG would run what it carries. The badges carry nothing,
+        and this says so in the one header a browser obeys there: no script, no
+        fetch, inline style only. Later rules win for the same header, and the
+        one a route sets itself does not survive the rule above.
+      */
+      {
+        source: "/badge/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" }],
+      },
+    ];
   },
 
   // The usual private ranges, so "open the panel from my phone" works without

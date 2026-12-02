@@ -29,7 +29,7 @@ export interface McpContext {
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS = `RunPanel is a self-hosted deploy panel. It manages projects (apps deployed from GitHub or a ZIP, run with a node/static/docker/compose/custom runtime), services (PostgreSQL, MySQL, Redis, MongoDB containers), backups, domains and HTTPS, users and permissions, panel updates, and possibly several servers joined in a cluster.
+const INSTRUCTIONS = `RunPanel is a self-hosted deploy panel. It manages projects (apps deployed from GitHub or a ZIP, run with a node/static/docker/compose/custom runtime), services (PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB containers), backups, domains and HTTPS, users and permissions, panel updates, and possibly several servers joined in a cluster.
 Every call runs as the user who owns the token, with exactly that user's permissions.
 Prefer the dedicated tools. For anything else, call list_endpoints to find the endpoint, then api_get (reads) or api_request (writes).
 Ids come from the list_* tools. Pass \`server\` (an id from list_servers) to act on another server of the cluster; omit it for this panel.
@@ -222,7 +222,7 @@ const TOOLS: Tool[] = [
   tool({
     name: "list_services",
     title: "List services",
-    description: "Database and cache services (PostgreSQL, MySQL, Redis, MongoDB) on one server, with status and the project each is linked to.",
+    description: "Database and cache services (PostgreSQL, MySQL, MariaDB, Redis, Valkey, MongoDB) on one server, with status and the project each is linked to.",
     input: z.object({ server }),
     write: false,
     run: ({ server }, ctx) => call(ctx, { method: "GET", path: "/api/services", server }),

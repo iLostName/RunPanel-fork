@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Input, Label, TextField } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { toast } from "@/lib/toast";
@@ -9,12 +9,14 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FormDialog } from "@/components/ui/FormDialog";
-import { FieldHint } from "@/components/ui/Hint";
+import { Code, FieldHint, Hint } from "@/components/ui/Hint";
 import { Technical } from "@/components/ui/Technical";
 import { SUBPAGE_TITLES } from "@/lib/nav";
 import { useCan } from "@/lib/hooks/useMe";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { DETECT_FILES } from "@/lib/app-detect";
+import { parseDeployLink } from "@/lib/deploy-link";
+import { sourceFromDeployLink } from "@/lib/new-project-plan";
 import { listZipRoot } from "@/lib/zip-listing";
 import { SourceStep } from "./_components/SourceStep";
 import { ReviewStep, type LaunchRequest } from "./_components/ReviewStep";
@@ -41,8 +43,12 @@ const STEPS: { id: Step; label: string }[] = [
 export default function NewProjectPage() {
   const api = useNodeApi();
   const canCreate = useCan("projects.create");
+  const search = useSearchParams();
+  // A «Deploy su RunPanel» link (`/deploy`, lib/deploy-link.ts), read once:
+  // the source starts filled in, and nothing goes on until «Continua».
+  const [link] = useState(() => (search ? parseDeployLink(search) : null));
   const [step, setStep] = useState<Step>("source");
-  const [source, setSource] = useState<PickedSource | null>(null);
+  const [source, setSource] = useState<PickedSource | null>(() => (link ? sourceFromDeployLink(link) : null));
   const [detect, setDetect] = useState<DetectState>({ status: "loading" });
   const [githubConnected, setGithubConnected] = useState(false);
   const [request, setRequest] = useState<LaunchRequest | null>(null);
@@ -156,6 +162,12 @@ export default function NewProjectPage() {
 
       {step === "source" && (
         <>
+          {link && (
+            <Hint icon="solar:link-round-linear" title="Deploy su RunPanel" className="mb-4">
+              Hai aperto un link «Deploy su RunPanel» per <Code>github.com/{link.repo}</Code>. Controlla che sia il repository giusto,
+              poi premi Continua.
+            </Hint>
+          )}
           <SourceStep initial={source} onContinue={chooseSource} />
           <Technical>
             <EmptyProjectLink />
@@ -169,6 +181,8 @@ export default function NewProjectPage() {
         <div hidden={step !== "review"}>
           <ReviewStep
             source={source}
+            // The link's runtime counts only where the detection is not sure.
+            runtimeHint={link && source.kind === "github" && source.url === sourceFromDeployLink(link).url ? link.runtime : null}
             detect={detect}
             githubConnected={githubConnected}
             onGithubConnected={() => setGithubConnected(true)}

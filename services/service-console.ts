@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "child_process";
 import type { ServicesTable } from "@/lib/db/schema";
 import { sanitizedProcessEnv } from "@/lib/env";
 import { mongoShellCall } from "@/lib/service-exec";
+import { clientAuthEnv, serviceEngine } from "@/lib/service-versions";
 import { dockerStream, dockerTry } from "./docker/cli";
 import { serviceEvents, type ConsoleMode } from "./events";
 import { serviceAllows, watchAccess } from "@/lib/stream-guard";
@@ -101,8 +102,10 @@ function engineCommand(
   mongoBinary: string
 ): { env: Record<string, string>; argv: string[] } {
   const { user, password, database } = target.credentials;
+  const engine = serviceEngine(service.type);
 
-  switch (service.type) {
+  // By family: MariaDB is a MySQL and Valkey a Redis, each with its own client.
+  switch (engine?.family) {
     case "postgresql":
       // `POSTGRES_USER` is effectively the superuser of the official image, so
       // this is the same identity the panel already administers with. Aligned
@@ -142,9 +145,9 @@ function engineCommand(
       // `-u root` because `MYSQL_ROOT_PASSWORD` is the same password and root
       // is who the panel's own database operations already use.
       return {
-        env: { MYSQL_PWD: password },
+        env: clientAuthEnv(service.type, password),
         argv: [
-          "mysql", "-u", "root",
+          engine.binaries.client, "-u", "root",
           "--table", "--force", "--unbuffered", "--show-warnings", "--skip-pager",
           "--default-character-set=utf8mb4",
           ...(database ? ["-D", database] : []),
@@ -158,8 +161,8 @@ function engineCommand(
       // `REDISCLI_AUTH` over `-a` is the precedent the backup dumper already
       // set, and it also silences the warning `-a` prints on stderr.
       return {
-        env: password ? { REDISCLI_AUTH: password } : {},
-        argv: ["redis-cli", "-n", database || "0", "--no-raw", "--no-auth-warning"],
+        env: clientAuthEnv(service.type, password),
+        argv: [engine.binaries.client, "-n", database || "0", "--no-raw", "--no-auth-warning"],
       };
 
     case "mongodb":

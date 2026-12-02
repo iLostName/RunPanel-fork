@@ -13,18 +13,35 @@ import { ChoiceCard, ChoiceGroup } from "@/components/ui/ChoiceCard";
 import { Field } from "@/components/ui/Field";
 import { Advanced } from "@/components/ui/Technical";
 import { connectionEnvKey } from "@/lib/service-env";
+import { serviceFamily } from "@/lib/service-versions";
 import { serviceCredentialsSchema } from "@/lib/validation";
 import { firstFreePort, portsInUse } from "@/lib/ports";
 import { DATABASE_OPTIONS, databaseOption, type ServiceType } from "../_data/catalog";
 import { ServerPicker } from "@/components/cluster/ServerBits";
-import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
+import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
 /** A name nobody has to invent: "shop-db", "shop-cache", or "postgresql-db" with no project. */
 function suggestedName(type: ServiceType, projectSlug: string | undefined): string {
-  const suffix = type === "redis" ? "cache" : "db";
+  const suffix = serviceFamily(type) === "redis" ? "cache" : "db";
   return projectSlug ? `${projectSlug}-${suffix}` : `${type}-${suffix}`;
+}
+
+/** The four everyone knows, then the ones under «Altri motori». */
+const MAIN_OPTIONS = DATABASE_OPTIONS.filter((opt) => !opt.more);
+const MORE_OPTIONS = DATABASE_OPTIONS.filter((opt) => opt.more);
+
+/**
+ * A server of the cluster whose panel predates an engine answers 400 on the
+ * type, in a list of issues nobody should have to read. Said in its place.
+ */
+function unknownEngineOnServer(data: unknown): boolean {
+  const details = (data as { details?: unknown } | null)?.details;
+  return (
+    Array.isArray(details) &&
+    details.some((issue) => Array.isArray((issue as { path?: unknown })?.path) && (issue as { path: unknown[] }).path[0] === "type")
+  );
 }
 
 /**
@@ -39,6 +56,7 @@ function suggestedName(type: ServiceType, projectSlug: string | undefined): stri
 export function DatabaseForm({ projectId }: { projectId?: string }) {
   const api = useNodeApi();
   const href = useServerHref();
+  const { current, isRemote } = useNode();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
 
@@ -129,6 +147,12 @@ export function DatabaseForm({ projectId }: { projectId?: string }) {
       if (!res.ok) {
         // A port taken since the page loaded: take the free one the panel found.
         if (data.code === "port_taken" && typeof data.suggestedPort === "number") setPortTyped(String(data.suggestedPort));
+        if (res.status === 400 && isRemote && option.more && unknownEngineOnServer(data)) {
+          toast.error(
+            `Il server «${current?.name ?? "scelto"}» non conosce ${option.label}: aggiornalo da Impostazioni › Aggiornamenti.`
+          );
+          return;
+        }
         toast.error(data.error ?? "Creazione non riuscita");
         return;
       }
@@ -163,7 +187,7 @@ export function DatabaseForm({ projectId }: { projectId?: string }) {
         <PanelHeader title="Che database ti serve?" description="Se non sai quale, PostgreSQL va bene quasi sempre" />
 
         <ChoiceGroup label="Tipo di database" className="grid-cols-2 sm:grid-cols-4">
-          {DATABASE_OPTIONS.map((opt) => (
+          {MAIN_OPTIONS.map((opt) => (
             <ChoiceCard
               key={opt.type}
               selected={type === opt.type}
@@ -173,6 +197,22 @@ export function DatabaseForm({ projectId }: { projectId?: string }) {
             />
           ))}
         </ChoiceGroup>
+
+        {/* Closed for whoever only needs «a database», open in expert mode. */}
+        <Advanced title="Altri motori" summary={MORE_OPTIONS.map((opt) => opt.label).join(", ")}>
+          <ChoiceGroup label="Altri motori" className="grid-cols-1 sm:grid-cols-2">
+            {MORE_OPTIONS.map((opt) => (
+              <ChoiceCard
+                key={opt.type}
+                selected={type === opt.type}
+                onSelect={() => chooseType(opt.type)}
+                title={opt.label}
+                description={opt.description}
+                icon={opt.icon}
+              />
+            ))}
+          </ChoiceGroup>
+        </Advanced>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

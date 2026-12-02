@@ -51,7 +51,7 @@ Pick any commit from the branch's history and deploy it. The project holds there
 <td valign="top">
 
 ### 🗄️ Databases on demand
-PostgreSQL, MySQL, Redis and MongoDB provisioned as labelled containers with their own volumes. The connection URL reaches the app only through an explicit switch.
+PostgreSQL, MySQL, MariaDB, Redis, Valkey and MongoDB provisioned as labelled containers with their own volumes. The connection URL reaches the app only through an explicit switch.
 
 </td>
 </tr>

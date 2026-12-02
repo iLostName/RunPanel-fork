@@ -254,6 +254,8 @@ Before anything is stopped, copied or overwritten:
 
 Restore does not compare engine versions: a dump from one major restored onto another is accepted and fails halfway, with the safety backup already taken.
 
+A dump only goes into a database of the same engine: MySQL and MariaDB look interchangeable, but their full dumps carry different system tables, and a cross restore is refused. The one exception is a Redis backup into a Valkey: it goes ahead when the backup comes from Redis 7.2 or older. The panel reads the dump's header before the safety backup and before stopping anything, and refuses, saying why, a backup from Redis 7.4 or 8, which Valkey cannot read.
+
 ### From an uploaded archive
 
 **Ripristina da un archivio** (restore from an archive), on the Backup page, is for an archive that is not in the list: one downloaded earlier, or the backups of a server that is gone. Owner only.

@@ -1,8 +1,9 @@
 import type { ServiceMount } from "@/lib/mount";
+import { SERVICE_ENGINES, type ServiceType } from "@/lib/service-versions";
 
 export interface ServiceConfig {
   name: string;
-  type: "postgresql" | "mysql" | "redis" | "mongodb";
+  type: ServiceType;
   version: string;
   port: number;
   credentials: { user: string; password: string; database: string };
@@ -40,4 +41,25 @@ export interface IServiceTemplate {
   defaultVersion: string;
   getDockerConfig(config: ServiceConfig): DockerRunConfig;
   getConnectionString(config: ServiceConfig): string;
+}
+
+/**
+ * What every template shares, read from the engine table: the image with the
+ * service's version as its tag, the port inside the container, and the volume.
+ *
+ * The volume's NAME deliberately does not depend on the version:
+ * `serviceVolumeNames` probes a template with its default version rather than
+ * the service's own, and takes only the part before the colon. A name that
+ * varied by version would make deleting a PostgreSQL 15 service compute the
+ * volume of a PostgreSQL 18 one. Only the mount point follows the version,
+ * which matters for PostgreSQL alone: see `postgresVolumePath`.
+ */
+export function engineRunBase(type: ServiceType, config: ServiceConfig): Omit<DockerRunConfig, "env"> {
+  const engine = SERVICE_ENGINES[type];
+  const owner = config.projectSlug ? `${config.projectSlug}-` : "";
+  return {
+    image: `${engine.image}:${config.version}`,
+    volumes: [`${engine.volumePrefix}-${owner}${config.name}:${engine.dataDir(config.version)}`],
+    port: engine.port,
+  };
 }

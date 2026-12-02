@@ -4,11 +4,14 @@ import type { ServicesTable } from "@/lib/db/schema";
 import { buildConnectionString } from "@/lib/service-env";
 import { CONTAINER_LOG_ARGS } from "@/lib/docker-cleanup";
 import { envFlags, REDIS_PASSWORD_VAR } from "@/lib/service-exec";
+import { serviceEngine, serviceFamily } from "@/lib/service-versions";
 import { IServiceTemplate, ServiceConfig } from "./service-templates/types";
 import { postgresqlTemplate } from "./service-templates/postgresql";
 import { mysqlTemplate } from "./service-templates/mysql";
 import { redisTemplate } from "./service-templates/redis";
 import { mongodbTemplate } from "./service-templates/mongodb";
+import { mariadbTemplate } from "./service-templates/mariadb";
+import { valkeyTemplate } from "./service-templates/valkey";
 import { docker, dockerTry } from "./docker/cli";
 import { labelArgs, serviceContainerName } from "./docker/labels";
 import type { ServiceMount } from "@/lib/mount";
@@ -34,6 +37,8 @@ const templates: Record<string, IServiceTemplate> = {
   mysql: mysqlTemplate,
   redis: redisTemplate,
   mongodb: mongodbTemplate,
+  mariadb: mariadbTemplate,
+  valkey: valkeyTemplate,
 };
 
 export function getTemplate(type: string): IServiceTemplate | null {
@@ -42,7 +47,8 @@ export function getTemplate(type: string): IServiceTemplate | null {
 
 export function generateCredentials(type: string): { user: string; password: string; database: string } {
   const password = crypto.randomBytes(16).toString("hex");
-  if (type === "redis") {
+  // Redis and Valkey: a password and numbered databases, and no user.
+  if (serviceFamily(type) === "redis") {
     return { user: "", password, database: "0" };
   }
   return { user: "runpanel", password, database: "runpanel_db" };
@@ -170,9 +176,12 @@ export async function provisionService(
     Redis takes its password as an argument, and Docker does not expand a
     variable in one. A shell does: the image's own entrypoint still runs, so the
     server still drops to its `redis` user, and the value travels like the
-    others above.
+    others above. Valkey the same way, naming its own server: its entrypoint
+    drops privileges only for `valkey-server`.
   */
-  const redisPassword = config.type === "redis" && config.credentials.password ? config.credentials.password : null;
+  const engine = serviceEngine(config.type);
+  const redisPassword =
+    engine?.family === "redis" && config.credentials.password ? config.credentials.password : null;
   if (redisPassword) env[REDIS_PASSWORD_VAR] = redisPassword;
   args.push(...envFlags(env));
   if (redisPassword) args.push("--entrypoint", "sh");
@@ -183,8 +192,8 @@ export async function provisionService(
 
   args.push(dockerConfig.image);
 
-  if (redisPassword) {
-    args.push("-c", `exec docker-entrypoint.sh redis-server --requirepass "$${REDIS_PASSWORD_VAR}"`);
+  if (redisPassword && engine) {
+    args.push("-c", `exec docker-entrypoint.sh ${engine.binaries.server} --requirepass "$${REDIS_PASSWORD_VAR}"`);
   }
 
   const { stdout } = await docker(args, { env, timeout: 180_000 });

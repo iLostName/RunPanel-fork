@@ -99,6 +99,8 @@ export const ACTION_LABEL: Record<string, string> = {
   "project.maintenance.start": "Modalità manutenzione attivata",
   "project.maintenance.end": "Modalità manutenzione disattivata",
   "project.maintenance.bypass": "Link della manutenzione rigenerato",
+  "project.badges": "Badge del README impostati",
+  "project.badges.rotate": "Indirizzo dei badge rigenerato",
   "project.sleep.settings": "Sonno dell'app impostato",
   "project.sleep.now": "App addormentata a mano",
   "project.wake.now": "App svegliata a mano",

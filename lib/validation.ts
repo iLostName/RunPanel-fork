@@ -8,7 +8,8 @@ import { deployPhases } from "./deploy-phases";
 import { MAX_DISPLAY_NAME } from "./service-name";
 import { GROUP_NAME_PATTERN, GROUP_NAME_RULE } from "./env-refs";
 import { isContractInput } from "./deploy-contract";
-import { versionsFor } from "./service-versions";
+import { SERVICE_TYPES, versionsFor } from "./service-versions";
+import { BADGE_LANGS, UPTIME_PERIODS } from "./badge";
 import {
   COMPOSE_SERVICE_PATTERN,
   EXCLUDE_PATH_RULE,
@@ -1085,7 +1086,7 @@ export const serviceCredentialsSchema = z.object({
 export const createServiceSchema = z
   .object({
     name: serviceNameSchema,
-    type: z.enum(["postgresql", "mysql", "redis", "mongodb"]),
+    type: z.enum(SERVICE_TYPES),
     version: z.string().min(1).max(32),
     port: z.number().int().min(1).max(65535),
     projectId: z.string().optional(),
@@ -2282,6 +2283,20 @@ const maintenanceLinkSchema = z
       .refine((value) => safeLinkUrl(value) !== null, "Link non valido: usa un indirizzo https://, un'email (mailto:) o un telefono (tel:)"),
   })
   .strict();
+
+/**
+ * A project's README badges, from the settings' save bar (lib/badge.ts).
+ * Every field is optional and absent means unchanged.
+ */
+export const badgeSettingsSchema = z
+  .object({
+    deploy: z.boolean().optional(),
+    uptime: z.boolean().optional(),
+    uptimePeriod: z.enum(UPTIME_PERIODS, { message: "Il periodo dell'uptime è 24h o 30d" }).optional(),
+    lang: z.enum(BADGE_LANGS, { message: "La lingua dei badge è it o en" }).optional(),
+  })
+  .strict()
+  .refine((change) => Object.values(change).some((v) => v !== undefined), "Niente da cambiare");
 
 /** The whole design, as the settings' save bar sends it. */
 export const maintenanceDesignSchema = z

@@ -5,6 +5,7 @@ import { getDb, nowIso } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
 import { deleteGrantsFor } from "@/lib/users";
 import { closeGate } from "./access-gate";
+import { invalidateBadges } from "./badges/serve";
 import { cancelDeploy, clearQueuedDeploy } from "./deploy-queue";
 import { disconnectFromNetwork, removeProjectNetwork } from "./docker-network";
 import { removeProjectImages } from "./docker/images";
@@ -176,6 +177,9 @@ export async function deleteProject(project: ProjectsTable, opts: { deleteServic
     // a single delete is enough — no hand-rolled ordering to get wrong.
     await db.deleteFrom("projects").where("id", "=", projectId).execute();
     await deleteGrantsFor("project", projectId);
+    // Its badges went with it (migration 060): their address is the 404 of
+    // one that never existed from the next request, not in a minute.
+    invalidateBadges();
 
     if (hostnames.length > 0) {
       void applyProxy().then(() => hostnames.forEach(forgetCertificate));

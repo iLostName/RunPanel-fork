@@ -1,4 +1,4 @@
-import { IServiceTemplate, ServiceConfig, DockerRunConfig } from "./types";
+import { engineRunBase, type DockerRunConfig, type IServiceTemplate, type ServiceConfig } from "./types";
 import { defaultVersionFor } from "@/lib/service-versions";
 
 export const mysqlTemplate: IServiceTemplate = {
@@ -7,15 +7,13 @@ export const mysqlTemplate: IServiceTemplate = {
 
   getDockerConfig(config: ServiceConfig): DockerRunConfig {
     return {
-      image: `mysql:${config.version}`,
+      ...engineRunBase("mysql", config),
       env: {
         MYSQL_ROOT_PASSWORD: config.credentials.password,
         MYSQL_DATABASE: config.credentials.database,
         MYSQL_USER: config.credentials.user,
         MYSQL_PASSWORD: config.credentials.password,
       },
-      volumes: [`runpanel-mysql-${config.projectSlug ? config.projectSlug + "-" : ""}${config.name}:/var/lib/mysql`],
-      port: 3306,
     };
   },
 

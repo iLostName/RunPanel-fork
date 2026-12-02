@@ -33,7 +33,8 @@ export type TriggerType = "manual" | "webhook" | "poll";
  * behind NAT or on a private network does not have.
  */
 export type DeployTrigger = "webhook" | "poll";
-export type ServiceType = "postgresql" | "mysql" | "redis" | "mongodb";
+/** One of `SERVICE_TYPES` (lib/service-versions.ts). Free text in the store: no constraint to change for a new engine. */
+export type ServiceType = ServiceTypeName;
 export type WebhookStatus = "accepted" | "rejected" | "ignored";
 
 /**
@@ -50,6 +51,7 @@ export type OneTimeCommandStatus = "queued" | "claimed" | "done" | "failed";
 // Declared where the column semantics live, so the two cannot disagree.
 export type { AccessMode } from "../access-columns";
 import type { AccessMode } from "../access-columns";
+import type { ServiceType as ServiceTypeName } from "../service-versions";
 export type { EnvironmentKind } from "../environments";
 import type { EnvironmentKind } from "../environments";
 import type { TaskRunStatus, TaskRunsIn, TaskTrigger } from "../tasks-rules";
@@ -281,6 +283,25 @@ export interface GithubAccountsTable {
   scopes: string | null;
   /** 0 | 1 */
   is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A project's README badges — see migration 060 and lib/badge.ts. No row: every badge off. */
+export interface ProjectBadgesTable {
+  project_id: string;
+  /** sha256 of the address's secret, hex: what a request is looked up by. */
+  token_hash: string;
+  /** The secret, encrypted for the purpose "badge", so the settings can show the address again. */
+  token_sealed: string;
+  /** 0 | 1 */
+  deploy: number;
+  /** 0 | 1 */
+  uptime: number;
+  /** `'24h'` | `'30d'` */
+  uptime_period: string;
+  /** `'it'` | `'en'` */
+  lang: string;
   created_at: string;
   updated_at: string;
 }
@@ -1544,6 +1565,7 @@ export interface Database {
   project_previews: ProjectPreviewsTable;
   project_maintenance: ProjectMaintenanceTable;
   project_notes: ProjectNotesTable;
+  project_badges: ProjectBadgesTable;
   preview_env_vars: PreviewEnvVarsTable;
   one_time_commands: OneTimeCommandsTable;
   services: ServicesTable;

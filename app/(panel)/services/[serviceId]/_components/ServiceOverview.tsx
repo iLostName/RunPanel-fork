@@ -7,6 +7,7 @@ import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { KeyValue } from "@/components/ui/KeyValue";
 import { Code } from "@/components/ui/Hint";
 import { serviceLabel } from "@/lib/service-env";
+import { engineImage, serviceEngine } from "@/lib/service-versions";
 import { formatRelative } from "@/lib/format";
 import { useServerHref } from "@/lib/hooks/useNode";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,12 @@ export function ServiceOverview({
   const href = useServerHref();
   const canOperate = service.permission?.level !== "read";
   const label = serviceLabel(service.type);
+  // For the expert: which image runs, and which programs the panel calls in it.
+  const engine = serviceEngine(service.type);
+  const image = engineImage(service.type, service.version);
+  const programs = engine
+    ? [...new Set([engine.binaries.client, ...engine.binaries.dump, engine.binaries.admin])].join(", ")
+    : null;
 
   const verdict =
     service.status === "running"
@@ -89,6 +96,8 @@ export function ServiceOverview({
               { label: "Creato", value: formatRelative(service.created_at) },
               { label: "Container", value: service.containerName, mono: true, technical: true },
               { label: "Porta interna", value: String(service.internalPort), mono: true, technical: true },
+              ...(image ? [{ label: "Immagine", value: image, mono: true, technical: true }] : []),
+              ...(programs ? [{ label: "Programmi usati", value: programs, mono: true, technical: true }] : []),
             ]}
           />
           <div className="flex flex-wrap gap-2">

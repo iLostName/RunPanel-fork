@@ -3,6 +3,7 @@ import path from "path";
 import type { ServicesTable } from "@/lib/db/schema";
 import { docker, dockerToFile, dockerTry } from "../docker/cli";
 import { mongoToolCall } from "@/lib/service-exec";
+import { SERVICE_ENGINES, clientAuthEnv, isServiceType, type ServiceType } from "@/lib/service-versions";
 import { databaseAdmin, execArgs, serviceTarget, type ServiceTarget } from "../service-databases";
 import { formatBytes } from "@/lib/format";
 import type { RunContext, StagedFile } from "./types";
@@ -152,16 +153,19 @@ const postgres: EngineDump = {
   },
 };
 
-const mysql: EngineDump = {
+/** MySQL's and MariaDB's: the same flags, each with its own dumper and client. */
+const mysqlFamily = (type: "mysql" | "mariadb"): EngineDump => ({
   entry: (serviceName, database) => `databases/${serviceName}/${database ?? "all"}.sql.gz`,
 
   async run(target, database, destination, ctx) {
-    // MariaDB images renamed the client; the fallback mirrors the mongosh/mongo
-    // one already in service-databases.ts.
-    const binary = await findBinary(target, ["mysqldump", "mariadb-dump"]);
-    if (!binary) throw new DumpSkipped("L'immagine non contiene mysqldump né mariadb-dump");
+    // Read from the engine table, in order: an image may name its dumper
+    // either way, and MariaDB 11 has only `mariadb-dump`. The fallback mirrors
+    // the mongosh/mongo one in service-databases.ts.
+    const { binaries } = SERVICE_ENGINES[type];
+    const binary = await findBinary(target, [...binaries.dump]);
+    if (!binary) throw new DumpSkipped(`L'immagine non contiene ${binaries.dump.join(" né ")}`);
 
-    const env = { MYSQL_PWD: target.credentials.password };
+    const env = clientAuthEnv(type, target.credentials.password);
     const args = [
       ...execArgs(target, env),
       binary,
@@ -194,12 +198,12 @@ const mysql: EngineDump = {
         tool: binary,
         toolVersion: await toolVersion(target, binary),
         format: "plain-sql",
-        restoreWith: "mysql -u root",
+        restoreWith: `${binaries.client} -u root`,
         uncompressedBytes: result.rawBytes,
       },
     };
   },
-};
+});
 
 const mongodb: EngineDump = {
   entry: (serviceName, database) =>
@@ -239,20 +243,21 @@ const mongodb: EngineDump = {
   },
 };
 
-const redis: EngineDump = {
+/** Redis's and Valkey's: the same snapshot, each through its own cli. */
+const redisFamily = (type: "redis" | "valkey"): EngineDump => ({
   entry: (serviceName) => `databases/${serviceName}/dump.rdb.gz`,
 
   async run(target, _database, destination, ctx) {
-    const password = target.credentials.password;
+    const cli = SERVICE_ENGINES[type].binaries.client;
 
     // `--rdb -` asks the server for a snapshot over the replication protocol
     // and writes it to stdout: consistent, and with no need to reach into the
     // volume. The password goes through REDISCLI_AUTH rather than `-a` for the
     // same reason MySQL uses MYSQL_PWD — the warning would land in the data.
-    const env: Record<string, string> = password ? { REDISCLI_AUTH: password } : {};
+    const env = clientAuthEnv(type, target.credentials.password);
     const args = [
       ...execArgs(target, env),
-      "redis-cli",
+      cli,
       "--no-auth-warning",
       "--rdb", "-",
     ];
@@ -267,19 +272,19 @@ const redis: EngineDump = {
       return {
         sha256: result.sha256,
         meta: {
-          tool: "redis-cli --rdb",
-          toolVersion: await toolVersion(target, "redis-cli"),
+          tool: `${cli} --rdb`,
+          toolVersion: await toolVersion(target, cli),
           format: "rdb",
           restoreWith: "stop, replace /data/dump.rdb, start",
           uncompressedBytes: result.rawBytes,
         },
       };
     } catch (err) {
-      ctx.log(`  redis-cli --rdb non ha funzionato (${(err as Error).message}); provo con BGSAVE`);
-      return bgsaveFallback(target, destination, ctx);
+      ctx.log(`  ${cli} --rdb non ha funzionato (${(err as Error).message}); provo con BGSAVE`);
+      return bgsaveFallback(type, target, destination, ctx);
     }
   },
-};
+});
 
 /**
  * Older builds refuse `--rdb -`. Ask the server to write its own snapshot, wait
@@ -287,16 +292,16 @@ const redis: EngineDump = {
  * but it is the difference between a backup and no backup.
  */
 async function bgsaveFallback(
+  type: "redis" | "valkey",
   target: ServiceTarget,
   destination: string,
   ctx: RunContext
 ): Promise<DumpOutput> {
-  const auth: Record<string, string> = target.credentials.password
-    ? { REDISCLI_AUTH: target.credentials.password }
-    : {};
+  const client = SERVICE_ENGINES[type].binaries.client;
+  const auth = clientAuthEnv(type, target.credentials.password);
   const cli = (...rest: string[]) => [
     ...execArgs(target, auth),
-    "redis-cli",
+    client,
     "--no-auth-warning",
     ...rest,
   ];
@@ -323,7 +328,7 @@ async function bgsaveFallback(
   return {
     sha256: result.sha256,
     meta: {
-      tool: "redis-cli BGSAVE + cat",
+      tool: `${client} BGSAVE + cat`,
       format: "rdb",
       restoreWith: "stop, replace /data/dump.rdb, start",
       uncompressedBytes: result.rawBytes,
@@ -331,11 +336,13 @@ async function bgsaveFallback(
   };
 }
 
-const ENGINES: Record<string, EngineDump> = {
+const ENGINES: Record<ServiceType, EngineDump> = {
   postgresql: postgres,
-  mysql,
+  mysql: mysqlFamily("mysql"),
+  mariadb: mysqlFamily("mariadb"),
   mongodb,
-  redis,
+  redis: redisFamily("redis"),
+  valkey: redisFamily("valkey"),
 };
 
 /**
@@ -347,7 +354,7 @@ export async function dumpServiceDatabase(
   database: string | null,
   ctx: RunContext
 ): Promise<DumpResult> {
-  const engine = ENGINES[service.type];
+  const engine = isServiceType(service.type) ? ENGINES[service.type] : null;
   if (!engine) throw new DumpSkipped(`Nessun dump disponibile per il tipo "${service.type}"`);
 
   if (!(await isRunning(service.container_name))) {

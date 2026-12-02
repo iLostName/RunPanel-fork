@@ -12,10 +12,22 @@ Un *servizio* è un database gestito dal pannello: un container etichettato, con
 | MySQL | 9, 8 | 3306 | `DATABASE_URL` |
 | Redis | 8, 7, 6 | 6379 | `REDIS_URL` |
 | MongoDB | 8.0, 7.0 | 27017 | `MONGODB_URL` |
+| MariaDB | 11.8, 11.4, 10.11 | 3306 | `DATABASE_URL` |
+| Valkey | 9, 8 | 6379 | `REDIS_URL` |
 
-Le versioni sono le major supportate dall'immagine ufficiale. La versione è salvata per servizio: quando l'elenco cambia, un servizio esistente non viene toccato.
+Le versioni sono le major supportate dall'immagine ufficiale; per MariaDB solo le versioni LTS, con la minor, perché il tag `11` segue l'ultima 11.x. La versione è salvata per servizio: quando l'elenco cambia, un servizio esistente non viene toccato.
 
-Alla creazione il nome viene proposto dal progetto (`mio-sito-db`, `mio-sito-cache` per Redis) e la porta è la prima libera sul server, già verificata; porta, utente, password e reti stanno in **Avanzate**. Utente e database sono `runpanel` e `runpanel_db`, con una password casuale; si possono cambiare. Redis ha solo una password. Vedere le credenziali richiede il livello Gestione sul servizio.
+Alla creazione il nome viene proposto dal progetto (`mio-sito-db`, `mio-sito-cache` per Redis e Valkey) e la porta è la prima libera sul server, già verificata; porta, utente, password e reti stanno in **Avanzate**. Utente e database sono `runpanel` e `runpanel_db`, con una password casuale; si possono cambiare. Redis e Valkey hanno solo una password. Vedere le credenziali richiede il livello Gestione sul servizio.
+
+### MariaDB e Valkey
+
+In **Database › Nuovo** stanno sotto **Altri motori**, chiuso di default e già aperto in modalità esperto.
+
+- **MariaDB** è compatibile con MySQL: le app scritte per MySQL di solito funzionano senza modifiche. L'app riceve `DATABASE_URL` con lo schema `mysql://`, che i driver MySQL accettano. Console, Dati, Database interni e Backup funzionano come per MySQL, con i programmi `mariadb`, `mariadb-dump` e `mariadb-admin`. Il container si aggiorna da solo quando cambi versione (`MARIADB_AUTO_UPGRADE`).
+- **Valkey** è compatibile con Redis ed è open source con licenza BSD. L'app riceve la stessa `REDIS_URL`; Console, Dati e Backup funzionano come per Redis, con `valkey-cli`.
+- Il wizard del nuovo progetto propone MariaDB solo se il repository usa il driver `mariadb`, e Valkey solo se usa `iovalkey` o Valkey GLIDE.
+- In un cluster ogni server crea i suoi database: un server con un pannello più vecchio non conosce i motori nuovi, e il form chiede di aggiornarlo.
+- In modalità esperto la Panoramica del database mostra l'immagine e i programmi che il pannello usa dentro il container.
 
 La porta viene pubblicata su tutte le interfacce. Per limitarla a certi indirizzi, già alla creazione o dopo, vedi [Accesso di rete](network.md).
 
@@ -25,7 +37,7 @@ Stesso header della pagina progetto (nome rinominabile sul posto, stato, Avvia/R
 
 ## La console
 
-Tre modalità: **Motore** (il client già autenticato: `psql`, `mysql`, `redis-cli`, `mongosh`), **Shell** dentro il container e **Log** del container in diretta.
+Tre modalità: **Motore** (il client già autenticato: `psql`, `mysql`, `mariadb`, `redis-cli`, `valkey-cli`, `mongosh`), **Shell** dentro il container e **Log** del container in diretta.
 
 - Motore e Shell richiedono il servizio acceso e il permesso del terminale sul servizio; a ogni apertura della pagina c'è un avviso da accettare, perché da lì si cancellano dati senza copia.
 - Il Log mostra le ultime 200 righe, funziona anche a servizio fermo e non viene salvato.
@@ -38,7 +50,7 @@ Nella scheda **Database interni** un server ne ospita più d'uno: si creano e si
 
 - Nomi in minuscolo, cifre e trattino basso, al massimo 63 caratteri.
 - I database di sistema non si eliminano; quello principale se ne va solo eliminando il servizio. Un database Postgres con connessioni aperte viene rifiutato invece di essere chiuso a forza.
-- Redis non ha database con nome: la pagina spiega come usare `/0`, `/1` e così via.
+- Redis e Valkey non hanno database con nome: la pagina spiega come usare `/0`, `/1` e così via.
 
 ## Il collegamento a un progetto
 
@@ -74,6 +86,6 @@ Un bind **sostituisce** la cartella del container. Per questo, la prima volta, i
 
 ## Rinominare un servizio
 
-**Rinomina** cambia subito il nome mostrato ovunque: liste, notifiche, backup. Il **nome tecnico** scelto alla creazione non cambia mai, perché è nel nome del volume (per esempio `runpanel-pg-<slug>-<nome>`; `mysql`, `redis` e `mongo` per gli altri motori; senza `<slug>` per un servizio autonomo) e Docker non rinomina i volumi.
+**Rinomina** cambia subito il nome mostrato ovunque: liste, notifiche, backup. Il **nome tecnico** scelto alla creazione non cambia mai, perché è nel nome del volume (per esempio `runpanel-pg-<slug>-<nome>`; `mysql`, `mariadb`, `redis`, `valkey` e `mongo` per gli altri motori; senza `<slug>` per un servizio autonomo) e Docker non rinomina i volumi.
 
 Il **container** prende il nome nuovo al prossimo deploy del progetto collegato. Il database si riavvia per qualche secondo sugli stessi volumi, e il vecchio nome resta un alias sulla rete del progetto, così l'app ancora accesa continua a raggiungerlo. Se il nome nuovo è già di un altro container il rinomina viene saltato e il log lo spiega. Un servizio autonomo cambia solo il nome mostrato.

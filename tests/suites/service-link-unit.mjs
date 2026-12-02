@@ -1,4 +1,5 @@
 import { createReporter } from "../harness.mjs";
+import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
@@ -18,6 +19,21 @@ export const meta = { name: "service-link-unit", needsDocker: false, drivers: []
 
 export async function run({ repoRoot }) {
   const r = createReporter("service-link-unit");
+  // lib/service-env.ts reads the engine table (lib/service-versions.ts) without
+  // an extension, as the bundler wants; the strip-only loader needs one. Same
+  // hook as validation-unit, taken off again once the file is loaded.
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const extensionless = specifier.startsWith(".") && !/\.[a-z]+$/i.test(specifier);
+      return nextResolve(extensionless && context.parentURL?.endsWith(".ts") ? `${specifier}.ts` : specifier, context);
+    },
+  });
+  let loaded;
+  try {
+    loaded = await import(pathToFileURL(join(repoRoot, "lib", "service-env.ts")).href);
+  } finally {
+    hook.deregister();
+  }
   const {
     resolveServiceEnv,
     serviceEnvKey,
@@ -28,7 +44,8 @@ export async function run({ repoRoot }) {
     containerPort,
     maskUrlPassword,
     buildConnectionString,
-  } = await import(pathToFileURL(join(repoRoot, "lib", "service-env.ts")).href);
+    serviceLabel,
+  } = loaded;
 
   const url = (svc) => `postgresql://user:pw@host:5432/${svc.name}`;
   const pg = (name, extra = {}) => ({ name, type: "postgresql", inject_env: 1, ...extra });
@@ -200,6 +217,48 @@ export async function run({ repoRoot }) {
     r.check("mysql on 3306", containerPort("mysql") === 3306);
     r.check("redis on 6379", containerPort("redis") === 6379);
     r.check("mongodb on 27017", containerPort("mongodb") === 27017);
+    r.check("mariadb on 3306, like mysql", containerPort("mariadb") === 3306);
+    r.check("valkey on 6379, like redis", containerPort("valkey") === 6379);
+    r.check("a type the panel does not know has no port", containerPort("cassandra") === undefined);
+  }
+
+  // --- MariaDB and Valkey: their family's variable and URL ---------------------
+  {
+    r.check("mariadb hands over DATABASE_URL", connectionEnvKey("mariadb") === "DATABASE_URL");
+    r.check("valkey hands over REDIS_URL", connectionEnvKey("valkey") === "REDIS_URL");
+    r.check("a second valkey gets a name of its own", suggestEnvKey("jobs", "valkey") === "JOBS_REDIS_URL");
+
+    const creds = { user: "runpanel", password: "pw", database: "app" };
+    r.check(
+      "mariadb's URL is mysql://, which MySQL's drivers read",
+      buildConnectionString("mariadb", { host: "db", port: 3306, ...creds }) === "mysql://runpanel:pw@db:3306/app"
+    );
+    r.check(
+      "valkey's URL is redis://, with database 0",
+      buildConnectionString("valkey", { host: "cache", port: 6379, password: "pw" }) === "redis://:pw@cache:6379/0"
+    );
+    r.check(
+      "and without a password, none",
+      buildConnectionString("valkey", { host: "cache", port: 6379 }) === "redis://cache:6379/0"
+    );
+
+    const inside = (type, port) =>
+      serviceConnectionUrl(
+        { type, port, containerName: `runpanel-svc-shop-${type}`, credentials: { ...creds, password: "pw" } },
+        { runtime_type: "docker" }
+      );
+    r.check(
+      "a container reaches mariadb by name on 3306, whatever is published",
+      inside("mariadb", 13306) === "mysql://runpanel:pw@runpanel-svc-shop-mariadb:3306/app",
+      inside("mariadb", 13306)
+    );
+    r.check(
+      "and valkey on 6379",
+      inside("valkey", 16379) === "redis://:pw@runpanel-svc-shop-valkey:6379/0",
+      inside("valkey", 16379)
+    );
+    r.check("their names read as people say them", serviceLabel("mariadb") === "MariaDB" && serviceLabel("valkey") === "Valkey");
+    r.check("a type the panel does not know keeps its own name", serviceLabel("cassandra") === "cassandra");
   }
 
   // --- the deploy log shows the host, never the password ---------------------

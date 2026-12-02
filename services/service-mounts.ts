@@ -5,7 +5,7 @@ import { getDb, nowIso } from "@/lib/db";
 import type { ServicesTable } from "@/lib/db/schema";
 import { generateId } from "@/lib/utils";
 import { hostPathSchema } from "@/lib/validation";
-import { postgresVolumePath } from "@/lib/service-versions";
+import { clientAuthEnv, postgresVolumePath, serviceEngine } from "@/lib/service-versions";
 import type { AccessRow } from "@/lib/access-columns";
 import { docker, dockerTry } from "./docker/cli";
 import { containerMounts } from "./docker/volumes";
@@ -230,22 +230,22 @@ interface Inventory {
  */
 async function captureInventory(service: ServicesTable): Promise<Inventory> {
   const target = serviceTarget(service);
+  const engine = serviceEngine(service.type);
 
-  if (service.type === "redis") {
-    const env: Record<string, string> = target.credentials.password
-      ? { REDISCLI_AUTH: target.credentials.password }
-      : {};
+  // Redis and Valkey, each through its own cli.
+  if (engine?.family === "redis") {
+    const env = clientAuthEnv(service.type, target.credentials.password);
     const result = await dockerTry(
-      [...execArgs(target, env), "redis-cli", "--no-auth-warning", "DBSIZE"],
+      [...execArgs(target, env), engine.binaries.client, "--no-auth-warning", "DBSIZE"],
       { env, timeout: 15_000 }
     );
     // It throws rather than answering `{}`. An engine that cannot be asked has
     // not answered "empty" — and a container crash-looping on a data directory
     // it cannot read is exactly the case this exists to catch, so swallowing the
     // failure here would report success in the one situation it must not.
-    if (!result) throw new Error("Redis non risponde");
+    if (!result) throw new Error(`${engine.label} non risponde`);
     const keys = Number.parseInt(result.stdout.replace(/\D/g, ""), 10);
-    if (!Number.isFinite(keys)) throw new Error("Redis non ha risposto a DBSIZE");
+    if (!Number.isFinite(keys)) throw new Error(`${engine.label} non ha risposto a DBSIZE`);
     return { keys };
   }
 

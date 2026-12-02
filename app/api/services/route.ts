@@ -8,7 +8,7 @@ import { getDb, nowIso } from "@/lib/db";
 import { generateId } from "@/lib/utils";
 import { createServiceSchema } from "@/lib/validation";
 import { encrypt } from "@/lib/crypto";
-import { connectionEnvKey, serviceEnvKey, suggestEnvKey } from "@/lib/service-env";
+import { connectionEnvKey, serviceEnvKey, serviceLabel, suggestEnvKey } from "@/lib/service-env";
 import {
   generateCredentials,
   provisionService,
@@ -71,7 +71,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  return withAudit(request, { category: "config", action: "service.create", scope: "permission", scopeId: "projects.create" }, async () => {
+  // The engine, for the activity log: «MariaDB 11.8».
+  let engine: string | null = null;
+  return withAudit(request, { category: "config", action: "service.create", scope: "permission", scopeId: "projects.create", detail: () => engine }, async () => {
     const denied = await requirePermission("projects.create");
     if (isDenied(denied)) return denied;
 
@@ -91,6 +93,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { name, type, version, port, projectId, credentials: customCreds, access } = parsed.data;
+    engine = `${serviceLabel(type)} ${version}`;
     const id = generateId();
     const defaultCreds = generateCredentials(type);
     const credentials = {

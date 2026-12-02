@@ -254,6 +254,8 @@ Prima di fermare, copiare o sovrascrivere qualsiasi cosa:
 
 Il ripristino non confronta le versioni dei motori: un dump di una major ripristinato su un'altra viene accettato e fallisce a metà, con il backup di sicurezza già preso.
 
+Un dump va solo in un database dello stesso motore: MySQL e MariaDB sembrano intercambiabili, ma i loro dump completi hanno tabelle di sistema diverse, e il ripristino incrociato viene rifiutato. L'unica eccezione è un backup di Redis in un Valkey: si fa se il backup viene da Redis 7.2 o precedente. Il pannello legge l'intestazione del dump prima del backup di sicurezza e prima di fermare qualcosa, e rifiuta con il motivo un backup di Redis 7.4 o 8, che Valkey non sa leggere.
+
 ### Da un archivio caricato
 
 **Ripristina da un archivio**, nella pagina Backup, serve per un archivio che non è nella lista: uno scaricato in precedenza, o i backup di un server che non c'è più. Solo per il proprietario.

@@ -44,6 +44,11 @@ const RUNTIMES: { id: WizardRuntime; label: string; hint: string; icon: string }
 
 const DATABASES: WizardDatabase[] = ["postgresql", "mysql", "redis", "mongodb"];
 
+/** The four everyone knows, plus MariaDB or Valkey when the repository's own driver asks for one. */
+function databaseChoices(detected: readonly WizardDatabase[] | undefined): WizardDatabase[] {
+  return [...DATABASES, ...(detected ?? []).filter((db) => !DATABASES.includes(db))];
+}
+
 interface DomainsResponse {
   proxy?: { state: string; detail: string };
   domains?: { id: string; name: string }[];
@@ -69,6 +74,7 @@ export interface LaunchRequest {
  */
 export function ReviewStep({
   source,
+  runtimeHint = null,
   detect,
   githubConnected,
   onGithubConnected,
@@ -77,6 +83,8 @@ export function ReviewStep({
   onLaunch,
 }: {
   source: PickedSource;
+  /** A «Deploy su RunPanel» link's runtime: the starting answer, which a sure detection replaces. */
+  runtimeHint?: WizardRuntime | null;
   detect: DetectState;
   githubConnected: boolean;
   onGithubConnected: () => void;
@@ -96,7 +104,7 @@ export function ReviewStep({
     suggestProjectName(source.kind === "github" ? (source.repo?.name ?? source.url) : source.file.name)
   );
   const [web, setWeb] = useState(true);
-  const [runtime, setRuntime] = useState<WizardRuntime>("node");
+  const [runtime, setRuntime] = useState<WizardRuntime>(runtimeHint ?? "node");
   const [presetId, setPresetId] = useState<string | null>(null);
   const [portTyped, setPortTyped] = useState<string | null>(null);
   const [install, setInstall] = useState("");
@@ -332,7 +340,7 @@ export function ReviewStep({
               label="Tipo di database"
               value={database}
               onChange={setDatabase}
-              options={DATABASES.map((db) => ({ value: db, label: DATABASE_LABEL[db] }))}
+              options={databaseChoices(detection?.databases).map((db) => ({ value: db, label: DATABASE_LABEL[db] }))}
             />
           )}
           {envOverridesDb && (

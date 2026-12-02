@@ -7,12 +7,20 @@
  * `crypto` or the Docker CLI here would drag the whole provisioner into the
  * browser bundle. Two copies of this mapping would drift, and the symptom would
  * be the panel promising `DATABASE_URL` while the app receives something else.
+ *
+ * What an engine is called and where it listens come from the engine table in
+ * `lib/service-versions.ts`, which imports nothing either. Everything here
+ * goes by the engine's family: a MariaDB hands over a `mysql://` URL in
+ * `DATABASE_URL`, a Valkey a `redis://` one in `REDIS_URL`.
  */
+
+import { serviceEngine, serviceFamily } from "./service-versions";
 
 /** Which env var name an app expects for a given service type. */
 export function connectionEnvKey(type: string): string {
-  if (type === "redis") return "REDIS_URL";
-  if (type === "mongodb") return "MONGODB_URL";
+  const family = serviceFamily(type);
+  if (family === "redis") return "REDIS_URL";
+  if (family === "mongodb") return "MONGODB_URL";
   return "DATABASE_URL";
 }
 
@@ -116,19 +124,11 @@ export function connectionOrigin(runtimeType: string, dockerNetwork?: string | n
  * Not the port stored on the row — that is where it is published on the host,
  * and it moves when the default is taken. Inside the project network the
  * published mapping does not exist, so a Postgres published on 5433 is still
- * reached on 5432. The provisioner reads the same number from the template;
- * this copy is what lets the URL be built where the templates cannot be
- * imported (the browser, a unit test).
+ * reached on 5432. Read from the engine table, like the templates: one number,
+ * whether the URL is built on the server, in the browser or in a unit test.
  */
-const CONTAINER_PORTS: Record<string, number> = {
-  postgresql: 5432,
-  mysql: 3306,
-  redis: 6379,
-  mongodb: 27017,
-};
-
 export function containerPort(type: string): number | undefined {
-  return CONTAINER_PORTS[type];
+  return serviceEngine(type)?.port;
 }
 
 export interface ConnectableService {
@@ -254,28 +254,24 @@ export function buildConnectionString(
   const password = encodeURIComponent(opts.password ?? "");
   const database = encodeURIComponent(opts.database ?? "");
 
-  switch (type) {
+  switch (serviceFamily(type)) {
     case "redis":
+      // Valkey too: its clients are Redis's, and they all read `redis://`.
       return `redis://${password ? `:${password}@` : ""}${host}:${port}/0`;
     case "mongodb":
       // The user is created as root in `admin` (MONGO_INITDB_ROOT_*), so a
       // driver must authenticate there and not against the app's database.
       return `mongodb://${user}:${password}@${host}:${port}/${database}?authSource=admin`;
     case "mysql":
+      // MariaDB too: MySQL's drivers accept it under `mysql://`, and not every
+      // one of them knows `mariadb://`.
       return `mysql://${user}:${password}@${host}:${port}/${database}`;
     default:
       return `postgresql://${user}:${password}@${host}:${port}/${database}`;
   }
 }
 
-/** Display names, so the UI never prints the raw `postgresql` key. */
-export const SERVICE_LABELS: Record<string, string> = {
-  postgresql: "PostgreSQL",
-  mysql: "MySQL",
-  redis: "Redis",
-  mongodb: "MongoDB",
-};
-
+/** Display names, so the UI never prints the raw `postgresql` key. A type this panel does not know keeps its own. */
 export function serviceLabel(type: string): string {
-  return SERVICE_LABELS[type] ?? type;
+  return serviceEngine(type)?.label ?? type;
 }

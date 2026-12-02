@@ -216,6 +216,11 @@ export function ConnectionPanel({
               <CopyField label="Riga pronta per le variabili" value={`${service.envKey}=${url}`} secret />
               <FieldHint>{FROM_NOTES[from](service)}</FieldHint>
               {injectedLine(service, from) && <FieldHint>{injectedLine(service, from)}</FieldHint>}
+              {service.type === "mariadb" && (
+                <FieldHint>
+                  Comincia con <Code>mysql://</Code>: i driver MySQL lo accettano anche per MariaDB.
+                </FieldHint>
+              )}
             </div>
 
             <Section title="Credenziali" summary="Utente, database, password e nome del container">

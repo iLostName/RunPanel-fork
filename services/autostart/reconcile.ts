@@ -19,6 +19,7 @@ import { AppendLogFile } from "../log-file";
 import { processManager } from "../process-manager";
 import { busyMessage, tryLock } from "../project-lock";
 import { execArgs, serviceTarget } from "../service-databases";
+import { clientAuthEnv, serviceEngine, type ServiceFamily } from "@/lib/service-versions";
 import { reconcileStatuses } from "../status-reconcile";
 import path from "path";
 import { config } from "@/lib/config";
@@ -393,29 +394,35 @@ async function waitReady(candidate: Candidate, emit: (line: string) => void): Pr
     .executeTakeFirst();
   if (!service) return false;
 
+  // By family, with each engine's own programs from the table: MariaDB's
+  // `mariadb-admin`, Valkey's `valkey-cli`.
+  const engine = serviceEngine(service.type);
+  if (!engine) return true;
+
   const target = serviceTarget(service);
-  const mysqlEnv = { MYSQL_PWD: target.credentials.password };
-  const probe: Record<string, string[]> = {
-    postgresql: [...execArgs(target, {}), "pg_isready", "-U", target.credentials.user],
+  const tool = engine.binaries.admin;
+  // Only MySQL's ping signs in; the others answer without a password, as before.
+  const mysqlEnv = engine.family === "mysql" ? clientAuthEnv(service.type, target.credentials.password) : {};
+  const probe: Record<ServiceFamily, string[]> = {
+    postgresql: [...execArgs(target, {}), tool, "-U", target.credentials.user],
     mysql: [
       ...execArgs(target, mysqlEnv),
-      "mysqladmin", "ping", "-u", "root",
+      tool, "ping", "-u", "root",
     ],
-    redis: [...execArgs(target, {}), "redis-cli", "--no-auth-warning", "ping"],
+    redis: [...execArgs(target, {}), tool, "--no-auth-warning", "ping"],
     mongodb: [
       ...execArgs(target, {}),
-      "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok",
+      tool, "--quiet", "--eval", "db.runCommand({ping:1}).ok",
     ],
   };
 
-  const args = probe[service.type];
-  if (!args) return true;
+  const args = probe[engine.family];
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const result = await dockerTry(args, {
       timeout: 10_000,
-      env: service.type === "mysql" ? mysqlEnv : {},
+      env: mysqlEnv,
     });
     if (result) {
       emit(`  ${candidate.name} è pronto`);

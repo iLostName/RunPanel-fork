@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast";
 import { DeleteButton } from "@/components/ui/DangerAction";
 import { CheckboxField } from "@/components/ui/CheckboxField";
 import { serviceLabel } from "@/lib/service-env";
+import { engineIcon } from "@/lib/service-versions";
 import { serviceDisplayName } from "@/lib/service-name";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 
@@ -40,7 +41,7 @@ export function LinkedServiceDelete({
   return (
     <li className="flex items-center gap-2">
       <Icon
-        icon={service.type === "redis" ? "solar:bolt-linear" : "solar:database-linear"}
+        icon={engineIcon(service.type)}
         width={16}
         className="text-muted shrink-0"
         aria-hidden

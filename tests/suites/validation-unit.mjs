@@ -112,6 +112,8 @@ export async function run({ repoRoot }) {
   r.check("a floating tag is refused", !serviceAccepted({ version: "latest" }));
   r.check("a variant tag is refused", !serviceAccepted({ version: "18-alpine" }));
   r.check("a version of another engine is refused", !serviceAccepted({ type: "redis", version: "18" }));
+  r.check("a bare MariaDB major is refused: it moves to short-term releases", !serviceAccepted({ type: "mariadb", version: "11" }));
+  r.check("an engine the panel does not know is refused", !serviceAccepted({ type: "cassandra", version: "5" }));
   r.check("a version that left the catalogue is refused for a new service", !serviceAccepted({ version: "13" }));
   r.check(
     "the refusal points at the version",

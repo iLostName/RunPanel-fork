@@ -344,7 +344,15 @@ export async function run({ repoRoot }) {
     r.check("explain: a lock", out.explainEngineError("canceling statement due to lock timeout")?.includes("bloccata"));
     r.check("explain: Redis auth", out.explainEngineError("WRONGPASS invalid username-password pair")?.includes("credenziali"));
     r.check("explain: nothing to add", out.explainEngineError('relation "x" does not exist') === null);
-    const keyspace = out.parseRedisKeyspace("# Keyspace\r\ndb0:keys=12,expires=1,avg_ttl=0\r\ndb3:keys=4,expires=0,avg_ttl=0\r\n");
+
+    // MariaDB's client and server say the same things in their own words.
+    const mariaError = "mariadb: [Warning] something the client wanted to say\nERROR 1146 (42S02) at line 8: Table 'app.x' doesn't exist\n";
+    r.check("mariadb error: its warnings dropped too", out.cleanMysqlError(mariaError) === "1146 (42S02): Table 'app.x' doesn't exist", out.cleanMysqlError(mariaError));
+    r.check(
+      "explain: MariaDB's timeout",
+      out.explainEngineError("1969 (70100): Query execution was interrupted (max_statement_time exceeded)")?.includes("tempo massimo")
+    );
+    const keyspace =out.parseRedisKeyspace("# Keyspace\r\ndb0:keys=12,expires=1,avg_ttl=0\r\ndb3:keys=4,expires=0,avg_ttl=0\r\n");
     r.check("redis INFO keyspace", JSON.stringify(keyspace) === JSON.stringify([{ index: 0, keys: 12, expires: 1 }, { index: 3, keys: 4, expires: 0 }]));
   }
 
@@ -390,6 +398,28 @@ export async function run({ repoRoot }) {
       "my script: read-only session and transaction, a time limit, a rollback",
       lines[0] === "SET SESSION TRANSACTION READ ONLY;" && lines.includes("START TRANSACTION READ ONLY;") && lines.includes("SET SESSION max_execution_time = 10000;") && lines.at(-1) === "ROLLBACK;",
       script
+    );
+
+    // MariaDB has no max_execution_time, and an unknown variable would stop the
+    // script at its first line: its own limit, in seconds, and nothing else changes.
+    const maria = build.mysqlScript(["SELECT 1;"], 10_000, "mariadb");
+    const mariaLines = maria.trim().split("\n");
+    r.check("mariadb script: max_statement_time in seconds", mariaLines.includes("SET SESSION max_statement_time = 10;"), maria);
+    r.check("mariadb script: no max_execution_time", !maria.includes("max_execution_time"), maria);
+    r.check(
+      "mariadb script: otherwise the same session",
+      mariaLines.filter((line) => !line.includes("max_")).join("\n") === lines.filter((line) => !line.includes("max_")).join("\n")
+    );
+    r.check("mariadb script: a fraction of a second stays one", build.mysqlScript([], 2_500, "mariadb").includes("max_statement_time = 2.5;"));
+    r.check("mysql stays the default", build.mysqlScript(["SELECT 1;"], 10_000) === build.mysqlScript(["SELECT 1;"], 10_000, "mysql"));
+    r.check("mysql tables: unchanged", build.mysqlTablesSql("mysql") === build.MYSQL_TABLES_SQL);
+    r.check(
+      "mariadb tables: without the 8.0 comment, which its version numbers would run",
+      !build.mysqlTablesSql("mariadb").includes("/*!") && build.mysqlTablesSql("mariadb").includes("lock_wait_timeout = 5")
+    );
+    r.check(
+      "mariadb tables: the same listing otherwise",
+      build.mysqlTablesSql("mariadb").split("\n").slice(1).join("\n") === build.MYSQL_TABLES_SQL.split("\n").slice(1).join("\n")
     );
 
     const typedQuery = "SELECT 'a;b\\' FROM `t\\`; DROP TABLE x; -- ";
@@ -521,6 +551,14 @@ export async function run({ repoRoot }) {
 
     const mysql = read("services", "db-browser", "mysql.ts");
     r.check("mysql: client commands off, script through mysqlScript", mysql.includes('"--binary-mode"') && mysql.includes("mysqlScript(statements"));
+    r.check(
+      "mysql and mariadb: the client from the engine table, the script in its dialect",
+      mysql.includes("SERVICE_ENGINES[dialect].binaries.client") && mysql.includes("mysqlScript(statements, opts.statementMs, dialect)")
+    );
+    const redisFile = read("services", "db-browser", "redis.ts");
+    r.check("redis and valkey: the cli from the engine table", redisFile.includes("SERVICE_ENGINES[engine].binaries.client") && !redisFile.includes('"redis-cli"'));
+    const index = read("services", "db-browser", "index.ts");
+    r.check("the browser picks what to read by family", index.includes("Record<ServiceFamily,") && index.includes("serviceFamily(service.type)"));
 
     const files = ["exec.ts", "errors.ts", "index.ts", "postgres.ts", "mysql.ts", "redis.ts", "mongo.ts"].map((f) => read("services", "db-browser", f));
     r.check("nothing in the browser writes to the log", files.every((text) => !/console\.(log|error|warn|info)/.test(text)));

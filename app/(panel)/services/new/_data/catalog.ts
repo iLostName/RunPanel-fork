@@ -4,9 +4,12 @@
  * Module constants, not values rebuilt inside the component on every render —
  * the docker template list used to be declared in the render body, so every
  * keystroke in the wizard allocated it again.
+ *
+ * Built from the engine table rather than written out again: a new engine is a
+ * row there, and the form, the request schema and the server agree on it.
  */
 
-import { SERVICE_VERSIONS, type ServiceType } from "@/lib/service-versions";
+import { SERVICE_ENGINES, SERVICE_TYPES, SERVICE_VERSIONS, type ServiceType } from "@/lib/service-versions";
 
 export type { ServiceType };
 
@@ -17,16 +20,32 @@ export interface DatabaseOption {
   defaultPort: number;
   /** Newest first. Not declared here — see `lib/service-versions.ts`. */
   versions: readonly string[];
-  /** Redis has no user or database name, only a password. */
+  /** Redis and Valkey have no user or database name, only a password. */
   credentialled: boolean;
+  /** Under «Altri motori», after the four everyone knows. */
+  more: boolean;
+  /** One plain sentence under its name, for the ones under «Altri motori». */
+  description: string | null;
 }
 
-export const DATABASE_OPTIONS: DatabaseOption[] = [
-  { type: "postgresql", label: "PostgreSQL", icon: "solar:database-linear", defaultPort: 5432, versions: SERVICE_VERSIONS.postgresql.available, credentialled: true },
-  { type: "mysql", label: "MySQL", icon: "solar:database-linear", defaultPort: 3306, versions: SERVICE_VERSIONS.mysql.available, credentialled: true },
-  { type: "redis", label: "Redis", icon: "solar:bolt-linear", defaultPort: 6379, versions: SERVICE_VERSIONS.redis.available, credentialled: false },
-  { type: "mongodb", label: "MongoDB", icon: "solar:database-linear", defaultPort: 27017, versions: SERVICE_VERSIONS.mongodb.available, credentialled: true },
-];
+const DESCRIPTIONS: Partial<Record<ServiceType, string>> = {
+  mariadb: "Compatibile con MySQL: le app scritte per MySQL di solito funzionano senza modifiche.",
+  valkey: "Compatibile con Redis, open source con licenza BSD. L'app riceve la stessa REDIS_URL.",
+};
+
+export const DATABASE_OPTIONS: DatabaseOption[] = SERVICE_TYPES.map((type) => {
+  const engine = SERVICE_ENGINES[type];
+  return {
+    type,
+    label: engine.label,
+    icon: engine.icon,
+    defaultPort: engine.port,
+    versions: SERVICE_VERSIONS[type].available,
+    credentialled: engine.family !== "redis",
+    more: engine.more,
+    description: DESCRIPTIONS[type] ?? null,
+  };
+});
 
 export function databaseOption(type: ServiceType): DatabaseOption {
   return DATABASE_OPTIONS.find((o) => o.type === type) ?? DATABASE_OPTIONS[0];

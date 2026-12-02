@@ -23,11 +23,13 @@ export function runtimeLabel(runtime: string | null | undefined): string {
   return RUNTIME_LABELS[runtime] ?? runtime;
 }
 
+/** The labels of the engine table (lib/service-versions.ts), copied because this file imports nothing; service-engines-unit holds them equal. */
 const ENGINE_LABELS: Record<string, string> = {
   postgresql: "PostgreSQL",
   mysql: "MySQL",
   mariadb: "MariaDB",
   redis: "Redis",
+  valkey: "Valkey",
   mongodb: "MongoDB",
 };
 

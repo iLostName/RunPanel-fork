@@ -1,4 +1,4 @@
-import { IServiceTemplate, ServiceConfig, DockerRunConfig } from "./types";
+import { engineRunBase, type DockerRunConfig, type IServiceTemplate, type ServiceConfig } from "./types";
 import { defaultVersionFor } from "@/lib/service-versions";
 
 export const redisTemplate: IServiceTemplate = {
@@ -6,12 +6,7 @@ export const redisTemplate: IServiceTemplate = {
   defaultVersion: defaultVersionFor("redis"),
 
   getDockerConfig(config: ServiceConfig): DockerRunConfig {
-    return {
-      image: `redis:${config.version}`,
-      env: {},
-      volumes: [`runpanel-redis-${config.projectSlug ? config.projectSlug + "-" : ""}${config.name}:/data`],
-      port: 6379,
-    };
+    return { ...engineRunBase("redis", config), env: {} };
   },
 
   getConnectionString(config: ServiceConfig): string {

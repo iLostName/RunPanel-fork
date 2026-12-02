@@ -303,6 +303,7 @@ export type SettingsSectionId =
   | "build"
   | "addresses"
   | "maintenance"
+  | "badges"
   | "network"
   | "resources"
   | "automations"

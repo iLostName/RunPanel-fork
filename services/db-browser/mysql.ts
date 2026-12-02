@@ -1,4 +1,5 @@
 import { execArgs, type ServiceTarget } from "@/lib/service-exec";
+import { SERVICE_ENGINES, clientAuthEnv } from "@/lib/service-versions";
 import {
   cleanMysqlError,
   cutCell,
@@ -15,7 +16,6 @@ import { guardQuery } from "@/lib/db-browser/sql-guard";
 import {
   FULL_VALUE_LIMIT,
   MAX_TABLES,
-  MYSQL_TABLES_SQL,
   PAGE_SIZE,
   binaryByteLimit,
   cellLimit,
@@ -28,7 +28,9 @@ import {
   mysqlDirect,
   mysqlPrepared,
   mysqlScript,
+  mysqlTablesSql,
   type MyColumnPlan,
+  type MysqlDialect,
 } from "@/lib/db-browser/sql-build";
 import type {
   BrowseCell,
@@ -43,8 +45,10 @@ import { runInContainer } from "./exec";
 import { BrowseError, missingClient, runFailure } from "./errors";
 
 /**
- * MySQL, through the `mysql` client in its own container, as `root` â€” the
+ * MySQL, through the `mysql` client in its own container, as `root` — the
  * identity the panel's database operations and the console already use.
+ * MariaDB the same way, through its `mariadb` client and with its own time
+ * limit: `dialect` says which, and the engine table names the client.
  *
  * The script goes in on stdin, and everything in it that carries a name or a
  * typed query reaches the server as a hex literal through PREPARE: the client
@@ -79,21 +83,23 @@ const FORMAT_FLAGS: Record<Format, string[]> = {
 
 async function mysql(
   target: ServiceTarget,
+  dialect: MysqlDialect,
   database: string,
   statements: string[],
   opts: { format: Format; statementMs: number; maxBytes: number }
 ): Promise<{ stdout: string; elapsedMs: number }> {
-  const env = { MYSQL_PWD: target.credentials.password };
+  const client = SERVICE_ENGINES[dialect].binaries.client;
+  const env = clientAuthEnv(dialect, target.credentials.password);
   const args = [
     ...execArgs(target, env, { interactive: true }),
-    "mysql", "-u", "root",
+    client, "-u", "root",
     "--default-character-set=utf8mb4", "--binary-mode", "--connect-timeout=5",
     ...FORMAT_FLAGS[opts.format],
     "-D", database,
   ];
-  const input = mysqlScript(statements, opts.statementMs);
+  const input = mysqlScript(statements, opts.statementMs, dialect);
   const run = await runInContainer(args, { env, input, timeoutMs: opts.statementMs + GRACE_MS, maxBytes: opts.maxBytes });
-  if (missingClient(run)) throw new BrowseError("Il client mysql non Ã¨ disponibile nel container del database.", 501);
+  if (missingClient(run)) throw new BrowseError(`Il client ${client} non è disponibile nel container del database.`, 501);
   if (run.code !== 0 || run.timedOut || run.overflow) {
     throw runFailure(run, cleanMysqlError(run.stderr), Math.round(opts.statementMs / 1000));
   }
@@ -113,8 +119,8 @@ const KINDS: Record<string, BrowseTableKind> = {
   "SYSTEM VIEW": "system",
 };
 
-export async function myTables(target: ServiceTarget, database: string): Promise<BrowseTables> {
-  const { stdout } = await mysql(target, database, [MYSQL_TABLES_SQL], { format: "batch", statementMs: STATEMENT_MS, maxBytes: SMALL_BYTES });
+export async function myTables(target: ServiceTarget, dialect: MysqlDialect, database: string): Promise<BrowseTables> {
+  const { stdout } = await mysql(target, dialect, database, [mysqlTablesSql(dialect)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: SMALL_BYTES });
   const tables = rowsOf(stdout).flatMap((row) => {
     if (typeof row[0] !== "string") return [];
     const kind = KINDS[String(row[1])] ?? "table";
@@ -138,8 +144,8 @@ interface MyTableMeta {
   key: MyColumnPlan[];
 }
 
-async function tableMeta(target: ServiceTarget, database: string, table: string): Promise<MyTableMeta> {
-  const { stdout } = await mysql(target, database, [mysqlPrepared(mysqlTableMetaSql(table))], {
+async function tableMeta(target: ServiceTarget, dialect: MysqlDialect, database: string, table: string): Promise<MyTableMeta> {
+  const { stdout } = await mysql(target, dialect, database, [mysqlPrepared(mysqlTableMetaSql(table))], {
     format: "batch",
     statementMs: DESCRIBE_MS,
     maxBytes: SMALL_BYTES,
@@ -176,18 +182,24 @@ function cutValues(rows: BrowseCell[][], plans: MyColumnPlan[], limit: number): 
   return { rows: out, cut };
 }
 
-export async function myTablePage(target: ServiceTarget, database: string, table: string, offset: number): Promise<BrowseTablePage> {
-  const meta = await tableMeta(target, database, table);
+export async function myTablePage(
+  target: ServiceTarget,
+  dialect: MysqlDialect,
+  database: string,
+  table: string,
+  offset: number
+): Promise<BrowseTablePage> {
+  const meta = await tableMeta(target, dialect, database, table);
   const limit = cellLimit(meta.columns.length);
   const sql = myPreviewSql({ table, columns: meta.plans, key: meta.key, offset, limit, timeoutMs: STATEMENT_MS });
-  const run = await mysql(target, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
+  const run = await mysql(target, dialect, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
 
   const lines = mysqlBatchLines(run.stdout);
   const raw: BrowseCell[][] = [];
   const rowKeys: string[] = [];
   for (const line of lines.slice(0, PAGE_SIZE)) {
     const row = parseTextRow(line);
-    if (!row) throw new BrowseError("La risposta del database non Ã¨ leggibile.", 502);
+    if (!row) throw new BrowseError("La risposta del database non è leggibile.", 502);
     raw.push(row.slice(0, meta.columns.length));
     if (meta.key.length) rowKeys.push(JSON.stringify(row.slice(meta.columns.length)));
   }
@@ -207,12 +219,13 @@ export async function myTablePage(target: ServiceTarget, database: string, table
 
 export async function myCell(
   target: ServiceTarget,
+  dialect: MysqlDialect,
   database: string,
   table: string,
   column: string,
   rowKey: string
 ): Promise<BrowseCellValue> {
-  const meta = await tableMeta(target, database, table);
+  const meta = await tableMeta(target, dialect, database, table);
   const index = meta.plans.findIndex((plan) => plan.name === column);
   if (index < 0) throw new BrowseError("Colonna non trovata: ricarica l'anteprima.", 404);
   let values: unknown;
@@ -224,21 +237,28 @@ export async function myCell(
   const sql = myCellSql(table, meta.plans[index], meta.key, values, STATEMENT_MS);
   if (!sql) throw new BrowseError("Riga non valida: ricarica l'anteprima.", 400);
 
-  const run = await mysql(target, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
+  const run = await mysql(target, dialect, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
   const line = mysqlBatchLines(run.stdout)[0];
   const row = line ? parseTextRow(line) : null;
-  if (!row) throw new BrowseError("La riga non c'Ã¨ piÃ¹: Ã¨ stata modificata o eliminata. Ricarica l'anteprima.", 404);
+  if (!row) throw new BrowseError("La riga non c'è più: è stata modificata o eliminata. Ricarica l'anteprima.", 404);
   const result =
     meta.plans[index].kind === "binary" ? cutHexCell(row[0] ?? null, binaryByteLimit(FULL_VALUE_LIMIT)) : cutCell(row[0] ?? null, FULL_VALUE_LIMIT);
   return { value: result.value, truncated: result.cut, limit: FULL_VALUE_LIMIT };
 }
 
-export async function myQuery(target: ServiceTarget, database: string, text: string, offset: number): Promise<BrowseQueryResult> {
+export async function myQuery(
+  target: ServiceTarget,
+  dialect: MysqlDialect,
+  database: string,
+  text: string,
+  offset: number
+): Promise<BrowseQueryResult> {
+  // MySQL's rules for both: what the guard refuses is the same in MariaDB.
   const guard = guardQuery(text, "mysql");
   if (!guard.ok) throw new BrowseError(guard.reason, 400);
 
   if (guard.mode === "direct") {
-    const run = await mysql(target, database, [mysqlDirect(guard.sql)], { format: "xml", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
+    const run = await mysql(target, dialect, database, [mysqlDirect(guard.sql)], { format: "xml", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
     const parsed = parseMysqlXml(run.stdout);
     const columns = parsed.columns.map((name) => ({ name, type: null }));
     const limit = cellLimit(columns.length);
@@ -247,7 +267,7 @@ export async function myQuery(target: ServiceTarget, database: string, text: str
     return { mode: "direct", columns, rows, cut, cellLimit: limit, offset: 0, hasMore: parsed.rows.length > DIRECT_ROWS, elapsedMs: run.elapsedMs };
   }
 
-  const described = await mysql(target, database, [mysqlPrepared(myDescribeSql(guard.sql))], {
+  const described = await mysql(target, dialect, database, [mysqlPrepared(myDescribeSql(guard.sql))], {
     format: "types",
     statementMs: DESCRIBE_MS,
     maxBytes: SMALL_BYTES,
@@ -258,13 +278,13 @@ export async function myQuery(target: ServiceTarget, database: string, text: str
   const plans = fields.map((field) => ({ name: field.name, kind: mysqlFieldKind(field) }));
   const limit = cellLimit(plans.length);
   const sql = myQueryRowsSql(guard.sql, plans, offset, limit, STATEMENT_MS);
-  const fetched = await mysql(target, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
+  const fetched = await mysql(target, dialect, database, [mysqlPrepared(sql)], { format: "batch", statementMs: STATEMENT_MS, maxBytes: PAGE_BYTES });
 
   const lines = mysqlBatchLines(fetched.stdout);
   const raw: BrowseCell[][] = [];
   for (const line of lines.slice(0, PAGE_SIZE)) {
     const row = parseTextRow(line);
-    if (!row) throw new BrowseError("La risposta del database non Ã¨ leggibile.", 502);
+    if (!row) throw new BrowseError("La risposta del database non è leggibile.", 502);
     raw.push(row);
   }
   const { rows, cut } = cutValues(raw, plans, limit);

@@ -16,6 +16,8 @@ Un progetto vive sul server su cui è stato creato: con [più server](multi-serv
 
 Un progetto vuoto, da configurare a mano, si crea dallo stesso wizard in modalità esperto.
 
+Un link **«Deploy su RunPanel»** in un README (`<pannello>/deploy?repo=owner/nome&branch=main&runtime=node`) apre il wizard con repository e branch già scritti, passando prima dall'accesso se serve. Non crea niente: il wizard dice da quale repository viene il link e aspetta che tu prema Continua. Il runtime del link vale solo se il pannello non riconosce l'app da solo. Il link si prepara in **Impostazioni › Badge e link**: vedi [Badge e link](operations.md#badge-e-link-deploy-su-runpanel).
+
 ## Catalogo di app
 
 **Nuovo progetto › Da un modello**, oppure **Installa un'app pronta** dalla ricerca (Ctrl K), apre un catalogo di app pronte: n8n, WordPress (con MariaDB), Uptime Kuma, Umami (con PostgreSQL), Ghost (con MySQL), Vaultwarden, Gitea e MinIO, con la ricerca e le categorie. Per installarne una servono **Creare progetti** e **Accesso all'host**, come per qualsiasi sorgente.

@@ -18,6 +18,8 @@ The interface is in Italian; labels are quoted as they appear, with a translatio
 
 An empty project, configured by hand, is created from the same wizard in expert mode.
 
+A **«Deploy su RunPanel»** link in a README (`<panel>/deploy?repo=owner/name&branch=main&runtime=node`) opens the wizard with the repository and branch already filled in, through the sign-in when needed. It creates nothing: the wizard says which repository the link is for and waits for you to press Continua (continue). The link's runtime counts only when the panel cannot recognise the app by itself. The link is prepared in **Impostazioni › Badge e link**: see [Badges and link](operations.md#badges-and-the-deploy-su-runpanel-link).
+
 ## App catalogue
 
 **Nuovo progetto › Da un modello** (from a template), or **Installa un'app pronta** in the search (Ctrl K), opens a catalogue of ready apps: n8n, WordPress (with MariaDB), Uptime Kuma, Umami (with PostgreSQL), Ghost (with MySQL), Vaultwarden, Gitea and MinIO, with search and categories. Installing one needs **Creare progetti** and **Accesso all'host** (create projects, host access), as any source does.

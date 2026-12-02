@@ -17,6 +17,7 @@ import {
 } from "@/lib/env-refs";
 import { environmentKindOf, inheritanceChain, readsDatabaseOf } from "@/lib/environments";
 import { buildConnectionString, serviceEndpoint, serviceEnvKey, serviceLabel, type ConnectionOrigin } from "@/lib/service-env";
+import { serviceFamily } from "@/lib/service-versions";
 import { attachedGroupIds, loadGroups, loadOwnVars, loadPreviewVars, type LoadedGroup } from "./env-groups";
 import { internalPort } from "./service-provisioner";
 
@@ -271,8 +272,8 @@ export function lookupFor(snap: EnvSnapshot, origin: ConnectionOrigin): RefLooku
         case "password":
           return creds.password ? { value: creds.password } : { problem: `il database «${ref.service}» (${engine}) non ha una password` };
         case "database":
-          // Redis numbers its databases and the URL the panel builds uses 0.
-          if (service.type === "redis") return { value: "0" };
+          // Redis and Valkey number their databases, and the URL the panel builds uses 0.
+          if (serviceFamily(service.type) === "redis") return { value: "0" };
           return creds.database ? { value: creds.database } : { problem: `il database «${ref.service}» (${engine}) non ha un nome di database` };
       }
     },
