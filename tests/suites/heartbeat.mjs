@@ -189,6 +189,19 @@ export async function run({ base, dataDir, repoRoot }) {
   res = await viewer.account.call(`/api/heartbeats/${backup?.id}/pings`);
   r.check("a reader of the project's logs reads it", (res.body?.pings ?? []).some((p) => p.kind === "log" && p.body?.length === 10 * 1024));
 
+  // A value of the project's variables, printed by the job, never reaches the history.
+  const secret = "sk_live_hb_51NoTaRealKeyButLongEnough";
+  res = await owner.call(`/api/projects/${projectId}/env`, json("PUT", { vars: [{ key: "STRIPE_KEY", value: secret }] }));
+  r.check("a variable for the project", res.status === 200, JSON.stringify(res.body).slice(0, 200));
+  answer = await ping(base, `/api/webhooks/hb/${token}/log`, { method: "POST", body: `charging with ${secret} now`, headers: { "content-type": "text/plain" } });
+  res = await owner.call(`/api/heartbeats/${backup?.id}/pings`);
+  const printed = (res.body?.pings ?? []).find((p) => p.kind === "log" && /charging with/.test(p.body ?? ""));
+  r.check(
+    "the project's values are taken out of what a ping carried",
+    answer.status === 200 && Boolean(printed) && !printed.body.includes(secret) && printed.body.includes("<redatto>"),
+    JSON.stringify(printed)
+  );
+
   // --- pause, new address, the project gone ---------------------------------------------------------------
   res = await owner.call(`/api/heartbeats/${backup?.id}`, json("PATCH", { paused: true }));
   r.check("paused", res.status === 200 && res.body?.check?.state === "paused", JSON.stringify(res.body));

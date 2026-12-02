@@ -18,7 +18,9 @@ import {
   type PingRequest,
 } from "@/lib/heartbeat-rules";
 import { cronSentence } from "@/lib/schedule";
+import { redactValues } from "@/lib/redact";
 import { generateId } from "@/lib/utils";
+import { knownValues } from "@/services/project-env";
 import { panelTimeZone } from "@/services/tasks/store";
 
 /**
@@ -192,6 +194,10 @@ export async function receivePing(checkId: string, ping: PingRequest, meta: Ping
     const before = recordOf(row);
     const { check: after, notice } = applyPing(before, ping, meta.at, await dueFor(row));
     const ended = ping.kind === "success" || ping.kind === "fail";
+    // What a script sends is its own output: a value of the project's
+    // variables printed by mistake never reaches the history in clear, nor a
+    // git credential or a private key (lib/redact.ts).
+    const body = meta.body === null ? null : redactValues(meta.body, row.project_id ? await knownValues(row.project_id) : []);
 
     const db = await getDb();
     await db
@@ -205,7 +211,7 @@ export async function receivePing(checkId: string, ping: PingRequest, meta: Ping
         duration_ms: ended ? after.lastDurationMs : null,
         source_ip: meta.ip?.slice(0, 64) ?? null,
         user_agent: meta.userAgent,
-        body: meta.body,
+        body,
       })
       .execute();
     if (ping.kind !== "log") await saveRecord(row.id, after);
