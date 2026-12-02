@@ -35,6 +35,7 @@ export const NOTIFY_EVENTS = [
   "project.wake_failed",
   "security.issue",
   "trash.expiring",
+  "data-copy.finished",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -110,6 +111,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
         label: "Backup concluso",
         description:
           "Riuscito, parziale o fallito, con quanti artefatti e quanto pesano, e un avviso quando una copia non arriva in una delle destinazioni. Un backup notturno che fallisce in silenzio te ne accorgi il giorno che ti serve.",
+      },
+      {
+        key: "data-copy.finished",
+        label: "Copia dei dati di produzione in uno staging",
+        description:
+          "Quando una copia dei dati della produzione in uno staging o in un'anteprima non riesce, o si interrompe con un riavvio del pannello. Una copia riuscita solo se l'ha avviata un token, come un assistente AI: quella avviata dalla pagina la stai già guardando.",
       },
     ],
   },
@@ -205,6 +212,7 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   "heartbeat.down",
   "project.wake_failed",
   "trash.expiring",
+  "data-copy.finished",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -299,6 +307,8 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "security.issue": { permission: "diagnostics", href: "/security" },
   // About a project or a database in the trash, named by id: the trash's page otherwise.
   "trash.expiring": { href: "/trash" },
+  // Always about an environment, named by id: only for one deleted since.
+  "data-copy.finished": { href: "/projects" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

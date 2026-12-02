@@ -14,6 +14,7 @@ import { openContract } from "../build-env";
 import { exportedDesign } from "../maintenance";
 import { exportedNotes } from "../project-notes";
 import { exportedBadges } from "../badges/store";
+import { exportedRules } from "../data-copy/store";
 import { config } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import type { ProjectsTable } from "@/lib/db/schema";
@@ -152,6 +153,9 @@ export async function exportProjectConfig(
     // The README badges' settings, never their address's secret: a restore
     // that switches them on makes a new one (services/badges/store.ts).
     badges: await exportedBadges(project.id),
+    // The rules that anonymise its data on the way to its environments, by
+    // database id and name: a restore here or on another server puts them back.
+    dataCopyRules: await exportedRules(project.id),
   };
 
   const encPath = stage(ctx, `projects/${project.slug}/config.enc.json`);

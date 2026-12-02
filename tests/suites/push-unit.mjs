@@ -174,6 +174,8 @@ export async function run({ repoRoot }) {
     "security.issue": { key: "security.issue", check: "ports", title: `Porta ${SECRET}`, items: [`Il database «shop-db» risponde sulla porta ${SECRET} da Internet.`] },
     // A failed purge carries what Docker said: never on the lock screen.
     "trash.expiring": { key: "trash.expiring", kind: "project", name: "Shop", purgeAfter: "2026-12-09T10:00:00.000Z", error: `docker: ${SECRET}`, projectId: "p1" },
+    // A copy that failed carries what an engine said: never on the lock screen.
+    "data-copy.finished": { key: "data-copy.finished", name: "Shop (staging)", environment: "staging", ok: false, source: "db", target: "db-staging", outcome: null, error: `psql: ${SECRET}`, projectId: "p1" },
   };
   r.check("every event of the catalogue has a sample here", NOTIFY_EVENTS.every((key) => key in samples), NOTIFY_EVENTS.filter((key) => !(key in samples)).join(", "));
   for (const event of Object.values(samples)) {

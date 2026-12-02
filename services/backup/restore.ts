@@ -31,6 +31,8 @@ import { projectFileRoots } from "../project-releases";
 import { sealContract } from "../build-env";
 import { restoreDesign } from "../maintenance";
 import { restoreNotes } from "../project-notes";
+import { activeDataCopyId, DATA_COPY_BUSY_MESSAGE } from "../data-copy/active";
+import { restoreRules } from "../data-copy/store";
 import { readBadgeSettings } from "@/lib/badge";
 import { restoreBadges } from "../badges/store";
 import { invalidateBadges } from "../badges/serve";
@@ -239,6 +241,9 @@ export async function startRestore(
 ): Promise<{ restoreId: string; done: Promise<void> }> {
   if (globalRef.__runpanelRestoreActive) throw new RestoreBusyError();
   if (isPanelClosing()) throw new RestoreBusyError(PANEL_CLOSING_MESSAGE);
+  // A copy of production's data reads one database and writes another: a
+  // restore underneath either would change what it copies or where.
+  if (activeDataCopyId()) throw new RestoreBusyError(DATA_COPY_BUSY_MESSAGE);
 
   // Claimed before the first await, so two starts cannot both pass the check;
   // released only by its owner.
@@ -973,7 +978,7 @@ async function restoreDatabase(
  * used to be `"redis:" + version`, which for a Redis is the same thing and for a
  * Valkey 8 would have pulled Redis 8 to write a file.
  */
-async function restoreRedis(
+export async function restoreRedis(
   service: ServicesTable,
   file: string,
   emit: (line: string) => void
@@ -1060,6 +1065,8 @@ interface ProjectConfigPayload {
   notes?: unknown[];
   /** The README badges' settings, null for none. Never their secret. Absent from archives made before badges existed. */
   badges?: unknown;
+  /** The rules that anonymise its data on the way to its environments (services/data-copy/store.ts). Absent from archives made before them. */
+  dataCopyRules?: unknown[];
 }
 
 async function readProjectConfig(
@@ -1205,6 +1212,18 @@ async function restoreProjectConfig(
       emit(freshAddress ? "  badge ripristinati, con un indirizzo nuovo" : "  badge ripristinati");
     } catch (err) {
       emit(`  badge non ripristinati: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  // The rules of a copy into staging, each set onto the database of the same
+  // id or name. Never fatal, like the page above; an archive from before them
+  // leaves the rules as they are.
+  if (Array.isArray(payload.dataCopyRules) && payload.dataCopyRules.length > 0) {
+    try {
+      const { restored, missing } = await restoreRules(targetId, payload.dataCopyRules);
+      if (restored > 0) emit(`  regole di anonimizzazione ripristinate per ${restored} database`);
+      if (missing.length > 0) emit(`  regole di anonimizzazione saltate: il progetto non ha più i database ${missing.join(", ")}`);
+    } catch (err) {
+      emit(`  regole di anonimizzazione non ripristinate: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (missingGroups.length > 0) {

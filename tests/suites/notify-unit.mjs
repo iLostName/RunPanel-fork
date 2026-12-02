@@ -216,6 +216,9 @@ export async function run({ repoRoot }) {
     // Whatever went into the trash is named by whoever named it, and a purge's error is a docker message.
     { key: "trash.expiring", kind: "project", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: null, projectId: p },
     { key: "trash.expiring", kind: "service", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: p, serviceId: p },
+    // An environment's and its databases' names are their owner's, an engine's error is its own.
+    { key: "data-copy.finished", name: p, environment: "staging", ok: false, source: p, target: p, outcome: null, error: p, projectId: p },
+    { key: "data-copy.finished", name: p, environment: "preview", ok: true, source: p, target: p, outcome: p, error: null, projectId: p },
   ];
 
   const balanced = (s) => {

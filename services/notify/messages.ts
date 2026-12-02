@@ -555,6 +555,26 @@ export type NotifyEvent =
       /** For the notification centre, which shows it to whoever can see it. */
       projectId?: string;
       serviceId?: string;
+    }
+  /**
+   * A copy of production's data into an environment's database (services/
+   * data-copy) that did not work, or one a token started that did. Names and
+   * counts only, never a value.
+   */
+  | {
+      key: "data-copy.finished";
+      /** The environment's name. */
+      name: string;
+      environment: "staging" | "preview";
+      ok: boolean;
+      /** The databases, by name; empty for a copy a restart cut short. */
+      source: string;
+      target: string;
+      /** «12.400 email sostituite, 380 righe rimosse.» */
+      outcome: string | null;
+      error: string | null;
+      /** The environment, for the notification centre. */
+      projectId: string;
     };
 
 /**
@@ -1136,5 +1156,24 @@ export function describe(event: NotifyEvent): NotifyMessage {
               html`Se ti serve ancora, ripristinalo dal Cestino.`,
             ]),
           };
+
+    case "data-copy.finished": {
+      const route = event.source && event.target ? textLine("Da → a", `${event.source} → ${event.target}`) : null;
+      return event.ok
+        ? {
+            level: "ok",
+            title: `Dati di produzione copiati — ${event.name}`,
+            body: join([route, textLine("Esito", event.outcome)]),
+          }
+        : {
+            level: "danger",
+            title: `Copia dei dati di produzione non riuscita — ${event.name}`,
+            body: join([
+              route,
+              textLine("Motivo", event.error),
+              html`La produzione non è stata toccata. Il dettaglio è nella pagina dell'ambiente.`,
+            ]),
+          };
+    }
   }
 }

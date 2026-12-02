@@ -112,6 +112,9 @@ function cooldownKey(event: NotifyEvent): string {
     case "trash.expiring":
       // Said once per entry by its sender (services/trash/sweep.ts).
       return "";
+    case "data-copy.finished":
+      // Once per copy, at its end: two copies minutes apart are two pieces of news.
+      return "";
   }
 }
 
