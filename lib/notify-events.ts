@@ -33,6 +33,7 @@ export const NOTIFY_EVENTS = [
   "task.failed",
   "heartbeat.down",
   "project.wake_failed",
+  "security.issue",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -132,6 +133,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
         label: "Spazio su disco in esaurimento",
         description:
           "Due livelli: basso sotto il 10% o i 4 GB liberi, critico sotto i 2 GB, dove i backup vengono rifiutati, le build delle immagini falliscono e i database rischiano i dati. Guarda anche gli inode, il disco di Docker se è un altro, e ti avvisa prima quando il prossimo backup pianificato non avrebbe spazio.",
+      },
+      {
+        key: "security.issue",
+        label: "Un problema grave di sicurezza del server",
+        description:
+          "Quando il controllo di sicurezza (Salute › Sicurezza) trova qualcosa di grave che prima non c'era: un database aperto a tutti, Docker raggiungibile dalla rete. Al massimo una volta al giorno per controllo; i rischi che hai accettato non mandano niente. Spento di serie.",
       },
     ],
   },
@@ -280,6 +287,8 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   // page's, which the Monitor's holders read.
   "heartbeat.down": { permission: "monitor", href: "/heartbeats" },
   "project.wake_failed": { href: "/projects" },
+  // How the server is defended is for whoever may open Salute › Sicurezza.
+  "security.issue": { permission: "diagnostics", href: "/security" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

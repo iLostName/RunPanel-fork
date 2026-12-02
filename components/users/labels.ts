@@ -22,7 +22,7 @@ export const PERMISSION_GROUPS: { title: string; items: { key: GlobalPermission;
     title: "Salute",
     items: [
       { key: "monitor", label: "Monitor", description: "Metriche e uso delle risorse del server, e tutti i controlli dei cron." },
-      { key: "diagnostics", label: "Diagnostica", description: "Lo stato degli strumenti installati sul server." },
+      { key: "diagnostics", label: "Diagnostica", description: "Lo stato degli strumenti installati sul server, e il controllo di sicurezza." },
       { key: "autostart", label: "Avvio automatico", description: "Cosa riparte quando riparte il server." },
       { key: "storage", label: "Spazio disco", description: "Vede e libera lo spazio occupato da Docker." },
     ],

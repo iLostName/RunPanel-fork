@@ -223,6 +223,9 @@ export const ACTION_LABEL: Record<string, string> = {
   "status-page.update": "Pagina di stato modificata",
   "storage.clean": "Spazio disco liberato",
   "updates.apply": "Aggiornamento del pannello",
+  "security.fix": "Correzione di sicurezza applicata",
+  "security.ack": "Rischio di sicurezza accettato",
+  "security.unack": "Rischio di sicurezza non più accettato",
 };
 
 /** The sentence for an action key, or the key itself. */

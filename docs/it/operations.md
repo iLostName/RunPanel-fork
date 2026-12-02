@@ -54,6 +54,37 @@ Il totale liberato è misurato sull'occupazione di Docker prima e dopo. I volumi
 
 Ogni 6 ore il pannello fa da sé la parte sicura: applica la retention delle immagini, toglie le proprie immagini senza nome e la cache di build più vecchia di una settimana. Eliminare un progetto Compose toglie anche le immagini che compose ha costruito, e ogni container avviato dal pannello ha il log limitato a tre file da 10 MB (dal deploy o dalla ricreazione successivi; per Compose decide il tuo file).
 
+## Controllo di sicurezza
+
+**Salute › Sicurezza** dice com'è difeso il server e cosa sistemare. Il pannello guarda da solo ogni 6 ore, la prima volta 5 minuti dopo l'avvio; **Ricontrolla** guarda di nuovo, al massimo una volta al minuto. Aprire la pagina non esegue comandi: mostra l'ultimo controllo. La vede chi ha il permesso **Diagnostica**, e la Diagnostica ha una riga **Sicurezza** con quanti punti ci sono da sistemare.
+
+Cosa controlla:
+
+- l'accesso SSH come root e con la password;
+- il firewall (ufw, firewalld, nftables);
+- le porte aperte verso l'esterno, confrontate con quelle attese: SSH, il pannello, 80 e 443 (un server web, quello del pannello o un altro), i progetti, i database con le regole d'accesso. Un database aperto a tutti è rosso, anche se l'ha creato il pannello: Docker apre la porta anche se il firewall la chiude, e si sistema da **Chi può collegarsi**, nella pagina del database;
+- gli aggiornamenti di sicurezza in attesa, e un riavvio richiesto da un aggiornamento;
+- fail2ban e gli aggiornamenti automatici;
+- il pannello in chiaro: un indirizzo pubblico in `http://`, la porta del pannello aperta su un IP pubblico, la pagina stessa aperta in http da fuori;
+- Docker esposto: in ascolto su TCP, il socket scrivibile da tutti, i progetti che montano `/var/run/docker.sock`;
+- i permessi della cartella dati.
+
+Ogni voce dice il verdetto e perché conta, poi una di tre cose:
+
+- **Correggi**, solo per il proprietario, dopo una conferma che dice cosa succederà: permessi della cartella dati a 0700 e dei file del pannello a 0600 (anche senza root), fail2ban acceso, aggiornamenti automatici accesi (questi due da root; nessun riavvio automatico). Il registro attività lo segna.
+- **Comandi da incollare**, per il proprietario, in **Avanzate**. SSH, firewall, aggiornamenti, riavvio e Docker su TCP non si correggono mai con un clic:
+  - SSH: il file `/etc/ssh/sshd_config.d/00-runpanel.conf`, che viene prima del `50-cloud-init.conf` di molte immagini Ubuntu (vince il primo valore), poi `sshd -t` e `systemctl reload ssh` (`sshd` su RHEL), mai `restart`. Il pannello li propone solo se trova una chiave SSH per root o per un utente con sudo, e lascia entrare root solo con la chiave (`prohibit-password`). Prima entra con la chiave da un secondo terminale, e non chiudere quello aperto;
+  - firewall: prima gli `allow` per ogni porta di SSH, per il pannello, per 80 e 443 e per le porte dei progetti, poi `enable`, sempre per ultimo. Se il pannello non sa su che porta ascolta SSH non dà comandi;
+  - il riavvio è un comando, mai un pulsante: **Avvio automatico** dice cosa ripartirà;
+  - la porta diretta del pannello è la via di recupero se l'indirizzo HTTPS non risponde: il pannello non la chiude mai, ma propone una regola del firewall che la lascia solo al tuo indirizzo.
+- **Accetta il rischio**, solo per il proprietario, con una nota: la voce passa in **Accettati**, non conta più e non manda avvisi. **Non accettare più** la rimette tra quelle da sistemare.
+
+Chi non è proprietario vede i verdetti, non i comandi né i pulsanti. In modalità esperto le prove (file e riga delle impostazioni di SSH, righe di `ss`, conteggi) e i comandi sono già aperti.
+
+Senza root il pannello legge solo quello che può leggere chiunque: le voci che vogliono root sono **non verificabili**, grigie e mai verdi, e le correzioni diventano comandi da incollare. In un container i controlli guarderebbero il container, non il server, e tutte le voci sono grigie. Riconosce Debian, Ubuntu, RHEL e derivate, e Fedora; altrove aggiornamenti e riavvio sono non verificabili.
+
+Quando un controllo diventa rosso arriva la notifica **Un problema grave di sicurezza del server**, spenta di default, al massimo una volta al giorno per controllo ([Notifiche](notifications.md)). Con [più server](multi-server.md) ogni server controlla sé stesso, e la pagina mostra un blocco per server.
+
 ## Aggiornare il pannello
 
 RunPanel gira da un clone git del suo repository. La versione mostrata è `v0.1.0+125`, dove il numero è il conteggio dei commit sul ramo principale (su un clone shallow, lo SHA). A intervalli (1, 6 o 24 ore, si sceglie nella pagina) fa un `git fetch` e confronta; per un repository privato usa il token GitHub del pannello. **Non applica mai niente da solo**: quando il branch si è mosso compare una striscia in cima alle pagine con il pulsante **Aggiorna**, e **Impostazioni › Aggiornamenti** elenca i commit. Con più server, striscia e pagina seguono il server selezionato: per aggiornare un nodo, selezionalo.

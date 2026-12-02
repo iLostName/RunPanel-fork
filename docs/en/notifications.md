@@ -17,7 +17,7 @@ The bell and the channels concern the server selected in the bar: with [several 
 Every event is filed here, whatever the channels are set to. Who sees it:
 
 - about a **project** or a **service** (a crash, a deploy, a scheduled restart): whoever can see that project or service, decided when the list is read, so a grant given or removed later applies to old notifications too;
-- about the **machine** or the **panel**: whoever holds the permission for the page that shows the same thing (Backup for backups, Updates for updates, Storage for the disk, Diagnostics for Docker; Monitor for anything without one);
+- about the **machine** or the **panel**: whoever holds the permission for the page that shows the same thing (Backup for backups, Updates for updates, Storage for the disk, Diagnostics for Docker and for the security of the server; Monitor for anything without one);
 - the **owner** sees everything.
 
 Read and unread are per account. Following a notification marks it read; **Segna tutte come lette** clears the count on every tab where the account is open. The bell updates live (Server-Sent Events, one connection per tab, given up while the tab is in the background); if a proxy buffers the stream, it falls back to checking every minute.
@@ -191,6 +191,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Aggiornamento del pannello disponibile** | The check found new commits |
 | **Il pannello è ripartito** | After a restart or an update; off by default |
 | **Spazio su disco in esaurimento** | See below |
+| **Un problema grave di sicurezza del server** | The [security check](operations.md#security-check) finds something red that was not there before, such as a database open to everyone or Docker reachable from the network: at most once a day per check, never for an accepted risk. Off by default; on a phone it only says there is a problem, the details are in the panel |
 | **Un'app non risponde** | Two missed health checks in a row (one a minute, for every app with a port), and again once it has answered for a few minutes |
 | **CPU o memoria sopra il 90%** | The server or a project, for at least 5 minutes; again when it is back under 80% for 5 more |
 | **Un'attività pianificata non riesce** | A scheduled task that fails or hits its time limit, at most every 12 hours while it keeps failing, and again when it works ([scheduled tasks](automation.md#scheduled-tasks)) |

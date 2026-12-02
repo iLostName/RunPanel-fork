@@ -1359,6 +1359,21 @@ export interface HeartbeatPingsTable {
   body: string | null;
 }
 
+/**
+ * A risk of the security check the owner accepted (migration 064): it stays in
+ * the report, under «Accettati», and no longer counts. See lib/host-security.ts.
+ */
+export interface SecurityAcksTable {
+  id: string;
+  /** One of `SECURITY_CHECKS`. */
+  check_id: string;
+  /** `tcp/5432`, `project:<id>`, or '' for the whole check. Unique with `check_id`. */
+  subject: string;
+  note: string | null;
+  user_id: string | null;
+  created_at: string;
+}
+
 /** One occurrence of a task, skipped ones included. */
 export interface ProjectTaskRunsTable {
   id: string;
@@ -1558,4 +1573,5 @@ export interface Database {
   project_task_runs: ProjectTaskRunsTable;
   heartbeat_checks: HeartbeatChecksTable;
   heartbeat_pings: HeartbeatPingsTable;
+  security_acks: SecurityAcksTable;
 }

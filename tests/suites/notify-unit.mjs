@@ -211,6 +211,8 @@ export async function run({ repoRoot }) {
     { key: "heartbeat.down", up: true, name: p, project: p, cause: null, lastPingAt: null, durationMs: null, projectId: p, taskId: p },
     { key: "project.wake_failed", up: false, name: p, error: p, failures: 1, nextTryAt: "2026-12-02T10:01:00.000Z", projectId: p },
     { key: "project.wake_failed", up: true, name: p, error: null, failures: 3, nextTryAt: null, projectId: p },
+    // A security item's words carry a database's name, which its owner chose.
+    { key: "security.issue", check: p, title: p, items: [p, p] },
   ];
 
   const balanced = (s) => {

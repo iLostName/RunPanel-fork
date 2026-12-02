@@ -106,6 +106,9 @@ function cooldownKey(event: NotifyEvent): string {
       // direction on top could drop an all-clear whose warning went out, and
       // leave an alarm standing that is long over.
       return "";
+    case "security.issue":
+      // Its sender says it once a day per check at most (lib/host-security.ts).
+      return "";
   }
 }
 

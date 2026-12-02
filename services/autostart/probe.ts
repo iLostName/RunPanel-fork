@@ -121,7 +121,8 @@ export interface AutostartProbe {
   port: { free: boolean; detail: string };
 }
 
-function detectContainer(): { containerised: boolean; runtime: string | null } {
+/** Exported for the security check, which says nothing about a host it cannot see (services/host-security). */
+export function detectContainer(): { containerised: boolean; runtime: string | null } {
   if (process.platform !== "linux") return { containerised: false, runtime: null };
   if (fs.existsSync("/.dockerenv")) return { containerised: true, runtime: "docker" };
   if (fs.existsSync("/run/.containerenv")) return { containerised: true, runtime: "podman" };

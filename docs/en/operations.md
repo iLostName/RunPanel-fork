@@ -54,6 +54,37 @@ The space freed is measured on Docker's usage before and after. Orphan volumes a
 
 Every 6 hours the panel does the safe part by itself: image retention, its own unnamed images, and build cache older than a week. Deleting a Compose project also removes the images compose built, and every container the panel starts has its log capped at three 10 MB files (from the next deploy or recreation; for Compose your file decides).
 
+## Security check
+
+**Salute › Sicurezza** (security) says how the server is defended and what to fix. The panel looks by itself every 6 hours, the first time 5 minutes after it starts; **Ricontrolla** (check again) looks again, at most once a minute. Opening the page runs no command: it shows the last check. It is for whoever holds the **Diagnostica** permission, and Diagnostics gains a **Sicurezza** row saying how many points there are to fix.
+
+What it checks:
+
+- SSH login as root and with a password;
+- the firewall (ufw, firewalld, nftables);
+- ports open to the outside, against the expected ones: SSH, the panel, 80 and 443 (a web server, the panel's nginx or another), the projects, databases behind access rules. A database open to everyone is red, even one the panel created: Docker opens the port even when the firewall closes it, and the fix is **Chi può collegarsi** (who can connect) on the database's page;
+- pending security updates, and a reboot an update asked for;
+- fail2ban and automatic updates;
+- the panel in clear text: a public address in `http://`, the panel's port open on a public IP, the page itself opened over http from outside;
+- Docker exposed: listening on TCP, its socket writable by everyone, projects mounting `/var/run/docker.sock`;
+- the permissions of the data folder.
+
+Every item gives its verdict and why it matters, then one of three things:
+
+- **Correggi** (fix), for the owner only, after a confirmation that says what will happen: data folder at 0700 and the panel's files at 0600 (without root too), fail2ban switched on, automatic updates switched on (these two need root; never an automatic reboot). The activity log records it.
+- **Commands to paste**, for the owner, under **Avanzate**. SSH, the firewall, updates, reboots and Docker on TCP are never fixed with a click:
+  - SSH: the file `/etc/ssh/sshd_config.d/00-runpanel.conf`, read before the `50-cloud-init.conf` many Ubuntu images carry (the first value wins), then `sshd -t` and `systemctl reload ssh` (`sshd` on RHEL), never `restart`. They are offered only when the panel finds an SSH key for root or for a sudo user, and root keeps logging in with a key (`prohibit-password`). Log in with the key from a second terminal first, and keep the open one;
+  - firewall: first an `allow` for every SSH port, the panel, 80 and 443 and the projects' ports, then `enable`, always last. When the panel does not know which port SSH listens on, it gives no commands;
+  - a reboot is a command, never a button: **Avvio automatico** says what will come back;
+  - the panel's direct port is the way back in when the HTTPS name does not answer: the panel never closes it, but offers a firewall rule that keeps it for your address only.
+- **Accetta il rischio** (accept the risk), for the owner only, with a note: the item moves to **Accettati**, stops counting and sends no alerts. **Non accettare più** puts it back among the points to fix.
+
+Anyone but the owner sees the verdicts, not the commands or the buttons. In expert mode the evidence (file and line of the SSH settings, lines of `ss`, counts) and the commands are already open.
+
+Without root the panel reads only what anyone may read: items that need root are **not verifiable**, grey and never green, and fixes become commands to paste. In a container the checks would look at the container, not the server, and every item is grey. It recognises Debian, Ubuntu, RHEL and its derivatives, and Fedora; elsewhere updates and reboots are not verifiable.
+
+When a check turns red, the **Un problema grave di sicurezza del server** notification goes out, off by default, at most once a day per check ([Notifications](notifications.md)). With [several servers](multi-server.md) each server checks itself, and the page shows one block per server.
+
 ## Updating the panel
 
 RunPanel runs from a git clone of its repository. The version shown is `v0.1.0+125`, where the number is the mainline commit count (on a shallow clone, the SHA). At intervals (1, 6 or 24 hours, chosen on the page) it runs `git fetch` and compares; for a private repository it uses the panel's GitHub token. **It never applies anything by itself**: when the branch moves a strip appears at the top of the pages with the **Aggiorna** (update) button, and **Impostazioni › Aggiornamenti** lists the commits. With several servers, strip and page follow the selected server: to update a node, select it.
