@@ -1,3 +1,4 @@
+import { Icon } from "@iconify/react";
 import { cn } from "@/lib/utils";
 import { statusMeta, TONE_DOT, TONE_SOFT } from "@/lib/status";
 
@@ -14,13 +15,17 @@ export function StatusBadge({ status, variant = "chip", className }: StatusBadge
   if (variant === "dot") {
     return (
       <span className={cn("inline-flex items-center gap-2", className)}>
-        <span
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            TONE_DOT[meta.tone],
-            meta.active && "animate-pulse"
-          )}
-        />
+        {meta.icon ? (
+          <Icon icon={meta.icon} width={12} className="text-muted shrink-0" aria-hidden />
+        ) : (
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              TONE_DOT[meta.tone],
+              meta.active && "animate-pulse"
+            )}
+          />
+        )}
         <span className="text-muted text-xs">{meta.label}</span>
         <span className="sr-only">Stato: {meta.label}</span>
       </span>
@@ -35,9 +40,13 @@ export function StatusBadge({ status, variant = "chip", className }: StatusBadge
         className
       )}
     >
-      <span
-        className={cn("size-1.5 rounded-full", TONE_DOT[meta.tone], meta.active && "animate-pulse")}
-      />
+      {meta.icon ? (
+        <Icon icon={meta.icon} width={12} className="shrink-0" aria-hidden />
+      ) : (
+        <span
+          className={cn("size-1.5 rounded-full", TONE_DOT[meta.tone], meta.active && "animate-pulse")}
+        />
+      )}
       {meta.label}
     </span>
   );

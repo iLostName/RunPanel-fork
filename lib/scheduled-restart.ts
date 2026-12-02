@@ -17,7 +17,7 @@
 
 export type RestartDecision =
   | { action: "restart"; reason: "scheduled" | "after-crash" }
-  | { action: "skip"; reason: "stopped" | "deploying" | "error" };
+  | { action: "skip"; reason: "stopped" | "deploying" | "error" | "asleep" };
 
 /**
  * Down because somebody decided so. A crash leaves its marker, and a reboot leaves
@@ -27,13 +27,19 @@ export function stoppedOnPurpose(target: { status: string; crashedAt: string | n
   return target.status === "stopped" && !target.crashedAt;
 }
 
-export function decideRestart(target: { status: string; crashedAt: string | null }): RestartDecision {
+/**
+ * `asleepSince`: the app sleeps (lib/sleep.ts). A schedule does not wake it —
+ * restarting an app nobody uses would only keep it awake — and the next
+ * visit starts it fresh anyway.
+ */
+export function decideRestart(target: { status: string; crashedAt: string | null; asleepSince?: string | null }): RestartDecision {
   switch (target.status) {
     case "running":
       return { action: "restart", reason: "scheduled" };
     case "deploying":
       return { action: "skip", reason: "deploying" };
     case "stopped":
+      if (target.asleepSince) return { action: "skip", reason: "asleep" };
       return target.crashedAt
         ? { action: "restart", reason: "after-crash" }
         : { action: "skip", reason: "stopped" };
@@ -57,6 +63,8 @@ export function describeOutcome(decision: RestartDecision, error: string | null)
         return "Saltato: deploy in corso";
       case "error":
         return "Saltato: ultimo deploy fallito";
+      case "asleep":
+        return "Saltato: dorme, si sveglia alla prima visita";
     }
   }
   if (decision.reason === "after-crash") {

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const db = await getDb();
   const project = await db
     .selectFrom("projects")
-    .select(["id", "name", "status", "port", "builder_config", "access_mode", "access_allow", "access_port"])
+    .select(["id", "name", "status", "port", "live_port", "asleep_since", "builder_config", "access_mode", "access_allow", "access_port"])
     .where("id", "=", projectId)
     .executeTakeFirst();
   if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });

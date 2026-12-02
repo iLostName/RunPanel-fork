@@ -39,7 +39,7 @@ export interface UptimeData {
   publicPage?: { name: string; path: string; url: string | null } | null;
   watch: {
     active: boolean;
-    skip: "disabled" | "no-port" | "not-running" | null;
+    skip: "disabled" | "no-port" | "not-running" | "asleep" | null;
     path: string;
     port: number | null;
     expectStatus: number[];
@@ -71,10 +71,12 @@ const WHEN = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short", 
 const TIME = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" });
 const DAY = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
 
-const SKIP_TEXT: Record<"disabled" | "no-port" | "not-running", string> = {
+const SKIP_TEXT: Record<"disabled" | "no-port" | "not-running" | "asleep", string> = {
   disabled: "Il controllo è spento, perché il controllo di salute di questo progetto è disattivato nelle impostazioni del deploy.",
   "no-port": "Questo progetto non ha una porta, quindi non c'è una pagina da chiedere: succede con bot, worker e code.",
   "not-running": "Il progetto non è in esecuzione: il controllo riprende quando riparte.",
+  // The check asks on 127.0.0.1, past nginx: it never wakes the app, and the hours asleep are no outage.
+  asleep: "Dorme: il controllo riprende quando si sveglia.",
 };
 
 type Tone = "success" | "warning" | "danger" | "neutral";

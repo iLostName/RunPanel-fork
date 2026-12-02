@@ -48,7 +48,7 @@ import {
  * server, each kept under the name typed here.
  */
 
-type Skip = "disabled" | "no-port" | "not-running";
+type Skip = "disabled" | "no-port" | "not-running" | "asleep";
 
 interface StatusPageData extends StatusPageConfig {
   saved: boolean;
@@ -75,6 +75,7 @@ const SKIP_TEXT: Record<Skip, string> = {
   disabled: "Il controllo di salute è spento: sulla pagina comparirà «Nessun dato».",
   "no-port": "Non ha una porta da controllare: sulla pagina comparirà «Nessun dato».",
   "not-running": "Non è in esecuzione: sulla pagina comparirà «Non risponde» finché non riparte.",
+  asleep: "Dorme e si sveglia alla prima visita: sulla pagina comparirà «Operativo».",
 };
 
 function sameEntries(a: readonly StatusPageEntry[], b: readonly StatusPageEntry[]): boolean {
