@@ -4,11 +4,10 @@ import { useState } from "react";
 import { Button } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { Section } from "@/components/ui/Section";
-import { Hint, FieldHint } from "@/components/ui/Hint";
+import { FieldHint } from "@/components/ui/Hint";
 import { QrCode } from "@/components/ui/QrCode";
 import { Technical } from "@/components/ui/Technical";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { useResource } from "@/lib/hooks/useResource";
 import { formatRelative } from "@/lib/format";
 import { MSG } from "@/lib/copy";
@@ -28,6 +27,9 @@ interface TelegramState {
  * itself. Linked, the bot answers /stato, /log, /deploy and /riavvia and the
  * buttons under alerts, always with this account's permissions. Of the panel
  * serving the page: each server has its own bot.
+ *
+ * Shown only where a bot listens, or while the account is still linked to
+ * one — the commands switched off since — so the link can be taken away.
  */
 export function TelegramLinkSection() {
   const [pending, setPending] = useState<{ url: string; expiresAt: string } | null>(null);
@@ -40,14 +42,6 @@ export function TelegramLinkSection() {
   const linked = data?.link ?? null;
   if (Boolean(linked) !== linkedSeen) setLinkedSeen(Boolean(linked));
   const waiting = pending !== null && !linked;
-
-  const summary = !data
-    ? "Comandi e bottoni dal bot del pannello"
-    : linked
-      ? `Collegato come ${linked.username ? `@${linked.username}` : "un account senza nome utente"}`
-      : data.available
-        ? "Non collegato"
-        : "Il bot non ascolta su questo server";
 
   async function link() {
     setBusy(true);
@@ -87,19 +81,27 @@ export function TelegramLinkSection() {
     }
   }
 
+  // Nothing to show where no bot listens, unless a link is left to take away.
+  if (!data || (!data.available && !linked)) return null;
+  const name = linked ? (linked.username ? `@${linked.username}` : "un account senza nome utente") : null;
+
   return (
-    <Section title="Telegram" summary={summary}>
-      {!data ? (
-        <SkeletonBlock className="h-10" />
-      ) : linked ? (
+    <Section title="Telegram" summary={name ? `Collegato come ${name}` : "Non collegato"}>
+      {linked ? (
         <div className="space-y-3">
           <p className="text-foreground text-sm">
-            Collegato come <strong>{linked.username ? `@${linked.username}` : "un account senza nome utente"}</strong>
+            Collegato come <strong>{name}</strong>
             {linked.lastUsedAt ? <span className="text-muted"> · usato {formatRelative(linked.lastUsedAt)}</span> : null}
           </p>
           <FieldHint>
-            Scrivi al bot{data.botUsername ? ` @${data.botUsername}` : ""} /stato, /log, /deploy o /riavvia, e usa i bottoni sotto gli
-            avvisi. Puoi fare dal bot solo quello che puoi fare nel pannello.
+            {data.available ? (
+              <>
+                Scrivi al bot{data.botUsername ? ` @${data.botUsername}` : ""} /stato, /log, /deploy o /riavvia, e usa i bottoni sotto
+                gli avvisi. Puoi fare dal bot solo quello che puoi fare nel pannello.
+              </>
+            ) : (
+              "Su questo server il bot ora non ascolta: i comandi tornano quando chi gestisce le notifiche riaccende «Comandi e bottoni». Intanto puoi scollegarti."
+            )}
           </FieldHint>
           <Technical>
             <p className="text-muted font-mono text-xs">id Telegram {linked.telegramId}</p>
@@ -108,10 +110,6 @@ export function TelegramLinkSection() {
             Scollega
           </Button>
         </div>
-      ) : !data.available ? (
-        <Hint title="Il bot non ascolta su questo server">
-          Chi gestisce le notifiche lo accende nel canale Telegram, con «Comandi e bottoni». Poi puoi collegarti da qui.
-        </Hint>
       ) : waiting && pending ? (
         <div className="space-y-3">
           <p className="text-foreground text-sm">Apri il link su Telegram e premi Avvia. Il link vale 10 minuti.</p>

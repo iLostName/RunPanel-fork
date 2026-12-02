@@ -293,6 +293,9 @@ async function suite(r, base, db, tg) {
   r.check("and nothing stays open with Telegram", tg.openPolls() === 0 && tg.of("getUpdates").length === before, `${tg.openPolls()} open, ${tg.of("getUpdates").length - before} more`);
   res = await owner.call("/api/account/telegram");
   r.check("the account page says the bot does not listen", res.body?.available === false, show(res));
+  r.check("but still shows the link, so it can be taken away", res.body?.link?.username === "mario", show(res));
+  res = await client(base).call("/api/account/telegram");
+  r.check("which nobody else reads", res.status === 401, show(res));
   const settings = (await owner.call("/api/audit?limit=200")).body?.entries ?? [];
   r.check(
     "on, off, links: all in the activity log",
@@ -308,7 +311,7 @@ async function suite(r, base, db, tg) {
   res = await owner.call(`/api/users/${devId}/telegram`, { method: "DELETE" });
   r.check("the owner takes it away", res.status === 200, show(res));
   res = await owner.call("/api/account/telegram", { method: "DELETE" });
-  r.check("and unlinks itself", res.status === 200 && res.body?.link === null, show(res));
+  r.check("and unlinks itself, with no bot listening any more", res.status === 200 && res.body?.link === null && res.body?.available === false, show(res));
   res = await owner.call("/api/account/telegram", { method: "DELETE" });
   r.check("twice is a 404", res.status === 404, show(res));
 }

@@ -19,9 +19,14 @@ import { createLinkCode, linkOfUser, unlinkUser } from "@/services/telegram-bot/
  * own bot.
  */
 
+/**
+ * With a bot that listens, this account's link to it. Without one, any link
+ * the account still has — the commands switched off, say — so the page can
+ * still show it and take it away.
+ */
 async function current(userId: string) {
   const channel = await botChannel();
-  const link = channel ? await linkOfUser(userId, channel.id) : null;
+  const link = channel ? await linkOfUser(userId, channel.id) : await linkOfUser(userId);
   return {
     available: channel !== null,
     botUsername: channel && typeof channel.config.botUsername === "string" ? channel.config.botUsername : null,
