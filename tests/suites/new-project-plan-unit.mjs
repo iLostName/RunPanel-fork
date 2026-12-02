@@ -65,5 +65,20 @@ export async function run({ repoRoot }) {
   r.check("name from a GitHub archive", suggestProjectName("mio-sito-main.zip") === "mio-sito");
   r.check("name from a trailing slash URL", suggestProjectName("https://github.com/me/blog/") === "blog");
 
+  // --- from a «Deploy su RunPanel» link ------------------------------------------
+  {
+    const { sourceFromDeployLink } = await import(pathToFileURL(join(repoRoot, "lib", "new-project-plan.ts")).href);
+    const initial = sourceFromDeployLink({ repo: "owner/nome", branch: "main", runtime: "node" });
+    r.check(
+      "a link fills in the repository as if typed by hand",
+      JSON.stringify(initial) ===
+        JSON.stringify({ kind: "github", url: "https://github.com/owner/nome", branch: "main", repo: null, accountId: null, accountLogin: null }),
+      JSON.stringify(initial)
+    );
+    r.check("with no branch, the repository's default", sourceFromDeployLink({ repo: "owner/nome", branch: null }).branch === "");
+    r.check("and the answer passes the wizard's own check", choicesProblem({ ...base, source: initial }, "nome") === null);
+    r.check("its name comes from the repository", suggestProjectName(initial.url) === "nome");
+  }
+
   return r.result();
 }

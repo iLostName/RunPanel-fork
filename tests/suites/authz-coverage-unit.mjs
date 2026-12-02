@@ -38,6 +38,17 @@ const PUBLIC = new Set([
 ]);
 
 /**
+ * Handlers outside `app/api`, under `app/(public)`: public by design, like the
+ * status page, and named one by one so that adding one is a visible edit here.
+ */
+const PUBLIC_PAGES = new Set([
+  // A README badge: the secret in its path is the credential, and it shows only a state or a percentage.
+  "badge/[...path]/route.ts",
+  // «Deploy su RunPanel»: a redirect to the sign-in or to the wizard, which creates nothing.
+  "deploy/route.ts",
+]);
+
+/**
  * Outside the matcher of `proxy.ts`, so nothing checks the origin for them, and
  * written to from a browser with the session cookie.
  */
@@ -92,5 +103,19 @@ export async function run({ repoRoot }) {
   const unchecked = OWN_ORIGIN_CHECK.filter((rel) => !readFileSync(join(apiDir, rel), "utf8").includes("refuseCrossOrigin(request)"));
   r.check("the browser routes the proxy skips check the origin themselves", unchecked.length === 0, unchecked.join(", "));
   r.check("nothing uses the old requireAuth", legacy.length === 0, legacy.join(", "));
+
+  // --- outside app/api ------------------------------------------------------------
+  {
+    const publicDir = join(repoRoot, "app", "(public)");
+    const found = walk(publicDir).map((file) => relative(publicDir, file).split(sep).join("/"));
+    const unlisted = found.filter((rel) => !PUBLIC_PAGES.has(rel));
+    r.check("every handler outside app/api is a listed public one", unlisted.length === 0, unlisted.join(", "));
+    const gone = [...PUBLIC_PAGES].filter((rel) => !found.includes(rel));
+    r.check("and every listed one exists", gone.length === 0, gone.join(", "));
+    // Public means no session of their own either: they may read whether the
+    // browser is signed in, never hand it a cookie.
+    const cookied = found.filter((rel) => /cookies\(\)\.set|set-cookie|\.cookies\.set\(/i.test(readFileSync(join(publicDir, rel), "utf8")));
+    r.check("none of them sets a cookie", cookied.length === 0, cookied.join(", "));
+  }
   return r.result();
 }
