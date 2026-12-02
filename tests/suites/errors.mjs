@@ -4,7 +4,36 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
+import net from "node:net";
 import zlib from "node:zlib";
+
+/**
+ * A request line written as it is, on a socket: `fetch` and `http.request`
+ * would clean the path first (a backslash becomes a slash, a tab goes), and
+ * what has to be proved is what the panel does with the bytes a client can
+ * really send.
+ */
+function rawGet(base, target) {
+  const { hostname, port } = new URL(base);
+  return new Promise((resolve) => {
+    let data = "";
+    const socket = net.connect(Number(port), hostname, () => {
+      socket.write(`GET ${target} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: close\r\n\r\n`);
+    });
+    socket.setEncoding("latin1");
+    socket.setTimeout(15_000, () => socket.destroy());
+    socket.on("data", (chunk) => (data += chunk));
+    const done = () => {
+      const head = data.split("\r\n\r\n")[0];
+      const status = Number(head.split("\r\n")[0]?.split(" ")[1] ?? 0);
+      const location = /\r\nlocation:[ \t]*([^\r\n]*)/i.exec(head)?.[1] ?? null;
+      resolve({ status, location });
+    };
+    socket.on("end", done);
+    socket.on("close", done);
+    socket.on("error", done);
+  });
+}
 
 /**
  * The errors of the apps over HTTP: the address the SDKs of Sentry post to,
@@ -120,6 +149,45 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("the root is no trailing slash", res.status !== 308, String(res.status));
   res = await raw("/api/projects", { headers: { cookie: owner.cookie } });
   r.check("without the slash, nothing changed", res.status === 200, String(res.status));
+
+  // Never an open redirect: whatever a client sends, a redirect stays on this
+  // panel — no `//host` and no backslash a browser would read as another host.
+  for (const target of [
+    "//evil.example/",
+    "///evil.example/",
+    "//evil.example//",
+    "/%2F%2Fevil.example/",
+    "/%2f/evil.example/",
+    "/\\evil.example/",
+    "/\\\\evil.example/",
+    "/%5Cevil.example/",
+    "/%5C%5Cevil.example/",
+    "/\t/evil.example/",
+    "/%09/evil.example/",
+    "/api/%2F%2Fevil.example/",
+    "/status/%2F%2Fevil.example/",
+  ]) {
+    const answer = await rawGet(base, target);
+    const shown = JSON.stringify(target);
+    r.note(`${shown} → ${answer.status} ${answer.location ?? ""}`);
+    if (answer.status >= 300 && answer.status < 400) {
+      const location = answer.location ?? "";
+      const lands = (() => {
+        try {
+          return new URL(location, "http://panel.test").host;
+        } catch {
+          return "unparsable";
+        }
+      })();
+      r.check(
+        `${shown}: a redirect that stays on the panel`,
+        lands === "panel.test" && location.startsWith("/") && !/^[\/\\]{2}|^\/\\/.test(location) && !location.includes("\\"),
+        `${answer.status} ${location}`
+      );
+    } else {
+      r.check(`${shown}: no redirect at all`, answer.status >= 400 || answer.status === 200, String(answer.status));
+    }
+  }
 
   // --- a project, collection off ------------------------------------------------------------------
   res = await owner.call("/api/projects", json("POST", { name: "Negozio" }));

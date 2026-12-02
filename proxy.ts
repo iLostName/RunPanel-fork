@@ -132,10 +132,19 @@ const INGEST_PREFIX = "/api/ingest/";
  * POST, to the same path without the slash and with the same query. Built on
  * a plain `URL`: a `NextURL` remembers the slash it was made with and would
  * put it back. Next makes the address relative before it leaves.
+ *
+ * Never an open redirect. A relative address that starts with `//`, or with
+ * a backslash a browser reads as one, names another host: `//evil.example/`
+ * would come back as `Location: //evil.example`. Next already turns a raw
+ * `//` or `\` into one slash before the proxy runs, and an encoded one stays
+ * encoded in the path; the backslashes and the runs of slashes are folded
+ * here too, as Next's own redirect folded them (`normalizeRepeatedSlashes`),
+ * so the address stays on this panel whatever reaches this line.
  */
 function withoutTrailingSlash(request: NextRequest): NextResponse {
   const url = new URL(request.url);
-  url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+  const path = url.pathname.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+  url.pathname = path.startsWith("/") ? path : `/${path}`;
   return NextResponse.redirect(url, 308);
 }
 
