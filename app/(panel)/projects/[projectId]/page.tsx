@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { TerminalTab } from "./_components/TerminalTab";
 import { SettingsTab } from "./_components/SettingsTab";
 import { VersionDialog } from "./_components/VersionDialog";
+import { NotifyActionDialog } from "@/components/notifications/NotifyActionDialog";
 import { FilesTab } from "./_components/FilesTab";
 import { NotesTab } from "./_components/NotesTab";
 import { TrafficTab } from "./_components/TrafficTab";
@@ -633,6 +634,14 @@ export default function ProjectDetailPage() {
           setEnvDirty(false);
           setPendingTab(null);
           if (next) setActiveTab(next);
+        }}
+      />
+
+      {/* «Rollback» and «Deploy comunque» from a push land here, with the question already open. */}
+      <NotifyActionDialog
+        onStarted={() => {
+          setActiveTab("deployments");
+          void refreshProject();
         }}
       />
 

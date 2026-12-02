@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
-import { withAudit } from "@/lib/audit";
+import { audit, withAudit } from "@/lib/audit";
 import { MAX_CHANNELS } from "@/lib/notify-channels";
 import { NOTIFY_GROUPS } from "@/lib/notify-events";
 import { createChannelSchema, firstIssue } from "@/lib/notify-schema";
 import { isMailReady } from "@/services/mail";
 import { countChannels, createChannel, listChannels, toPublic } from "@/services/notify/channels";
 import { getMe } from "@/services/notify/telegram";
+import { reloadTelegramBot } from "@/services/telegram-bot";
+import { commandsConfig } from "@/services/telegram-bot/settings";
 
 /**
  * The channels notifications go out on, for whoever holds the Notifications
@@ -63,14 +65,32 @@ export async function POST(request: NextRequest) {
     // Checked before it is stored, so a typo is refused while the operator is
     // still looking at the field rather than discovered by a silent
     // notification three days later.
+    let extra: Record<string, unknown> = {};
     if (parsed.data.kind === "telegram") {
       const identity = await getMe(parsed.data.secrets.botToken);
       if (!identity.ok) {
         return NextResponse.json({ error: identity.error ?? "Token rifiutato da Telegram" }, { status: 400 });
       }
+      if (parsed.data.config.commands === true) {
+        const prepared = await commandsConfig(null, true, parsed.data.secrets.botToken);
+        if (!prepared.ok) return NextResponse.json({ error: prepared.error }, { status: prepared.status });
+        extra = prepared.config;
+      }
     }
 
-    const channel = await createChannel(parsed.data);
+    const channel = await createChannel(parsed.data, extra);
+    if (channel.config.commands === true) {
+      await audit({
+        userId: denied.session.user.id,
+        category: "system",
+        action: "notifications.bot.enable",
+        scope: "permission",
+        scopeId: "notifications",
+        detail: channel.name,
+        request,
+      });
+      await reloadTelegramBot();
+    }
     return NextResponse.json({ channel: toPublic(channel) }, { status: 201 });
   });
 }

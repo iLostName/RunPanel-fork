@@ -270,6 +270,20 @@ export interface PublicChannel {
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * A Telegram channel's bot, for «Comandi e bottoni»: whether it listens on
+   * this server now, when Telegram last answered it, and why not, in words.
+   * Absent for the other kinds.
+   */
+  bot?: TelegramBotStatus | null;
+}
+
+export interface TelegramBotStatus {
+  listening: boolean;
+  seenAt: string | null;
+  error: string | null;
+  /** The next update it reads: for the expert. */
+  offset: number | null;
 }
 
 export type ChannelHealth = "off" | "never" | "ok" | "failing";

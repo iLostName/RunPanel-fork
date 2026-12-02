@@ -12,6 +12,7 @@ import { ThemeModePicker } from "@/components/ui/ThemeModePicker";
 import { ExpertModeToggle } from "@/components/ui/ExpertModeToggle";
 import { SessionList } from "@/components/ui/SessionList";
 import { PushSection } from "@/components/notifications/PushSettings";
+import { TelegramLinkSection } from "@/components/notifications/TelegramLinkSection";
 import { GithubMark } from "@/components/github/GithubMark";
 import { startGithubFlow } from "@/components/github/GithubSignIn";
 import { useMe } from "@/lib/hooks/useMe";
@@ -223,6 +224,8 @@ export default function AccountPage() {
         </Section>
 
         <PushSection defaultExpanded={openSection === "push"} />
+
+        <TelegramLinkSection />
 
         <Section title="Aspetto" summary="Tema, e quanti dettagli tecnici vedere" defaultExpanded>
           <div className="flex flex-wrap items-center justify-between gap-3">

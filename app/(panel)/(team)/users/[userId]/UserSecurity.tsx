@@ -20,7 +20,8 @@ import { toast } from "@/lib/toast";
 /**
  * How another account signs in, for whoever may change it: with GitHub or
  * not, whether the second step is on, a way to turn it off for someone who
- * lost the phone and the recovery codes, and the devices signed in.
+ * lost the phone and the recovery codes, its link to the Telegram bot when
+ * there is one, and the devices signed in.
  *
  * Only rendered for an account the viewer may edit; the routes check again.
  */
@@ -37,8 +38,27 @@ export function UserSecurity({
   hasPassword?: boolean;
 }) {
   const status = useResource<{ enabled: boolean; enabledAt: string | null }>(`/api/users/${userId}/two-factor`);
+  const telegram = useResource<{ link: { username: string | null } | null }>(`/api/users/${userId}/telegram`);
   const { isSolo } = useNode();
   const [confirm, setConfirm] = useState(false);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+
+  async function unlinkTelegram(): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/users/${userId}/telegram`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Operazione non riuscita");
+        return false;
+      }
+      toast.success("Scollegato dal bot Telegram");
+      await telegram.refresh();
+      return true;
+    } catch {
+      toast.error(MSG.unreachable);
+      return false;
+    }
+  }
 
   async function reset(): Promise<boolean> {
     try {
@@ -123,9 +143,35 @@ export function UserSecurity({
         {!isSolo && <FieldHint>Vale per questo server: sugli altri pannelli del cluster ha uno stato a parte.</FieldHint>}
       </Panel>
 
+      {/* Only when there is one: most accounts never talk to the bot. */}
+      {telegram.data?.link && (
+        <Panel className="space-y-3">
+          <PanelHeader
+            title="Bot Telegram"
+            description="Dal bot può fare quello che può fare nel pannello"
+            actions={<Badge tone="success">{telegram.data.link.username ? `@${telegram.data.link.username}` : "Collegato"}</Badge>}
+          />
+          <div className="space-y-2">
+            <Button variant="secondary" size="sm" onPress={() => setUnlinkOpen(true)}>
+              Scollega da Telegram
+            </Button>
+            <FieldHint>Se ha perso il telefono, o quell&apos;account Telegram non è più suo. Potrà collegarsi di nuovo dalla sua pagina Account.</FieldHint>
+          </div>
+        </Panel>
+      )}
+
       <Section title="Dispositivi" summary="Dove questo account è entrato">
         <SessionList userId={userId} />
       </Section>
+
+      <ConfirmDialog
+        isOpen={unlinkOpen}
+        onOpenChange={setUnlinkOpen}
+        title="Scollegare il bot Telegram?"
+        description={`Il bot non riconoscerà più ${email ?? "questo account"}: per usarlo di nuovo dovrà collegarsi dalla sua pagina Account.`}
+        confirmLabel="Scollega"
+        onConfirm={unlinkTelegram}
+      />
 
       <ConfirmDialog
         isOpen={confirm}

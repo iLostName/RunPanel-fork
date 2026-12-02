@@ -27,7 +27,10 @@ import { THEME_COLORS, THEME_COOKIE } from "../theme-mode";
  *   older is only a moment old. It carries the unread count of the account's
  *   notification centre, which goes on the app's icon. Pressing it marks
  *   it read and opens its page in the panel's window if there is one — the
- *   page moves there with its own router — or in a new one.
+ *   page moves there with its own router — or in a new one. It may carry
+ *   two buttons (lib/notify-actions.ts): «Riavvia» asks the panel from here,
+ *   with the device's session, and the notification is replaced by how it
+ *   went; «Rollback» and the others open their page, where it is decided.
  *
  * Written as text rather than a file in `public/` so that the version can be
  * stamped in per build; no backticks or `${` in the template, so it can be
@@ -187,6 +190,13 @@ var PUSH_BADGE = __PUSH_BADGE__;
 /* A newer notification with the same tag replaces the older one: without sounding again if the older is this recent. */
 var QUIET_REPLACE_MS = 2 * 60 * 1000;
 var MAX_IDS = 50;
+/* Buttons: what lib/notify-actions.ts names them, two at most, and how a restart is followed. */
+var ACTION_NAMES = ["restart", "rollback", "ci-deploy", "open"];
+var MAX_ACTIONS = 2;
+var ACTION_TOKEN = /^[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}$/;
+var ACTION_POLL_MS = 3000;
+var ACTION_WAIT_MS = 60 * 1000;
+var ACTION_FAILED = "Riavvio non riuscito: apri il pannello";
 
 /* A path inside the panel, never another site: what a notification opens. */
 function panelPath(raw) {
@@ -239,23 +249,116 @@ async function showPush(data) {
   } catch (error) {
     /* no list of what is shown: it is simply shown */
   }
-  await self.registration.showNotification(title, {
+  var actions = pushActions(data.actions);
+  var options = {
     body: typeof data.body === "string" ? data.body : "",
     icon: panelAsset(data.icon, PUSH_ICON),
     badge: panelAsset(data.badge, PUSH_BADGE),
     tag: tag,
     renotify: renotify,
     timestamp: typeof data.at === "number" ? data.at : now,
-    data: { url: panelPath(data.url), ids: ids.slice(-MAX_IDS), shownAt: now },
-  });
+    data: { url: panelPath(data.url), ids: ids.slice(-MAX_IDS), shownAt: now, actions: actions },
+  };
+  /* Only when there are some: Safari and Firefox show none, and the tap still opens the page. */
+  if (actions.length > 0) options.actions = actions.map(function (action) { return { action: action.action, title: action.title }; });
+  await self.registration.showNotification(title, options);
   await setBadge(data.unread);
+}
+
+/* The buttons as the panel sent them, checked: a known name, a title, a token for a restart, a page of the panel for the rest. */
+function pushActions(raw) {
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  for (var i = 0; i < raw.length && out.length < MAX_ACTIONS; i++) {
+    var item = raw[i] || {};
+    if (ACTION_NAMES.indexOf(item.action) === -1 || typeof item.title !== "string" || !item.title) continue;
+    var action = { action: item.action, title: item.title.slice(0, 40) };
+    if (typeof item.token === "string" && ACTION_TOKEN.test(item.token)) action.token = item.token;
+    if (typeof item.url === "string") action.url = panelPath(item.url);
+    if (action.action === "restart" ? !action.token : !action.url) continue;
+    out.push(action);
+  }
+  return out;
+}
+
+function findAction(actions, name) {
+  if (!Array.isArray(actions) || typeof name !== "string" || !name) return null;
+  for (var i = 0; i < actions.length; i++) if (actions[i] && actions[i].action === name) return actions[i];
+  return null;
 }
 
 self.addEventListener("notificationclick", function (event) {
   var data = (event.notification && event.notification.data) || {};
   event.notification.close();
-  event.waitUntil(Promise.all([openPanel(panelPath(data.url)), markRead(data.ids)]));
+  /* A button, when one was pressed: «Riavvia» acts from here, the others open their page. Anything else opens the notification's. */
+  var chosen = findAction(data.actions, event.action);
+  if (chosen && chosen.action === "restart" && chosen.token) {
+    event.waitUntil(Promise.all([restartFrom(chosen.token, event.notification.tag, panelPath(data.url)), markRead(data.ids)]));
+    return;
+  }
+  var path = chosen && chosen.url ? chosen.url : data.url;
+  event.waitUntil(Promise.all([openPanel(panelPath(path)), markRead(data.ids)]));
 });
+
+/* The panel's answer about a button, with this device's session; null when it could not be asked. */
+async function callAction(method, token) {
+  try {
+    var res = await fetch("/api/notifications/actions/" + encodeURIComponent(token), {
+      method: method,
+      headers: method === "POST" ? { "Content-Type": "application/json" } : {},
+      credentials: "same-origin",
+      body: method === "POST" ? "{}" : undefined,
+    });
+    var body = {};
+    try {
+      body = (await res.json()) || {};
+    } catch (error) {
+      body = {};
+    }
+    return { ok: res.ok, status: res.status, body: body };
+  } catch (error) {
+    return null;
+  }
+}
+
+/* The notification about the project, replaced in place by what became of the restart. */
+async function showOutcome(tag, title, url) {
+  try {
+    await self.registration.showNotification(title, {
+      body: "",
+      icon: PUSH_ICON,
+      badge: PUSH_BADGE,
+      tag: tag || "runpanel",
+      renotify: false,
+      data: { url: url, ids: [], shownAt: Date.now(), actions: [] },
+    });
+  } catch (error) {
+    /* nothing more to say */
+  }
+}
+
+function pause(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+/* «Riavvia», without opening anything: ask, say it is happening, then ask how it went every few seconds for a minute. */
+async function restartFrom(token, tag, url) {
+  var asked = await callAction("POST", token);
+  if (!asked || !asked.ok) {
+    var refused = asked && typeof asked.body.error === "string" && asked.body.error ? asked.body.error : ACTION_FAILED;
+    return showOutcome(tag, refused, url);
+  }
+  if (typeof asked.body.message === "string" && asked.body.message) await showOutcome(tag, asked.body.message, url);
+  var deadline = Date.now() + ACTION_WAIT_MS;
+  while (Date.now() < deadline) {
+    await pause(ACTION_POLL_MS);
+    var state = await callAction("GET", token);
+    if (state && state.ok && (state.body.state === "done" || state.body.state === "failed")) {
+      return showOutcome(tag, typeof state.body.message === "string" && state.body.message ? state.body.message : ACTION_FAILED, url);
+    }
+  }
+  return showOutcome(tag, ACTION_FAILED, url);
+}
 
 /* The panel's window if there is one, moved to the page by its own router; a new window otherwise. */
 async function openPanel(path) {

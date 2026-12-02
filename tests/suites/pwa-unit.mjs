@@ -61,11 +61,15 @@ function fakeWindow(path, { focused = false, visibilityState = "hidden" } = {}) 
   return win;
 }
 
-/** The worker in a sandbox with fake caches and a fake network, and a way to send it events. */
-function bootWorker(source) {
+/**
+ * The worker in a sandbox with fake caches and a fake network, and a way to send it events.
+ * `network.answers` gives a path its own answer, by "METHOD path"; `timers` lets
+ * a test hand the worker a clock (the buttons' follow-up waits between asks).
+ */
+function bootWorker(source, timers = {}) {
   const listeners = {};
   const stores = new Map();
-  const network = { calls: [], requests: [], offline: false, status: 200 };
+  const network = { calls: [], requests: [], offline: false, status: 200, answers: new Map() };
   const flags = { skipped: false, claimed: false, preloadEnabled: false };
   // What the notification APIs were asked to do.
   const notes = { shown: [], windows: [], opened: [], badge: null, subscribed: [] };
@@ -125,6 +129,8 @@ function bootWorker(source) {
       network.calls.push(url);
       network.requests.push({ url, init });
       if (network.offline) throw new TypeError("Failed to fetch");
+      const answer = network.answers.get(`${init?.method ?? "GET"} ${url}`);
+      if (answer) return answer();
       if (url === "/api/notifications/read") return Response.json({ ok: true, unread: 0 });
       return networkResponse(`network ${url}`, network.status);
     },
@@ -136,6 +142,7 @@ function bootWorker(source) {
     String,
     btoa,
     console,
+    ...(timers.setTimeout ? { setTimeout: timers.setTimeout } : {}),
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
@@ -354,6 +361,8 @@ export async function run({ repoRoot }) {
   );
   r.check("with the key it used, so a stale one is refused", renewal?.applicationServerKey === "BAEC", renewal?.applicationServerKey);
 
+  await buttons(r, source);
+
   // --- the manifest ------------------------------------------------------------------------------
   const manifest = buildManifest();
   r.check("it opens as an app, on the overview", manifest.display === "standalone" && manifest.start_url === "/home" && manifest.scope === "/");
@@ -413,4 +422,102 @@ export async function run({ repoRoot }) {
   r.check("Android is not", !isIosDevice(android, "Linux armv8l", 5));
 
   return r.result();
+}
+
+/**
+ * The buttons of a push (lib/notify-actions.ts): shown only when there are
+ * some, checked before they are kept, «Riavvia» acting from the worker with
+ * the device's session and the notification replaced by how it went, the
+ * others opening their page, and an unknown one opening the notification's.
+ */
+async function buttons(r, source) {
+  const TOKEN = "AbCdEfGhIjKlMnOp.0123456789abcdefABCD_-";
+  const PATH = `/api/notifications/actions/${encodeURIComponent(TOKEN)}`;
+  const worker = bootWorker(source, { setTimeout: (fn) => void setImmediate(fn) });
+  const base = { v: 1, title: "Progetto fermo — shop", body: "Non è più in esecuzione.", url: "/projects/p1", tag: "project:p1", level: "danger", unread: 1, ids: ["n1"], at: 1 };
+
+  await worker.dispatch(
+    "push",
+    pushEvent({
+      ...base,
+      actions: [
+        { action: "restart", title: "Riavvia", token: TOKEN },
+        { action: "open", title: "Apri", url: "/projects/p1" },
+        { action: "open", title: "Di troppo", url: "/projects/p2" },
+      ],
+    })
+  );
+  let note = worker.notes.shown.at(-1);
+  r.check(
+    "a push with buttons shows two at most, by name and title",
+    JSON.stringify(note?.options.actions) === JSON.stringify([{ action: "restart", title: "Riavvia" }, { action: "open", title: "Apri" }]),
+    JSON.stringify(note?.options.actions)
+  );
+  r.check("and keeps what each does for when one is pressed", note?.options.data.actions?.[0]?.token === TOKEN && note.options.data.actions[1]?.url === "/projects/p1");
+
+  await worker.dispatch("push", pushEvent({ ...base, tag: "t2" }));
+  r.check("a push without buttons is shown without the option", !("actions" in (worker.notes.shown.at(-1)?.options ?? {})));
+  await worker.dispatch(
+    "push",
+    pushEvent({
+      ...base,
+      tag: "t3",
+      actions: [
+        { action: "delete-everything", title: "No", url: "/projects/p1" },
+        { action: "restart", title: "Senza token" },
+        { action: "restart", title: "Token storto", token: "../../api/users" },
+        { action: "rollback", title: "Altrove", url: "https://evil.example/" },
+      ],
+    })
+  );
+  note = worker.notes.shown.at(-1);
+  r.check("an unknown button, a restart without a good token are dropped", note?.options.data.actions.length === 1, JSON.stringify(note?.options.data.actions));
+  r.check("and a page elsewhere becomes the notification centre", note?.options.data.actions[0]?.url === "/notifications");
+
+  // «Riavvia»: asked from here, then followed.
+  let asks = 0;
+  worker.network.answers.set(`POST ${PATH}`, () => Response.json({ status: "started", message: "Riavvio di shop in corso…" }, { status: 202 }));
+  worker.network.answers.set(`GET ${PATH}`, () =>
+    Response.json(++asks < 2 ? { state: "running", message: "Riavvio di shop in corso…" } : { state: "done", message: "shop riavviato" })
+  );
+  const shownBefore = worker.notes.shown.length;
+  const opened = worker.notes.opened.length;
+  let closed = false;
+  const restart = (data) => ({ action: "restart", notification: { tag: "project:p1", data, close: () => void (closed = true) } });
+  const pressed = { url: "/projects/p1", ids: ["n1"], actions: [{ action: "restart", title: "Riavvia", token: TOKEN }] };
+  await worker.dispatch("notificationclick", restart(pressed));
+  const post = worker.network.requests.find((entry) => entry.url === PATH && entry.init?.method === "POST");
+  r.check("«Riavvia» asks the panel, with the device's session", closed && post?.init?.credentials === "same-origin", JSON.stringify(post));
+  r.check("without opening anything", worker.notes.opened.length === opened);
+  const replaced = worker.notes.shown.slice(shownBefore);
+  r.check(
+    "the notification says it is happening, then how it went, in place",
+    replaced.map((n) => n.title).join(" | ") === "Riavvio di shop in corso… | shop riavviato" && replaced.every((n) => n.options.tag === "project:p1" && n.options.renotify === false),
+    JSON.stringify(replaced.map((n) => [n.title, n.options.tag]))
+  );
+  r.check("asking how it went until it is over", asks === 2, String(asks));
+  r.check("and the notification is marked read", worker.network.requests.some((entry) => entry.url === "/api/notifications/read"));
+
+  // Refused: the panel's words, and nothing else.
+  worker.network.answers.set(`POST ${PATH}`, () => Response.json({ error: "Questo bottone è già stato usato" }, { status: 410 }));
+  await worker.dispatch("notificationclick", restart(pressed));
+  r.check("a refusal replaces it with the reason", worker.notes.shown.at(-1)?.title === "Questo bottone è già stato usato", worker.notes.shown.at(-1)?.title);
+  worker.network.offline = true;
+  await worker.dispatch("notificationclick", restart(pressed));
+  r.check("and no network says to open the panel", worker.notes.shown.at(-1)?.title === "Riavvio non riuscito: apri il pannello", worker.notes.shown.at(-1)?.title);
+  worker.network.offline = false;
+
+  // The others open their page.
+  await worker.dispatch("notificationclick", {
+    action: "rollback",
+    notification: { data: { url: "/projects/p1", actions: [{ action: "rollback", title: "Rollback", url: `/projects/p1?action=${TOKEN}` }] }, close: () => {} },
+  });
+  r.check("«Rollback» opens the project with its question", worker.notes.opened.at(-1) === `${ORIGIN}/projects/p1?action=${TOKEN}`, worker.notes.opened.at(-1));
+  await worker.dispatch("notificationclick", {
+    action: "made-up",
+    notification: { data: { url: "/projects/p9", actions: [{ action: "restart", title: "Riavvia", token: TOKEN }] }, close: () => {} },
+  });
+  r.check("an unknown button opens the notification's page", worker.notes.opened.at(-1) === `${ORIGIN}/projects/p9`, worker.notes.opened.at(-1));
+  const posts = worker.network.requests.filter((entry) => entry.init?.method === "POST" && entry.url === PATH).length;
+  r.check("and acts on nothing", posts === 3, String(posts));
 }

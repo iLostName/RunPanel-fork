@@ -44,6 +44,50 @@ Come funziona: il pannello usa Web Push (firma VAPID e cifratura `aes128gcm`, RF
 
 **Con più server**, ogni pannello manda le notifiche push dei suoi eventi ai dispositivi che le hanno attivate al suo indirizzo, e il numero sull'icona conta la sua campanella. Per un server collegato con il ruolo Pannello, attivale anche aprendolo dal suo indirizzo. Un nodo non ha un'interfaccia: i suoi eventi restano nella sua campanella (con quel server selezionato) e nei suoi canali, quindi per riceverli sul telefono aggiungi un canale, per esempio ntfy, con quel server selezionato.
 
+## Agire da una notifica
+
+Alcune notifiche hanno dei bottoni, per fare la prima cosa senza aprire il pannello. Li vede solo chi può usarli, con i permessi di sempre: riavviare e fare un deploy vogliono almeno il livello *Operatore* sul progetto.
+
+| Notifica | Bottoni |
+|---|---|
+| Un progetto si è fermato da solo, un'app non risponde, CPU o memoria di un progetto sopra il 90% | **Riavvia**, **Apri** |
+| Deploy fallito | **Rollback**, **Apri**. Rollback manca se la versione precedente è già tornata online da sola, se il progetto non viene da GitHub o se prima non c'è un deploy riuscito |
+| Deploy non eseguito perché la CI non è passata | **Deploy comunque**, **Apri** |
+| Un cron non si fa sentire, un'app dormiente non si è svegliata | **Apri** |
+
+Sulle **notifiche push** i bottoni compaiono con Chrome ed Edge, sul computer e su Android; Safari e Firefox non li mostrano, e il tocco apre la pagina come sempre.
+
+- **Riavvia** agisce subito, senza aprire niente: la notifica diventa «Riavvio di shop in corso…», poi «shop riavviato» oppure «Riavvio non riuscito: apri il pannello».
+- **Rollback** apre il progetto con la domanda già aperta: «Tornare a abc1234 («fix login»)?». Il ritorno è un deploy nuovo di quel commit, quindi dura quanto un deploy, e il progetto resta su quel commit finché non scegli di nuovo di seguire il branch, come con **Scegli la versione**.
+- **Deploy comunque** apre la stessa domanda per il commit che la CI ha fermato, e fa quello che fa **Deploy comunque** nella scheda Deploy.
+
+Un bottone vale 60 minuti e una volta sola, ed è dell'account del dispositivo: serve anche la sua sessione, quindi chi legge lo schermo bloccato non può usarlo. Il permesso si controlla quando lo premi, non quando la notifica è partita. Dalle notifiche ognuno fa al massimo 10 azioni ogni 10 minuti. Nel registro attività un riavvio o un deploy fatto così è quello di sempre, con il tuo nome e «da una notifica push».
+
+### Il bot Telegram: comandi e bottoni
+
+Un canale Telegram può anche ascoltare: nel suo dialogo accendi **Comandi e bottoni**. Il bot risponde solo a chi ha collegato il proprio account, e ognuno può fare dal bot solo quello che può fare nel pannello. Sotto l'interruttore c'è lo stato: «In ascolto · ultimo contatto 12 s fa», o il motivo per cui non ascolta.
+
+- **Un canale per server.** Il pannello chiede a Telegram i messaggi per il bot tenendo aperta una richiesta (long polling): come per gli avvisi, non serve un indirizzo raggiungibile da internet. Spento l'interruttore, il pannello non chiede più niente a Telegram. Con l'interruttore acceso, **Rileva** mostra le chat che hanno scritto al bot da quando ascolta.
+- **Collegarsi.** In **Account › Telegram** premi **Collega**: compaiono un link `t.me/<bot>?start=…` e il suo QR, validi 10 minuti. Su Telegram premi **Avvia**, e la pagina diventa «Collegato come @mario». Ci si scollega dalla stessa sezione, scrivendo /scollega al bot, oppure lo fa chi gestisce gli utenti, dalla pagina dell'utente. La sezione compare solo dove il bot ascolta, o finché il tuo account resta collegato, per poterlo scollegare.
+- **I bottoni sotto gli avvisi** del canale, negli stessi casi delle notifiche push: **🔄 Riavvia**, **⏪ Torna a abc1234**, **🚀 Deploy comunque** e **Apri**, che c'è solo con l'indirizzo pubblico del pannello (**Impostazioni › Generale**). **Riavvia** agisce subito: sotto l'avviso compare «⏳ Riavvio di shop chiesto da @mario», poi «✅ shop è di nuovo attivo». **Torna a…** e **Deploy comunque** chiedono prima a chi ha premuto, e solo lui può rispondere: «Sì, torna indietro» o «Annulla», per 2 minuti. In un gruppo decide chi preme, con i suoi permessi, e un rifiuto lo vede solo lui. Un messaggio che unisce più avvisi ha solo **Apri**.
+- **I comandi**, solo in chat privata con il bot; in un gruppo risponde «Scrivimi in privato», perché la risposta la leggerebbero tutti.
+
+| Comando | Cosa fa |
+|---|---|
+| `/stato` | Quanti progetti sono attivi, fermi e in errore tra quelli che vedi, e quelli in errore per nome. Con il permesso Monitor anche CPU, memoria e disco del server |
+| `/log shop` | Le ultime 20 righe del log dell'app, per chi può leggere il progetto |
+| `/deploy shop` | Un deploy, dopo una conferma. Il bot lo segue e dice com'è finito |
+| `/riavvia shop` | Un riavvio, dopo una conferma |
+| `/scollega` | Il bot dimentica questo account Telegram |
+
+Un nome che corrisponde a più progetti fa scegliere con dei bottoni; un progetto che non vedi è «Progetto non trovato», come nel pannello. A chi non ha collegato l'account il bot risponde «Non ti conosco», una volta all'ora, poi tace. Un bottone già usato o scaduto non fa niente e dice cosa scrivere al suo posto, per esempio «scrivi /riavvia shop».
+
+Ogni persona manda al bot al massimo 20 messaggi o bottoni al minuto, e fa al massimo 10 azioni ogni 10 minuti, contando anche le notifiche push. Nel registro attività: chi ha acceso e spento i comandi, chi si è collegato e scollegato, e ogni riavvio o deploy con il nome di chi l'ha chiesto e «da Telegram (@mario)».
+
+**I log su Telegram.** Il bot toglie dalle righe i valori delle variabili del progetto e le password dei database collegati, ma un segreto che l'app stampa in un'altra forma resta: tienine conto prima di chiedere /log. Le risposte vanno solo nella chat privata di chi chiede.
+
+**Con più server** ogni server ha i suoi canali e il suo bot, che agisce sui progetti di quel server. Usa un bot diverso per ogni server: lo stesso bot acceso su due server si contende i messaggi, e il canale lo dice, «Questo bot riceve già i comandi altrove: spegnili lì o usa un bot diverso per questo server». Il pannello non toglie mai da solo un webhook impostato sul bot.
+
 ## I canali
 
 In **Impostazioni › Generale › Notifiche**, per il proprietario e per chi ha il permesso **Notifiche**. Un canale riceve gli eventi che ha scelto su *tutti* i progetti del server: avere il permesso vuol dire leggere quello che il pannello dice di tutti.

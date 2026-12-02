@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { telegramChatsSchema } from "@/lib/notify-schema";
-import { getChannel } from "@/services/notify/channels";
+import { getChannel, listChannels } from "@/services/notify/channels";
 import { discoverChats } from "@/services/notify/telegram";
+import { chatsSeenBy } from "@/services/telegram-bot";
 
 /**
  * The chats that have written to a bot recently, so the chat id can be picked
@@ -12,7 +13,9 @@ import { discoverChats } from "@/services/notify/telegram";
  * Works with a token typed into the form and not saved yet — the whole point
  * is to finish setting a channel up — or with the one a saved channel holds,
  * which never leaves the server. A question to Telegram, not a change: nothing
- * is stored, so nothing is audited.
+ * is stored, so nothing is audited. For a bot that listens on this server
+ * («Comandi e bottoni», services/telegram-bot/), Telegram is not asked: its
+ * loop takes every update, and the chats it saw lately are the answer.
  */
 export async function POST(request: NextRequest) {
   const denied = await requirePermission("notifications");
@@ -30,11 +33,23 @@ export async function POST(request: NextRequest) {
   }
 
   let token = parsed.data.token ?? null;
-  if (!token && parsed.data.channelId) {
-    const channel = await getChannel(parsed.data.channelId);
-    if (channel?.kind === "telegram" && typeof channel.secrets.botToken === "string") token = channel.secrets.botToken;
-  }
+  const saved = parsed.data.channelId ? await getChannel(parsed.data.channelId) : null;
+  if (!token && saved?.kind === "telegram" && typeof saved.secrets.botToken === "string") token = saved.secrets.botToken;
   if (!token) return NextResponse.json({ ok: false, error: "Incolla prima il token del bot." });
+
+  // A bot that listens has its updates taken by its loop: asking Telegram here
+  // would steal them. The chats it saw lately are the answer instead.
+  const listening = (await listChannels()).find((channel) => token === channel.secrets.botToken && chatsSeenBy(channel.id) !== null);
+  if (listening) {
+    const chats = (chatsSeenBy(listening.id) ?? []).map(({ id, title, kind }) => ({ id, title, kind }));
+    return NextResponse.json({
+      ok: true,
+      chats,
+      ...(chats.length === 0
+        ? { error: "Nessuna chat ancora: scrivi un messaggio qualsiasi al bot, aspetta un attimo e riprova." }
+        : {}),
+    });
+  }
 
   const limit = await consumeRateLimit(`notify-chats:${denied.session.user.id}`, 20, 60_000);
   if (!limit.allowed) {

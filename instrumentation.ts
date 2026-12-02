@@ -146,6 +146,13 @@ export async function register() {
       const { startTrafficCollector } = await import("./services/traffic/collector");
       startTrafficCollector();
     }
+    // The Telegram suite's stand-in for Telegram, fenced the same way
+    // (lib/telegram-commands.ts): the bot listens to it, and to nothing else.
+    const { telegramPollForced } = await import("./lib/telegram-commands");
+    if (telegramPollForced(process.env)) {
+      const { startTelegramBot } = await import("./services/telegram-bot");
+      startTelegramBot();
+    }
     return;
   }
 
@@ -250,6 +257,13 @@ export async function register() {
   // effect of something the panel was already doing.
   const { startNotifyWatch } = await import("./services/notify/watch");
   startNotifyWatch();
+
+  // The Telegram bot that answers commands and buttons, for the one channel
+  // with «Comandi e bottoni» on: a question kept open with Telegram, never a
+  // webhook. Off, which is every channel until someone turns it on, it asks
+  // Telegram nothing (services/telegram-bot/).
+  const { startTelegramBot } = await import("./services/telegram-bot");
+  startTelegramBot();
 
   // The Monitor's history and its CPU and memory alarms: a look at the host and
   // at whatever runs on it every thirty seconds, condensed and purged by itself.

@@ -363,6 +363,9 @@ async function close(ctx: RowContext, outcome: CiOutcome, reason: string): Promi
       failed: ctx.state.failed.map((check) => check.name),
       link: ctx.state.failed.find((check) => check.url)?.url ?? null,
     },
+    // «Deploy comunque» on the notification is «Deploy comunque» on this row.
+    projectId: project.id,
+    deploymentId: row.id,
   });
 
   // A preview's commit status says how it went, as after a deploy.

@@ -1,7 +1,10 @@
 import { DEFAULT_NTFY_SERVER } from "@/lib/notify-channels";
+import type { ActionButton } from "@/lib/notify-actions";
 import { discordPayload, emailContent, ntfyPayload, slackPayload, webhookBody, type Outbound } from "@/lib/notify-format";
 import { WEBHOOK_HEADERS, signWebhook } from "@/lib/notify-sign";
 import { sendMail } from "@/services/mail";
+import { alertKeyboard } from "@/services/telegram-bot/alerts";
+import { attachMessage } from "./actions";
 import { link, render, type Html } from "./messages";
 import { sendMessage } from "./telegram";
 import type { ChannelRecord } from "./channels";
@@ -16,8 +19,12 @@ import type { ChannelRecord } from "./channels";
  * and its fields in `lib/notify-schema.ts` and on the settings screen.
  */
 
-/** A message as it travels: the catalogue's typed HTML, so Telegram gets it unconverted. */
-export type Delivery = Outbound & { body: Html };
+/**
+ * A message as it travels: the catalogue's typed HTML, so Telegram gets it
+ * unconverted, and what can be done from it (lib/notify-actions.ts), which
+ * only a Telegram channel whose bot listens turns into buttons.
+ */
+export type Delivery = Outbound & { body: Html; actions?: ActionButton[] };
 
 export interface SendResult {
   ok: boolean;
@@ -46,11 +53,15 @@ export async function sendVia(channel: ChannelRecord, message: Delivery, deliver
   switch (channel.kind) {
     case "telegram": {
       const footer: Html | undefined = message.link ? link(message.link, "Apri in RunPanel") : undefined;
+      // Only when the bot listens for this channel: otherwise the message is what it always was.
+      const buttons = await alertKeyboard(channel, message);
       const result = await sendMessage(
         String(secrets.botToken ?? ""),
         String(config.chatId ?? ""),
-        render({ level: message.level, title: message.title, body: message.body }, footer)
+        render({ level: message.level, title: message.title, body: message.body }, footer),
+        { keyboard: buttons?.keyboard ?? null }
       );
+      if (result.ok && buttons && result.messageId) await attachMessage(buttons.ids, String(result.messageId)).catch(() => undefined);
       return result.ok ? { ok: true } : { ok: false, error: result.error, retryable: result.retryable, retryAfterMs: result.retryAfterMs };
     }
 
