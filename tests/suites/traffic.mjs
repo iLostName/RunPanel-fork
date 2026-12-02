@@ -1,5 +1,5 @@
 import { client, createReporter, sleep, SETUP_TOKEN } from "../harness.mjs";
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -242,5 +242,6 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("turned off", res.status === 200 && res.body.settings?.enabled === false, show(res));
   res = await traffic();
   r.check("the numbers stay, and the page says why they stopped", res.body.state === "off" && res.body.totals?.requests === 14, show(res));
+  rmSync(logsDir, { recursive: true, force: true });
   return r.result();
 }
