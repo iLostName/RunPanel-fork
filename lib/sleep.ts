@@ -118,9 +118,10 @@ export function sleepBlockers(facts: BlockerFacts): SleepBlocker[] {
     return out;
   }
   if (!facts.trafficSupported) {
+    const reason = facts.trafficReason?.trim();
     out.push({
       code: "traffic-unsupported",
-      message: facts.trafficReason ? `Serve nginx, che qui non è pronto: ${facts.trafficReason}` : "Serve nginx, che qui non è pronto.",
+      message: reason ? `Serve nginx, che qui non è pronto: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : "Serve nginx, che qui non è pronto.",
     });
   }
   if (facts.servedNames === 0) {
