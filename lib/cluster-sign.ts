@@ -100,6 +100,28 @@ export function signedHeaders(
   return headers;
 }
 
+/**
+ * Set by the panel that forwards a request for a person signed in with the
+ * browser (`/api/nodes/<id>/…`), never for an API token or a tool of MCP: an
+ * HMAC of that request's own signature, so it can be neither forged without
+ * the secret nor moved to another request. What a member asks of a browser
+ * session alone — deleting for good from the trash — it accepts from another
+ * panel only with this mark. A panel of an older release never sets it, so
+ * the answer there is the safe one: no.
+ */
+export const HDR_BROWSER = "x-runpanel-browser";
+
+export function browserMark(secret: string, signature: string): string {
+  return createHmac("sha256", secret).update(`browser\n${signature}`).digest("hex");
+}
+
+export function isBrowserMark(secret: string, signature: string, mark: string | null): boolean {
+  if (!mark || !/^[0-9a-f]{64}$/.test(mark) || !/^[0-9a-f]{64}$/.test(signature)) return false;
+  const expected = Buffer.from(browserMark(secret, signature), "hex");
+  const given = Buffer.from(mark, "hex");
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
 /** Pull the signed parts back out of a request's headers. Null when the request is not signed at all. */
 export function readSignedHeaders(get: (name: string) => string | null): (SignedRequestParts & { signature: string }) | null {
   const memberId = get(HDR_MEMBER);

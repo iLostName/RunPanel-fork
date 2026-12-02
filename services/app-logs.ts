@@ -532,7 +532,8 @@ async function listProjects(): Promise<boolean> {
   let rows: ProjectRow[];
   try {
     const db = await getDb();
-    rows = await db.selectFrom("projects").select(["id", "slug", "runtime_type", "status"]).execute();
+    // Not the trash's: nothing of it runs, and its saved log waits with it.
+    rows = await db.selectFrom("projects").select(["id", "slug", "runtime_type", "status"]).where("trashed_at", "is", null).execute();
   } catch (err) {
     report(undefined, err);
     return false;

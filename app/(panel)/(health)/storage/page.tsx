@@ -14,6 +14,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { SkeletonBlock } from "@/components/ui/Skeletons";
 import { formatBytes } from "@/lib/format";
 import { useNodeApi } from "@/lib/hooks/useNode";
+import { TrashSpace } from "@/components/trash/TrashLink";
 
 interface UsageEntry {
   type: string;
@@ -223,6 +224,7 @@ export default function StoragePage() {
       />
 
       <div className="space-y-4">
+        <TrashSpace />
         <Panel>
           <PanelHeader
             title="Utilizzo Docker"

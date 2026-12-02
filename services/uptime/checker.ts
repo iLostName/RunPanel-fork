@@ -153,9 +153,11 @@ export async function checkOnce(): Promise<number> {
   state.watches ??= await seedWatches(at);
   const watches = state.watches;
 
+  // Not the trash: an outage still open for one ends below, «paused».
   const projects = await db
     .selectFrom("projects")
     .select(["id", "name", "status", "port", "live_port", "builder_config", "access_mode", "access_allow", "access_port"])
+    .where("trashed_at", "is", null)
     .execute();
 
   const targets: UptimeTarget[] = [];

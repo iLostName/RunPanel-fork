@@ -423,7 +423,8 @@ async function dockerFacts(units: Map<string, UnitState>): Promise<SecurityFacts
     socketMode = null;
   }
   const db = await getDb();
-  const projects = await db.selectFrom("projects").select(["id", "name", "builder_config"]).execute();
+  // A project in the trash runs nothing: it mounts nothing either until it is restored.
+  const projects = await db.selectFrom("projects").select(["id", "name", "builder_config"]).where("trashed_at", "is", null).execute();
   return {
     installed: true,
     execStartArgv: show.ok ? parseExecStart(show.stdout) : null,
@@ -437,9 +438,18 @@ async function dockerFacts(units: Map<string, UnitState>): Promise<SecurityFacts
 /** Who owns which port, as the store says: projects, their gates and loopback ports, databases. */
 async function portOwners(): Promise<PortOwner[]> {
   const db = await getDb();
+  // Not the trash: what waits there listens on nothing, so its port is not one to expect open.
   const [projects, services] = await Promise.all([
-    db.selectFrom("projects").select(["id", "name", "port", "access_mode", "access_allow", "access_port", "live_port", "runtime_type", "status"]).execute(),
-    db.selectFrom("services").select(["id", "name", "display_name", "type", "port", "access_mode", "access_allow", "access_port", "status"]).execute(),
+    db
+      .selectFrom("projects")
+      .select(["id", "name", "port", "access_mode", "access_allow", "access_port", "live_port", "runtime_type", "status"])
+      .where("trashed_at", "is", null)
+      .execute(),
+    db
+      .selectFrom("services")
+      .select(["id", "name", "display_name", "type", "port", "access_mode", "access_allow", "access_port", "status"])
+      .where("trashed_at", "is", null)
+      .execute(),
   ]);
   const owners: PortOwner[] = [];
   for (const project of projects) {

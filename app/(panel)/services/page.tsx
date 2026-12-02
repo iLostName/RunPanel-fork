@@ -24,6 +24,7 @@ import { engineIcon } from "@/lib/service-versions";
 import { useMemberApi, useServerHref } from "@/lib/hooks/useNode";
 import { useClusterList } from "@/lib/hooks/useClusterList";
 import { SUBPAGE_TITLES } from "@/lib/nav";
+import { TrashLink } from "@/components/trash/TrashLink";
 import type { Located } from "@/lib/cluster-merge";
 import { ServerBadge, ServerFilter, UnreachableServers } from "@/components/cluster/ServerBits";
 
@@ -247,6 +248,8 @@ export default function ServicesPage() {
           ))}
         </div>
       )}
+
+      <TrashLink />
 
       {canCreate && <Fab href={href("/services/new")} label={SUBPAGE_TITLES["/services/new"]} />}
     </>

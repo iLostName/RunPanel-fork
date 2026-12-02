@@ -630,6 +630,7 @@ export async function reconcileMountApplies(): Promise<number> {
   const db = await getDb();
   const rows = await db
     .selectFrom("services")
+    // The trash too: its container is rebuilt like any other, and left stopped below.
     .selectAll()
     .where("mount_apply", "is not", null)
     .execute();
@@ -657,6 +658,8 @@ export async function reconcileMountApplies(): Promise<number> {
       try {
         await recreateService(service, project?.slug, currentAccess(service));
         invalidateMounts(service.container_name);
+        // In the trash, it is there again for «Ripristina» to start, not running.
+        if (service.trashed_at) await dockerTry(["stop", service.container_name], { timeout: 30_000 });
       } catch (err) {
         console.error(
           `[mounts] Could not rebuild ${service.container_name}:`,

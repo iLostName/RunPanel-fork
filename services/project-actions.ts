@@ -3,6 +3,7 @@ import { PROJECT_ACTIONS, projectAccess, satisfies, type Principal, type Project
 import { parseCiSettings } from "@/lib/ci-gate";
 import { getDb, nowIso } from "@/lib/db";
 import { loadPrincipal, projectRef } from "@/lib/principal";
+import { IN_TRASH_CODE, inTrashMessage } from "@/lib/trash";
 import { branchHead, startCiWait } from "./ci-gate";
 import { cancelDeploy, enqueueDeploy } from "./deploy-queue";
 import { processManager } from "./process-manager";
@@ -57,6 +58,8 @@ export async function projectPermission(principal: Principal, projectId: string,
   if (!ref) return outcome(404, { error: "Progetto non trovato" });
   const access = projectAccess(principal, ref);
   if (access.level === null) return outcome(404, { error: "Progetto non trovato" });
+  // In the trash (`ref.trashed`, lib/trash.ts): a button or the bot acts on it no more than a page does.
+  if (ref.trashed && action !== "trash") return outcome(410, { error: inTrashMessage("project", null), code: IN_TRASH_CODE });
   if (!satisfies(access, PROJECT_ACTIONS[action])) return outcome(403, { error: "Non hai il permesso per questa operazione" });
   return null;
 }

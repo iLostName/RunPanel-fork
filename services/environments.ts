@@ -5,6 +5,7 @@ import { githubTokenForProject } from "@/services/github-accounts";
 import { upstreamPort } from "@/lib/access-columns";
 import { hostnameFor, isInstantHostname, normalizeSubdomain } from "@/lib/proxy-names";
 import { serviceEnvKey } from "@/lib/service-env";
+import { STAGING_IN_TRASH_MESSAGE } from "@/lib/trash";
 import {
   defaultStagingBranch,
   environmentKindOf,
@@ -118,10 +119,21 @@ async function briefs(rows: readonly ProjectsTable[]): Promise<EnvironmentBrief[
   });
 }
 
-/** The environments of a production project, oldest first. */
+/**
+ * The environments of a production project, oldest first — one in the trash
+ * too (`trashed_at`): it still holds the place a new staging would take, and
+ * a delete of production takes it into the same entry. The callers that list
+ * them for a page leave it out.
+ */
 export async function environmentsOf(productionId: string): Promise<ProjectsTable[]> {
   const db = await getDb();
-  return db.selectFrom("projects").selectAll().where("environment_of", "=", productionId).orderBy("created_at", "asc").execute();
+  return db
+    .selectFrom("projects")
+    // The trash too: see above.
+    .selectAll()
+    .where("environment_of", "=", productionId)
+    .orderBy("created_at", "asc")
+    .execute();
 }
 
 /** The production row of a family, given any member — null when that production is gone. */
@@ -182,7 +194,9 @@ async function repositoryBranches(production: Pick<ProjectsTable, "source_url" |
 export async function stagingOffer(production: ProjectsTable, canManageDomains: boolean): Promise<StagingOffer> {
   const db = await getDb();
   const existing = (await environmentsOf(production.id)).find((row) => environmentKindOf(row) === "staging");
-  const blocker = environmentsBlocker(production) ?? (existing ? `Lo staging esiste già: «${existing.name}».` : null);
+  const blocker =
+    environmentsBlocker(production) ??
+    (existing?.trashed_at ? STAGING_IN_TRASH_MESSAGE : existing ? `Lo staging esiste già: «${existing.name}».` : null);
   const branches = blocker ? null : await repositoryBranches(production);
 
   let address: StagingOffer["address"] = null;
@@ -221,6 +235,7 @@ export async function stagingOffer(production: ProjectsTable, canManageDomains: 
       .selectFrom("services")
       .select(["id", "name", "display_name", "type", "env_key", "inject_env"])
       .where("project_id", "=", production.id)
+      .where("trashed_at", "is", null)
       .execute()
   )
     .filter((s) => s.inject_env === 1)
@@ -289,6 +304,7 @@ export async function createStaging(input: CreateStagingInput): Promise<CreateSt
   const blocker = environmentsBlocker(production);
   if (blocker) return { ok: false, status: 409, error: blocker, code: "not_eligible" };
   const existing = (await environmentsOf(production.id)).find((row) => environmentKindOf(row) === "staging");
+  if (existing?.trashed_at) return { ok: false, status: 409, error: STAGING_IN_TRASH_MESSAGE, code: "staging_in_trash" };
   if (existing) return { ok: false, status: 409, error: `Lo staging esiste già: «${existing.name}».`, code: "staging_exists" };
 
   const linked = input.databaseIds.length
@@ -297,13 +313,22 @@ export async function createStaging(input: CreateStagingInput): Promise<CreateSt
         .select(["id", "name", "type", "env_key"])
         .where("project_id", "=", production.id)
         .where("id", "in", input.databaseIds)
+        .where("trashed_at", "is", null)
         .execute()
     : [];
   if (linked.length !== new Set(input.databaseIds).size) {
     return { ok: false, status: 404, error: "Uno dei database scelti non è collegato a produzione." };
   }
 
-  const taken = new Set((await db.selectFrom("projects").select("slug").execute()).map((row) => row.slug));
+  const taken = new Set(
+    (
+      await db
+        .selectFrom("projects")
+        // The trash too: a slug waiting there stays taken.
+        .select("slug")
+        .execute()
+    ).map((row) => row.slug)
+  );
   const staging = await insertProjectCopy({
     source: production,
     name: stagingName(production.name),

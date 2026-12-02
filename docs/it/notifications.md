@@ -215,7 +215,8 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **Backup concluso** | Riuscito, parziale o fallito, con artefatti, dimensione e durata |
 | **Aggiornamento del pannello disponibile** | Il controllo ha trovato commit nuovi |
 | **Il pannello è ripartito** | Dopo un riavvio o un aggiornamento; spento di default |
-| **Spazio su disco in esaurimento** | Vedi sotto |
+| **Spazio su disco in esaurimento** | Vedi sotto. Se il [cestino](operations.md#il-cestino) occupa spazio, lo dice: svuotarlo lo libera subito |
+| **Il cestino sta per eliminare qualcosa** | Il giorno prima che un progetto o un database nel [cestino](operations.md#il-cestino) si elimini per sempre, una volta; e una volta sola se la pulizia non riesce a eliminarlo (riprova da sola ogni 6 ore). Acceso di default |
 | **Un problema grave di sicurezza del server** | Il [controllo di sicurezza](operations.md#controllo-di-sicurezza) trova qualcosa di rosso che prima non c'era, per esempio un database aperto a tutti o Docker raggiungibile dalla rete: al massimo una volta al giorno per controllo, mai per un rischio accettato. Spento di default; sul telefono dice solo che c'è un problema, il dettaglio è nel pannello |
 | **Un'app non risponde** | Due controlli di salute mancati di fila (uno al minuto, per ogni app con una porta), e di nuovo quando risponde da qualche minuto |
 | **CPU o memoria sopra il 90%** | Del server o di un progetto, per almeno 5 minuti; di nuovo quando torna sotto l'80% per altri 5 |

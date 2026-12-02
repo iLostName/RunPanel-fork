@@ -437,6 +437,7 @@ export async function reconcileRepoMoves(): Promise<number> {
   const db = await getDb();
   const rows = await db
     .selectFrom("projects")
+    // The trash too: a move left open there would refuse every move after its restore.
     .select(["id", "repo_move"])
     .where("repo_move", "is not", null)
     .execute();

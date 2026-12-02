@@ -47,6 +47,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 import { ENVIRONMENT_LABEL } from "@/lib/environments";
 import { displayStatus } from "@/lib/status";
+import { TrashLink } from "@/components/trash/TrashLink";
 
 interface Project {
   id: string;
@@ -626,6 +627,8 @@ export default function ProjectsPage() {
           })}
         </div>
       )}
+
+      <TrashLink />
 
       <FolderDialogs request={folderDialog} onClose={() => setFolderDialog(null)} onSaved={savedFolder} onDeleted={deletedFolder} />
 

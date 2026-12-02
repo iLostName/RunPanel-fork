@@ -187,16 +187,19 @@ export async function reconcileGates(): Promise<void> {
   const { getDb } = await import("@/lib/db");
   const db = await getDb();
 
+  // Not the trash's: its gates stay shut until «Ripristina» opens them.
   const services = await db
     .selectFrom("services")
     .select(["id", "name", "display_name", "port", "access_mode", "access_allow", "access_port"])
     .where("access_mode", "=", "restricted")
+    .where("trashed_at", "is", null)
     .execute();
 
   const projects = await db
     .selectFrom("projects")
     .select(["id", "name", "port", "access_mode", "access_allow", "access_port"])
     .where("access_mode", "=", "restricted")
+    .where("trashed_at", "is", null)
     .execute();
 
   let opened = 0;

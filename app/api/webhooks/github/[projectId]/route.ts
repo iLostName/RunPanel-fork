@@ -140,6 +140,13 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ message: "Pong — RunPanel received this webhook" });
   }
 
+  // In the trash (lib/trash.ts): nothing is deployed, no preview made, no CI
+  // waited for. Recorded as ignored, with why; its restore turns it back on.
+  if (project.trashed_at) {
+    await recordDelivery("ignored", { event, reason: "nel cestino" });
+    return NextResponse.json({ message: "Ignorato: il progetto è nel cestino" });
+  }
+
   /*
     A pull request opened, pushed to or closed: the previews of production
     (services/previews.ts). The hook asks for these only while previews are

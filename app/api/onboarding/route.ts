@@ -31,7 +31,7 @@ export async function GET() {
   const [github, project, domain, backup, autostart, notifications] = await Promise.all([
     settle(async () => Boolean(await defaultGithubToken())),
     settle(async () =>
-      Boolean(await db.selectFrom("projects").select("id").where("status", "=", "running").limit(1).executeTakeFirst())
+      Boolean(await db.selectFrom("projects").select("id").where("status", "=", "running").where("trashed_at", "is", null).limit(1).executeTakeFirst())
     ),
     settle(async () => Boolean(await db.selectFrom("domains").select("id").limit(1).executeTakeFirst())),
     settle(async () => {

@@ -6,9 +6,11 @@ import { Icon } from "@iconify/react";
 import { toast } from "@/lib/toast";
 import { DeleteButton } from "@/components/ui/DangerAction";
 import { CheckboxField } from "@/components/ui/CheckboxField";
+import { announceTrashed } from "@/components/trash/trash-client";
 import { serviceLabel } from "@/lib/service-env";
 import { engineIcon } from "@/lib/service-versions";
 import { serviceDisplayName } from "@/lib/service-name";
+import { purgeAfterFromNow, serviceTrashPromise } from "@/lib/trash";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 
 export interface LinkedServiceRow {
@@ -19,13 +21,14 @@ export interface LinkedServiceRow {
 }
 
 /**
- * One linked service, deletable from the project's own settings.
+ * One linked service, to put in the trash from the project's own settings.
  *
- * The same choice the service's page offers — container only, or container and
- * data — but reachable from where the project is being taken apart, so
- * "remove this one database and keep the rest" does not require leaving the
- * page. The checkbox lives in the dialog rather than beside the row: a row of
- * pre-armed "also delete the data" switches is a row of accidents.
+ * The same choice the service's page offers — when the trash is emptied, the
+ * container only, or the container and its data — but reachable from where the
+ * project is being taken apart, so "remove this one database and keep the
+ * rest" does not require leaving the page. The checkbox lives in the dialog
+ * rather than beside the row: a row of pre-armed "also delete the data"
+ * switches is a row of accidents.
  */
 export function LinkedServiceDelete({
   service,
@@ -37,6 +40,7 @@ export function LinkedServiceDelete({
   const api = useNodeApi();
   const href = useServerHref();
   const [deleteData, setDeleteData] = useState(false);
+  const name = serviceDisplayName(service);
 
   return (
     <li className="flex items-center gap-2">
@@ -50,31 +54,30 @@ export function LinkedServiceDelete({
         href={href(`/services/${service.id}`)}
         className="text-foreground hover:text-accent min-w-0 truncate text-sm transition-colors"
       >
-        {serviceDisplayName(service)}
+        {name}
       </Link>
       <span className="text-muted text-meta">{serviceLabel(service.type)}</span>
       <span className="ml-auto shrink-0">
         <DeleteButton
-          label={`Elimina ${serviceDisplayName(service)}`}
+          label={`Sposta ${name} nel cestino`}
           // Cancel must disarm it: reopening should never find "delete the
           // volume" already ticked.
           onClose={() => setDeleteData(false)}
           confirm={{
-            title: `Eliminare "${serviceDisplayName(service)}"?`,
-            confirmLabel: "Elimina",
+            title: `Spostare «${name}» nel cestino?`,
+            confirmLabel: "Sposta nel cestino",
             description: (
               <>
-                {deleteData
-                  ? "Il container e il volume con i dati vengono eliminati. I dati non sono recuperabili."
-                  : "Il container viene eliminato. Il volume con i dati resta, e un database ricreato con lo stesso nome in questo progetto lo ritrova."}
+                {serviceTrashPromise(purgeAfterFromNow(), deleteData)} Intanto il progetto non riceve più la sua variabile dal
+                prossimo avvio.
                 <CheckboxField
                   className="mt-3"
                   isSelected={deleteData}
                   onChange={setDeleteData}
                   label={
                     <span className="text-xs leading-relaxed">
-                      Elimina anche il volume con i dati.{" "}
-                      <strong className="text-foreground">Non è recuperabile.</strong>
+                      Quando si elimina per sempre, elimina anche il volume con i dati.{" "}
+                      <strong className="text-foreground">Dopo non è recuperabile.</strong>
                     </span>
                   }
                 />
@@ -86,12 +89,13 @@ export function LinkedServiceDelete({
               api(`/api/services/${service.id}${deleteData ? "?deleteData=true" : ""}`),
               { method: "DELETE" }
             );
-            if (res.ok) {
-              toast.success(`${serviceDisplayName(service)} eliminato`);
+            const data = (await res.json().catch(() => ({}))) as { error?: string; trashId?: string };
+            if (res.ok && data.trashId) {
+              announceTrashed(name, data.trashId, api, onDeleted);
               setDeleteData(false);
               onDeleted();
             } else {
-              toast.error("Eliminazione non riuscita");
+              toast.error(data.error ?? "Eliminazione non riuscita");
             }
           }}
         />

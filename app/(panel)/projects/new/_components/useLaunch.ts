@@ -102,6 +102,8 @@ export function useLaunch() {
       }
 
       let project: { id: string; slug: string } | null = null;
+      // As stored: the undo below deletes it for good, which asks for its name.
+      let storedName = name;
       try {
         project = await step("create", async () => {
           const res = await fetch(api("/api/projects"), {
@@ -110,7 +112,8 @@ export function useLaunch() {
             body: JSON.stringify({ name }),
           });
           if (!res.ok) throw new Error(await errorOf(res, "Creazione non riuscita"));
-          const data = (await res.json()) as { id: string; slug: string };
+          const data = (await res.json()) as { id: string; slug: string; name?: string };
+          if (data.name) storedName = data.name;
           return { id: data.id, slug: data.slug };
         });
         const created = project;
@@ -206,8 +209,10 @@ export function useLaunch() {
           running.current = false;
           return;
         }
-        // Undo: the project and what was made with it, database included.
-        const undone = await fetch(api(`/api/projects/${project.id}?services=delete`), { method: "DELETE" })
+        // Undo: the project and what was made with it, database included —
+        // for good, not into the trash: nothing of it ever ran.
+        const undo = new URLSearchParams({ services: "delete", permanent: "1", confirm: storedName });
+        const undone = await fetch(api(`/api/projects/${project.id}?${undo}`), { method: "DELETE" })
           .then((res) => res.ok)
           .catch(() => false);
         setProgress((p) => {

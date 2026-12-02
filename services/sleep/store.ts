@@ -94,9 +94,14 @@ export interface SleepCandidate {
  */
 export async function loadWakeTargets(): Promise<Map<string, SleepCandidate>> {
   const db = await getDb();
+  // Not the trash: it has no names in nginx, and never wakes.
   const [rows, projects] = await Promise.all([
     db.selectFrom("project_sleep").selectAll().execute(),
-    db.selectFrom("projects").select(["id", "status", "asleep_since", "environment", "environment_of", "preview_settings"]).execute(),
+    db
+      .selectFrom("projects")
+      .select(["id", "status", "asleep_since", "environment", "environment_of", "preview_settings"])
+      .where("trashed_at", "is", null)
+      .execute(),
   ]);
   const byId = new Map(projects.map((project) => [project.id, project]));
   const out = new Map<string, SleepCandidate>();

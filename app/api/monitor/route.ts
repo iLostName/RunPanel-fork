@@ -109,9 +109,10 @@ export async function GET() {
     db
       .selectFrom("projects")
       .select(["id", "name", "slug", "runtime_type", "status", "port", "asleep_since"])
+      .where("trashed_at", "is", null)
       .orderBy("name")
       .execute(),
-    db.selectFrom("services").selectAll().execute(),
+    db.selectFrom("services").selectAll().where("trashed_at", "is", null).execute(),
   ]);
 
   const isActive = (p: (typeof projects)[number]) => p.status === "running" || p.status === "deploying";

@@ -81,6 +81,7 @@ export async function deleteProject(project: ProjectsTable, opts: { deleteServic
 
     const services = await db
       .selectFrom("services")
+      // The trash too: the purge of a project takes the databases that went in with it.
       .select(["id", "container_name"])
       .where("project_id", "=", projectId)
       .execute();

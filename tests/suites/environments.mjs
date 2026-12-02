@@ -1,4 +1,4 @@
-import { client, createReporter, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -255,7 +255,8 @@ export async function run({ base, dataDir }) {
   r.check("there is no other way of asking", res.status === 400, String(res.status));
 
   const prodBeforeDelete = (await owner.call(`/api/projects/${prod.id}`)).body;
-  res = await owner.call(`/api/projects/${staging.id}`, { method: "DELETE" });
+  // For good, as before the trash: the trash's way is at the end.
+  res = await deleteProjectForGood(owner, staging.id);
   r.check("staging is deleted", res.status === 200, `${res.status} ${JSON.stringify(res.body)}`);
   r.check("and production is exactly as it was", productionFacts((await owner.call(`/api/projects/${prod.id}`)).body) === productionFacts(prodBeforeDelete));
   r.check("with its variables", JSON.stringify((await owner.call(`/api/projects/${prod.id}/env`)).body) === prodEnvBefore);
@@ -278,7 +279,7 @@ export async function run({ base, dataDir }) {
       JSON.stringify(picked)
     );
   }
-  res = await owner.call(`/api/projects/${prod.id}?environments=delete`, { method: "DELETE" });
+  res = await deleteProjectForGood(owner, prod.id, "environments=delete");
   r.check("production goes with its environments when that is confirmed", res.status === 200 && res.body?.environmentsDeleted === 1, `${res.status} ${JSON.stringify(res.body)}`);
   r.check("both are gone", (await owner.call(`/api/projects/${prod.id}`)).status === 404 && (await owner.call(`/api/projects/${second.id}`)).status === 404);
 
@@ -286,6 +287,51 @@ export async function run({ base, dataDir }) {
   r.check("every staging created is in the activity log", created?.entries?.length === 2, JSON.stringify(created?.entries?.map?.((e) => e.detail)));
   const deleted = (await owner.call("/api/audit?action=project.delete")).body;
   r.check("and every one deleted", deleted?.entries?.filter((e) => e.scopeId === staging.id || e.scopeId === second.id).length === 2, JSON.stringify(deleted?.entries?.map?.((e) => [e.scopeId, e.detail])));
+
+  // --- the trash: a staging alone, then production with it, and back together ---------------
+  res = await owner.call("/api/projects", json("POST", { name: "Bottega" }));
+  const shop = res.body;
+  await owner.call(`/api/projects/${shop.id}`, json("PATCH", { sourceType: "github", sourceUrl: REPO, sourceBranch: "main", runtimeType: "docker", port: 3100 }));
+  res = await owner.call(`/api/projects/${shop.id}/environments`, json("POST", { kind: "staging", branch: "develop", databaseIds: [] }));
+  const stage = res.body;
+  r.check("a production with a staging, for the trash", res.status === 201 && typeof stage?.id === "string", `${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
+  res = await owner.call(`/api/projects/${stage.id}`, { method: "DELETE" });
+  r.check("the staging alone goes into the trash", res.status === 200 && res.body?.trashed === true, `${res.status} ${JSON.stringify(res.body)}`);
+  r.check("production stays as it was", (await owner.call(`/api/projects/${shop.id}`)).status === 200);
+  res = await owner.call(`/api/projects/${shop.id}/environments`, json("POST", { kind: "staging", branch: "develop", databaseIds: [] }));
+  r.check("a staging in the trash holds the place of a new one", res.status === 409 && res.body?.code === "staging_in_trash", `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call(`/api/projects/${shop.id}`, { method: "DELETE" });
+  r.check("production does not go into the trash without its environments either", res.status === 409 && res.body?.code === "has_environments", `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call(`/api/projects/${shop.id}?environments=delete`, { method: "DELETE" });
+  const entry = res.body?.trashId;
+  r.check("with them, it goes in", res.status === 200 && res.body?.trashed === true && res.body?.environmentsTrashed === 1, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call(`/api/trash/${entry}`);
+  r.check(
+    "and its staging joins its entry: one entry, both projects",
+    [...(res.body?.item?.members?.projects ?? [])].map((p) => p.id).sort().join() === [shop.id, stage.id].sort().join(),
+    JSON.stringify(res.body?.item?.members)
+  );
+  res = await owner.call("/api/trash");
+  r.check("the staging's own entry is gone into it", (res.body?.items ?? []).length === 1, JSON.stringify((res.body?.items ?? []).map((i) => i.name)));
+  res = await owner.call(`/api/projects/${stage.id}`);
+  r.check("a link to the staging names production's entry", res.status === 410 && res.body?.trash?.id === entry, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call(`/api/trash/${entry}/restore`, { method: "POST" });
+  r.check("«Ripristina»", res.status === 202, `${res.status} ${JSON.stringify(res.body)}`);
+  for (let i = 0; i < 80; i++) {
+    res = await owner.call(`/api/trash/${entry}`);
+    if (res.body?.item?.state !== "restoring") break;
+    await sleep(250);
+  }
+  r.check("restored", res.body?.item?.state === "restored", JSON.stringify(res.body));
+  r.check("both are back", (await owner.call(`/api/projects/${shop.id}`)).status === 200 && (await owner.call(`/api/projects/${stage.id}`)).status === 200);
+  res = await owner.call(`/api/projects/${shop.id}/environments`);
+  r.check("a family again", res.body?.family?.staging?.id === stage.id, JSON.stringify(res.body?.family));
+  res = await owner.call(`/api/projects/${stage.id}`, { method: "DELETE" });
+  r.check("the staging alone into the trash again", res.status === 200 && res.body?.trashed === true, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await deleteProjectForGood(owner, shop.id, "environments=delete");
+  r.check("production deleted for good takes it along", res.status === 200 && res.body?.environmentsDeleted === 1, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call("/api/trash");
+  r.check("and its entry, which would bring back nothing", (res.body?.items ?? []).length === 0, JSON.stringify(res.body?.items));
 
   await store?.close();
   return r.result();

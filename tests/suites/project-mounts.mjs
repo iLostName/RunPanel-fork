@@ -1,4 +1,4 @@
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 
 /**
  * The bind list on a project, and the two ways it must not be writable.
@@ -116,6 +116,6 @@ export async function run({ base }) {
     JSON.stringify(after.body.mounts)
   );
 
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteProjectForGood(api, projectId);
   return r.result();
 }

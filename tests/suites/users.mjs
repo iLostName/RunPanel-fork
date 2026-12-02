@@ -1,4 +1,4 @@
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 
 /**
  * Several accounts on one panel, end to end through the API.
@@ -194,7 +194,8 @@ export async function run({ base }) {
     `/api/users/${devId}`,
     json("PATCH", { access: { permissions: [], grants: [{ scope: "project", scopeId: projectId, level: "read", terminal: false }] } })
   );
-  res = await owner.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  // For good: in the trash its grants stay, for whoever restores it.
+  res = await deleteProjectForGood(owner, projectId);
   r.check("the project is deleted", res.status === 200, JSON.stringify(res.body));
   res = await owner.call(`/api/users/${devId}`);
   r.check(

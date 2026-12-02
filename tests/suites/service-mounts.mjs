@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, SETUP_TOKEN, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Publishing a service's folders on the host.
@@ -281,7 +281,7 @@ export async function run({ base }) {
     redisCli(container, "GET", "dopo-lo-spostamento")
   );
 
-  await api.call(`/api/services/${serviceId}?deleteData=true`, { method: "DELETE" });
+  await deleteServiceForGood(api, serviceId, "deleteData=true");
   scrub();
   return r.result();
 }

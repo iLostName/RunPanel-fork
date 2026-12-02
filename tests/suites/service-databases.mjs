@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, SETUP_TOKEN, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Many databases inside one service.
@@ -133,10 +133,10 @@ export async function run({ base }) {
       const redisDbs = await api.call(`/api/services/${redis.body.id}/databases`);
       r.check("redis reports no named databases", redisDbs.body?.supported === false,
         JSON.stringify(redisDbs.body));
-      await api.call(`/api/services/${redis.body.id}?deleteData=true`, { method: "DELETE" });
+      await deleteServiceForGood(api, redis.body.id, "deleteData=true");
     }
   } finally {
-    await api.call(`/api/services/${serviceId}?deleteData=true`, { method: "DELETE" });
+    await deleteServiceForGood(api, serviceId, "deleteData=true");
     docker("rm", "-f", "runpanel-svc-dbtest", "runpanel-svc-cachetest");
     docker("volume", "rm", "runpanel-pg-dbtest", "runpanel-redis-cachetest");
   }

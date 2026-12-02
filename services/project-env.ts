@@ -70,6 +70,8 @@ interface ServiceRow {
   project_id: string | null;
   inject_env: number | null;
   env_key: string | null;
+  /** In the trash (lib/trash.ts): a reference to it says so, and it injects nothing. */
+  trashed_at: string | null;
 }
 
 interface ProjectRow {
@@ -81,6 +83,7 @@ interface ProjectRow {
   runtime_type: string;
   environment_of: string | null;
   environment: string | null;
+  trashed_at: string | null;
 }
 
 /** One project an environment inherits from, with what it would hand down. */
@@ -135,11 +138,16 @@ export async function loadSnapshot(projectId: string): Promise<EnvSnapshot> {
     loadOwnVars(projectId),
     loadGroups(),
     attachedGroupIds(projectId),
+    // The trash too, to say «è nel cestino» rather than «non c'è» to a
+    // reference that names it (`findService`); it injects nothing (`links`).
     db
       .selectFrom("services")
-      .select(["id", "name", "display_name", "type", "port", "credentials", "container_name", "project_id", "inject_env", "env_key"])
+      .select(["id", "name", "display_name", "type", "port", "credentials", "container_name", "project_id", "inject_env", "env_key", "trashed_at"])
       .execute(),
-    db.selectFrom("projects").select(["id", "name", "slug", "port", "folder_id", "runtime_type", "environment_of", "environment"]).execute(),
+    db
+      .selectFrom("projects")
+      .select(["id", "name", "slug", "port", "folder_id", "runtime_type", "environment_of", "environment", "trashed_at"])
+      .execute(),
   ]);
   const byId = new Map(groups.map((g) => [g.id, g]));
   const groupsOf = (ids: readonly string[]) => ids.map((id) => byId.get(id)).filter((g): g is LoadedGroup => g !== undefined);
@@ -175,7 +183,7 @@ export async function loadSnapshot(projectId: string): Promise<EnvSnapshot> {
     attached: groupsOf(attachedIds),
     services: services as ServiceRow[],
     projects,
-    links: (services as ServiceRow[]).filter((s) => s.project_id === projectId && s.inject_env === 1),
+    links: (services as ServiceRow[]).filter((s) => s.project_id === projectId && s.inject_env === 1 && s.trashed_at === null),
     panelKeys: self && (listeningPort(self) ?? 0) > 0 ? ["PORT"] : [],
     inherited,
     productionSlug: inherited[0]?.project.slug ?? null,
@@ -184,13 +192,22 @@ export async function loadSnapshot(projectId: string): Promise<EnvSnapshot> {
 
 /** Which database a reference names, or why none. Shared with the permission check, which must look at the same one. */
 export function findService(snap: Pick<EnvSnapshot, "services" | "projects">, ref: DbRef): { service: ServiceRow } | { problem: string } {
+  const found = findServiceRow(snap, ref);
+  if ("service" in found && found.service.trashed_at) return { problem: `il database «${ref.service}» è nel cestino` };
+  return found;
+}
+
+function findServiceRow(snap: Pick<EnvSnapshot, "services" | "projects">, ref: DbRef): { service: ServiceRow } | { problem: string } {
   if (ref.project) {
     const owner = snap.projects.find((p) => p.slug === ref.project);
     if (!owner) return { problem: `non c'è un progetto «${ref.project}» su questo server` };
     const service = snap.services.find((s) => s.project_id === owner.id && s.name === ref.service);
+    if (service && owner.trashed_at) return { problem: `il progetto «${ref.project}» è nel cestino` };
     return service ? { service } : { problem: `il progetto «${ref.project}» non ha un database «${ref.service}»` };
   }
-  const standalone = snap.services.filter((s) => s.project_id === null && s.name === ref.service);
+  // One of the same name in the trash does not make a standalone one ambiguous.
+  const named = snap.services.filter((s) => s.project_id === null && s.name === ref.service);
+  const standalone = named.filter((s) => s.trashed_at === null).length > 0 ? named.filter((s) => s.trashed_at === null) : named;
   if (standalone.length === 1) return { service: standalone[0] };
   if (standalone.length > 1) {
     return { problem: `ci sono ${standalone.length} database senza progetto chiamati «${ref.service}» e non si può scegliere: collegane uno a un progetto` };
@@ -208,6 +225,7 @@ export function findService(snap: Pick<EnvSnapshot, "services" | "projects">, re
 /** Which project a reference names, or why none. */
 export function findProject(snap: Pick<EnvSnapshot, "projects">, ref: ProjectRef): { project: ProjectRow } | { problem: string } {
   const project = snap.projects.find((p) => p.slug === ref.slug);
+  if (project?.trashed_at) return { problem: `il progetto «${ref.slug}» è nel cestino` };
   return project ? { project } : { problem: `non c'è un progetto «${ref.slug}» su questo server` };
 }
 

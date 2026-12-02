@@ -86,7 +86,7 @@ Se scolleghi Cloudflare, i certificati già emessi restano e al rinnovo i loro n
 
 ## Come un nome arriva all'app
 
-nginx inoltra alla porta su cui l'app ascolta davvero, in loopback, passando `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` e i WebSocket, con un limite di 100 MB per richiesta. Se cambi la porta del progetto o le sue regole d'accesso il blocco si riscrive da solo; eliminando il progetto se ne vanno anche i suoi nomi e i loro certificati.
+nginx inoltra alla porta su cui l'app ascolta davvero, in loopback, passando `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` e i WebSocket, con un limite di 100 MB per richiesta. Se cambi la porta del progetto o le sue regole d'accesso il blocco si riscrive da solo; mettendo il progetto nel [cestino](operations.md#il-cestino) i suoi nomi si liberano subito (al ripristino tornano quelli ancora liberi), e i loro certificati se ne vanno quando si elimina per sempre.
 
 **Progetti limitati.** Un indirizzo segue le [regole di rete](network.md) del progetto: nginx consente gli stessi indirizzi IP (e questa macchina) e rifiuta gli altri. Per esporre un progetto **solo** in HTTPS, limita la sua porta con la lista vuota ("solo questa macchina") e spunta **Raggiungibile da tutti tramite l'indirizzo**: la porta resta chiusa all'esterno, l'indirizzo è aperto.
 

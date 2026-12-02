@@ -49,11 +49,15 @@ export async function addressFor(request: Request): Promise<HeartbeatsResponse["
   return { origin: base?.origin ?? null, reachable: base?.reachable ?? false, local: `http://127.0.0.1:${listenPort()}` };
 }
 
+/**
+ * The names of the checks' projects. A project in the trash keeps its checks
+ * alive — the cron runs outside the panel — and its name says where it is.
+ */
 export async function projectNames(ids: readonly string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const db = await getDb();
-  const rows = await db.selectFrom("projects").select(["id", "name"]).where("id", "in", [...new Set(ids)]).execute();
-  return new Map(rows.map((row) => [row.id, row.name]));
+  const rows = await db.selectFrom("projects").select(["id", "name", "trashed_at"]).where("id", "in", [...new Set(ids)]).execute();
+  return new Map(rows.map((row) => [row.id, row.trashed_at ? `${row.name} (nel cestino)` : row.name]));
 }
 
 export async function viewFor(row: HeartbeatChecksTable, access: HeartbeatAccess): Promise<HeartbeatView> {

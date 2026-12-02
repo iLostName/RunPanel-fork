@@ -318,6 +318,9 @@ async function loadHosts() {
       "projects.live_port",
       "domains.cloudflare",
     ])
+    // A project in the trash has given its names back; one left behind by a
+    // trash cut short is still never served.
+    .where("projects.trashed_at", "is", null)
     .orderBy("project_hosts.hostname")
     .execute();
 }
@@ -336,8 +339,16 @@ type HostRow = Awaited<ReturnType<typeof loadHosts>>[number];
 export async function claimedPorts(): Promise<Map<number, string | null>> {
   const db = await getDb();
   const [projects, services] = await Promise.all([
-    db.selectFrom("projects").select(["id", "port", "access_port", "live_port"]).execute(),
-    db.selectFrom("services").select(["port", "access_port"]).execute(),
+    db
+      .selectFrom("projects")
+      // The trash too: its ports stay taken, and a name may not proxy to one.
+      .select(["id", "port", "access_port", "live_port"])
+      .execute(),
+    db
+      .selectFrom("services")
+      // The trash too: as above.
+      .select(["port", "access_port"])
+      .execute(),
   ]);
   const claimed = new Map<number, string | null>();
   const claim = (port: number | null, owner: string | null) => {

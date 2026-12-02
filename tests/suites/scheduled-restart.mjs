@@ -1,4 +1,4 @@
-import { client, createReporter, docker, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, SETUP_TOKEN, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * A restart on a schedule, end to end, on a service.
@@ -199,7 +199,7 @@ export async function run({ base }) {
     r.check("an empty expression switches it off", off.status === 200 && off.body.restart_cron === "", JSON.stringify(off.body).slice(0, 120));
     r.check("and forgets the next occurrence", off.body.restart_next_at === null, String(off.body.restart_next_at));
   } finally {
-    await api.call(`/api/services/${id}?deleteData=true`, { method: "DELETE" });
+    await deleteServiceForGood(api, id, "deleteData=true");
   }
 
   return r.result();

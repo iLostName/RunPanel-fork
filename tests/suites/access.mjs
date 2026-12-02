@@ -1,5 +1,5 @@
 import net from "node:net";
-import { client, createReporter, docker, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, SETUP_TOKEN, deleteProjectForGood, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Restricting a database's port — over HTTP, against a real container.
@@ -187,8 +187,8 @@ export async function run({ base }) {
       r.check("PATCH requires a session", stranger.status === 401, String(stranger.status));
     }
   } finally {
-    await api.call(`/api/services/${serviceId}?deleteData=true`, { method: "DELETE" });
-    await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+    await deleteServiceForGood(api, serviceId, "deleteData=true");
+    await deleteProjectForGood(api, projectId);
   }
 
   return r.result();

@@ -34,6 +34,7 @@ export const NOTIFY_EVENTS = [
   "heartbeat.down",
   "project.wake_failed",
   "security.issue",
+  "trash.expiring",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -135,6 +136,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
           "Due livelli: basso sotto il 10% o i 4 GB liberi, critico sotto i 2 GB, dove i backup vengono rifiutati, le build delle immagini falliscono e i database rischiano i dati. Guarda anche gli inode, il disco di Docker se è un altro, e ti avvisa prima quando il prossimo backup pianificato non avrebbe spazio.",
       },
       {
+        key: "trash.expiring",
+        label: "Il cestino sta per eliminare qualcosa",
+        description:
+          "Il giorno prima che un progetto o un database nel cestino venga eliminato per sempre, così hai ancora tempo per ripristinarlo. E una volta, se la pulizia del cestino non riesce a eliminarlo.",
+      },
+      {
         key: "security.issue",
         label: "Un problema grave di sicurezza del server",
         description:
@@ -197,6 +204,7 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   "task.failed",
   "heartbeat.down",
   "project.wake_failed",
+  "trash.expiring",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -289,6 +297,8 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "project.wake_failed": { href: "/projects" },
   // How the server is defended is for whoever may open Salute › Sicurezza.
   "security.issue": { permission: "diagnostics", href: "/security" },
+  // About a project or a database in the trash, named by id: the trash's page otherwise.
+  "trash.expiring": { href: "/trash" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

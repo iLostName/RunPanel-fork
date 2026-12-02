@@ -506,10 +506,13 @@ async function checkStore(r, repoRoot, t) {
   const db = new Kysely({ dialect: new SqliteDialect({ database: sqlite }) });
   const m001 = await loadTs(repoRoot, "lib", "db", "migrations", "001-initial.ts");
   const m058 = await loadTs(repoRoot, "lib", "db", "migrations", "058-traffic.ts");
+  // The store skips the projects in the trash (migration 072).
+  const m072 = await loadTs(repoRoot, "lib", "db", "migrations", "072-trash.ts");
   const store = await loadTs(repoRoot, "services", "traffic", "store.ts");
   try {
     await m001.up(db);
     await m058.up(db);
+    await m072.up(db);
     let again = true;
     try {
       await m058.up(db);

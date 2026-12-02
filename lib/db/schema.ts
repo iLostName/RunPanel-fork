@@ -212,6 +212,12 @@ export interface ProjectsTable {
    * automatic (when a person wrote one), 1 always, 0 never. Migration 069.
    */
   deploy_notes: number | null;
+  /**
+   * When it went into the trash (migration 072, lib/trash.ts); NULL is alive.
+   * A row in the trash keeps its port, slug and name taken, and every read of
+   * the whole table skips it (`trash-coverage-unit`).
+   */
+  trashed_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -581,6 +587,8 @@ export interface ServicesTable {
    * leaving a value nothing reads. See migration 019.
    */
   folder_id: string | null;
+  /** When it went into the trash (migration 072); NULL is alive. See `ProjectsTable.trashed_at`. */
+  trashed_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1404,6 +1412,46 @@ export interface SecurityAcksTable {
   created_at: string;
 }
 
+/**
+ * One entry of the trash (migration 072): a project with what went in with
+ * it, or a database. See `lib/trash.ts` for the rules and `services/trash/`
+ * for the work.
+ */
+export interface TrashItemsTable {
+  id: string;
+  /** `TrashKind`: 'project' | 'service'. */
+  kind: string;
+  /** The project's or the database's id; no foreign key. */
+  ref_id: string;
+  name: string;
+  /** JSON `TrashMembers`: the rows that went in together and come back together. */
+  members: string;
+  /** `TrashReason`: 'deleted' | 'moved'. */
+  reason: string;
+  /** The member of the cluster it moved to, for 'moved'. */
+  moved_to: string | null;
+  /** 0 | 1 — a database's volume goes too at the purge. */
+  delete_data: number;
+  /** JSON sealed for "trash": what «Ripristina» puts back (`ProjectSnapshot` | `ServiceSnapshot`). */
+  snapshot: string | null;
+  /** The room it takes; null until measured. */
+  bytes: number | null;
+  /** JSON `KeptParts` (services/trash/store.ts): what is kept, part by part, for expert mode. */
+  kept: string | null;
+  /** `TrashState`. */
+  state: string;
+  /** JSON string[]: what a restore could not put back, in words. */
+  outcome: string | null;
+  /** Why the last restore or purge did not finish. */
+  error: string | null;
+  trashed_by: string | null;
+  trashed_at: string;
+  purge_after: string;
+  /** When «verrà eliminato domani» went out. */
+  warned_at: string | null;
+  updated_at: string;
+}
+
 /** One occurrence of a task, skipped ones included. */
 export interface ProjectTaskRunsTable {
   id: string;
@@ -1605,4 +1653,5 @@ export interface Database {
   heartbeat_checks: HeartbeatChecksTable;
   heartbeat_pings: HeartbeatPingsTable;
   security_acks: SecurityAcksTable;
+  trash_items: TrashItemsTable;
 }

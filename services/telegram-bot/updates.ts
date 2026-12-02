@@ -189,20 +189,20 @@ async function linkWithCode(ctx: BotContext, chatId: string, from: Sender, code:
   );
 }
 
-/** The projects this person sees, by name. */
+/** The projects this person sees, by name: never the trash, which the bot cannot touch. */
 async function visibleProjects(actor: Actor): Promise<NamedProject[]> {
   const visible = await visibleProjectIds(actor.principal);
   const db = await getDb();
-  const rows = await db.selectFrom("projects").select(["id", "name", "slug"]).orderBy("name", "asc").execute();
+  const rows = await db.selectFrom("projects").select(["id", "name", "slug"]).where("trashed_at", "is", null).orderBy("name", "asc").execute();
   return rows.filter((row) => isVisible(visible, row.id));
 }
 
 async function statusOf(actor: Actor): Promise<string> {
   const visible = await visibleProjectIds(actor.principal);
   const db = await getDb();
-  const rows = (await db.selectFrom("projects").select(["id", "name", "status"]).orderBy("name", "asc").execute()).filter((row) =>
-    isVisible(visible, row.id)
-  );
+  const rows = (
+    await db.selectFrom("projects").select(["id", "name", "status"]).where("trashed_at", "is", null).orderBy("name", "asc").execute()
+  ).filter((row) => isVisible(visible, row.id));
   const failing = rows.filter((row) => row.status === "error");
   let host = null;
   if (hasPermission(actor.principal, "monitor")) {
@@ -243,7 +243,8 @@ async function runCommand(ctx: BotContext, chatId: string, actor: Actor, command
   const need = command === "log" ? "logs" : command === "deploy" ? "deploy" : "control";
   const denied = await projectPermission(actor.principal, project.id, need);
   if (denied) {
-    await say(ctx, chatId, escapeTelegram(denied.status === 404 ? NOT_FOUND : NOT_ALLOWED));
+    // In the trash since it was picked (410): for the bot it is not there.
+    await say(ctx, chatId, escapeTelegram(denied.status === 404 || denied.status === 410 ? NOT_FOUND : NOT_ALLOWED));
     return;
   }
 

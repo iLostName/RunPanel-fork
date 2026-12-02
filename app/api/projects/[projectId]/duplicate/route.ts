@@ -16,6 +16,7 @@ import { insertProjectCopy } from "@/services/project-copy";
 import { repoLocation } from "@/services/project-repo";
 import { getRepoPath } from "@/services/git-manager";
 import { isPanelEnvFile } from "@/services/env-file";
+import { nameInTrashMessage } from "@/lib/trash";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -84,8 +85,17 @@ export async function POST(request: NextRequest, { params }: Params) {
     const db = await getDb();
     const source = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
     if (!source) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
-    if (await db.selectFrom("projects").select("id").where("slug", "=", slug).executeTakeFirst()) {
-      return NextResponse.json({ error: `Esiste già un progetto con il nome interno "${slug}": scegline un altro` }, { status: 409 });
+    const clash = await db
+      .selectFrom("projects")
+      // The trash too: a slug waiting there stays taken, and the answer says where it is.
+      .select(["id", "trashed_at"])
+      .where("slug", "=", slug)
+      .executeTakeFirst();
+    if (clash) {
+      return NextResponse.json(
+        { error: clash.trashed_at ? nameInTrashMessage("project") : `Esiste già un progetto con il nome interno "${slug}": scegline un altro` },
+        { status: 409 }
+      );
     }
 
     // Not an environment: a copy of production is a project of its own, with

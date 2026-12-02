@@ -112,9 +112,10 @@ interface Candidate {
 
 async function candidates(): Promise<Candidate[]> {
   const db = await getDb();
+  // Never the trash: its autostart is off as well, and this does not even look.
   const [services, projects] = await Promise.all([
-    db.selectFrom("services").selectAll().execute(),
-    db.selectFrom("projects").selectAll().execute(),
+    db.selectFrom("services").selectAll().where("trashed_at", "is", null).execute(),
+    db.selectFrom("projects").selectAll().where("trashed_at", "is", null).execute(),
   ]);
 
   const out: Candidate[] = [];

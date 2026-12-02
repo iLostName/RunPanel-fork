@@ -19,6 +19,7 @@ import {
   type ServiceAction,
 } from "./authz";
 import { loadPrincipal, projectRef, serviceRef } from "./principal";
+import { IN_TRASH_CODE, guardStatus, inTrashMessage, type TrashKind } from "./trash";
 
 /**
  * The guards every route handler starts with.
@@ -33,6 +34,9 @@ import { loadPrincipal, projectRef, serviceRef } from "./principal";
  *        or the migrated owner has not set an email yet
  *   404  the project or service does not exist OR is invisible to them: a
  *        user must not learn that a project they were not given exists
+ *   410  it is in the trash (lib/trash.ts), `code: "in_trash"`, to whoever can
+ *        see it, for every action but the trash's own: nothing runs, deploys
+ *        or changes on it while it waits
  */
 
 export interface AuthContext {
@@ -81,8 +85,15 @@ export async function requireProject(
   const ref = await projectRef(projectId);
   if (!ref) return notFound("Progetto");
   const access = projectAccess(ctx.principal, ref);
-  if (access.level === null) return notFound("Progetto");
-  if (!satisfies(access, PROJECT_ACTIONS[action])) return forbidden();
+  const status = guardStatus({
+    visible: access.level !== null,
+    trashed: ref.trashed === true,
+    trashAction: action === "trash",
+    allowed: satisfies(access, PROJECT_ACTIONS[action]),
+  });
+  if (status === 404) return notFound("Progetto");
+  if (status === 410) return inTrash("project", projectId, access);
+  if (status === 403) return forbidden();
   return { ...ctx, access };
 }
 
@@ -95,9 +106,35 @@ export async function requireService(
   const ref = await serviceRef(serviceId);
   if (!ref) return notFound("Database");
   const access = serviceAccess(ctx.principal, ref);
-  if (access.level === null) return notFound("Database");
-  if (!satisfies(access, SERVICE_ACTIONS[action])) return forbidden();
+  const status = guardStatus({
+    visible: access.level !== null,
+    trashed: ref.trashed === true,
+    trashAction: action === "trash",
+    allowed: satisfies(access, SERVICE_ACTIONS[action]),
+  });
+  if (status === 404) return notFound("Database");
+  if (status === 410) return inTrash("service", serviceId, access);
+  if (status === 403) return forbidden();
   return { ...ctx, access };
+}
+
+/**
+ * The 410 of something in the trash, to whoever can see it: where it is and
+ * until when, so a page opened from an old link can offer «Ripristina».
+ */
+async function inTrash(kind: TrashKind, id: string, access: Access): Promise<NextResponse> {
+  const { trashNotice } = await import("@/services/trash/views");
+  const notice = await trashNotice(kind, id);
+  return NextResponse.json(
+    {
+      error: inTrashMessage(kind, notice?.name ?? null),
+      code: IN_TRASH_CODE,
+      trash: notice ? { ...notice, canRestore: satisfies(access, (kind === "project" ? PROJECT_ACTIONS : SERVICE_ACTIONS).trash) } : null,
+    },
+    // Never kept by a browser: «Gone» is cacheable by default, and a page
+    // asking again right after its restore must not get the old answer.
+    { status: 410, headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export interface MemberContext {

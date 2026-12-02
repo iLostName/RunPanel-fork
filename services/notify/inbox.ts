@@ -60,8 +60,10 @@ interface Visibility {
 async function visibilityOf(principal: Principal): Promise<Visibility | null> {
   if (principal.isOwner) return null;
   return {
-    projects: await visibleProjectIds(principal),
-    services: await visibleServiceIds(principal),
+    // The trash too: a notification about a project in it stays its own —
+    // «domani si elimina» above all — for whoever could see the project.
+    projects: await visibleProjectIds(principal, { trash: true }),
+    services: await visibleServiceIds(principal, { trash: true }),
     permissions: GLOBAL_PERMISSIONS.filter((permission) => hasPermission(principal, permission)),
   };
 }

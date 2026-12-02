@@ -76,6 +76,12 @@ export interface ProjectRef {
    * manages them too. `lib/principal.ts` fills it, with production's folder.
    */
   parentId?: string | null;
+  /**
+   * In the trash (migration 072): access is decided as before — whoever could
+   * see it still can, to restore it — and the guards answer 410 to anything
+   * but the trash's own actions (`guardStatus` in lib/trash.ts).
+   */
+  trashed?: boolean;
 }
 
 /**
@@ -86,6 +92,8 @@ export interface ServiceRef {
   id: string;
   folderId: string | null;
   project: ProjectRef | null;
+  /** In the trash: see `ProjectRef.trashed`. */
+  trashed?: boolean;
 }
 
 export interface Requirement {
@@ -109,6 +117,8 @@ export const PROJECT_ACTIONS = {
   backup: { level: "manage" },
   delete: { level: "manage" },
   terminal: { level: "operate", terminal: true },
+  /** The trash's own actions — seeing the entry, restoring it, deleting it for good: the only ones a project in the trash takes. */
+  trash: { level: "manage" },
 } as const satisfies Record<string, Requirement>;
 export type ProjectAction = keyof typeof PROJECT_ACTIONS;
 
@@ -121,6 +131,8 @@ export const SERVICE_ACTIONS = {
   settings: { level: "manage" },
   delete: { level: "manage" },
   console: { level: "operate", terminal: true },
+  /** As for a project: the only actions a database in the trash takes. */
+  trash: { level: "manage" },
 } as const satisfies Record<string, Requirement>;
 export type ServiceAction = keyof typeof SERVICE_ACTIONS;
 

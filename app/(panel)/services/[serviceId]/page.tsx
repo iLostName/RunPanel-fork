@@ -30,6 +30,7 @@ import { DatabasesPanel } from "./_components/DatabasesPanel";
 import { ServiceOverview } from "./_components/ServiceOverview";
 import { ServiceSettings } from "./_components/ServiceSettings";
 import { ServiceBackups } from "@/components/backups/ServiceBackups";
+import { TrashedNotice } from "@/components/trash/TrashedNotice";
 import type { Credentials, From, Service, ServiceTabId } from "./_components/types";
 import { useNode, useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { serviceControlText } from "@/lib/status";
@@ -238,6 +239,16 @@ export default function ServiceDetailPage() {
 
   if (loading && !service) return <PageSkeleton />;
 
+  // In the trash (410): where it is, until when, and «Ripristina».
+  if (!service && loadError?.includes("410")) {
+    return (
+      <>
+        <PageHeader title="Database" back={{ href: href("/services"), label: "Torna ai database" }} />
+        <TrashedNotice kind="service" id={serviceId} apiFor={api} trashHref={href("/trash")} onRestored={() => void refresh()} />
+      </>
+    );
+  }
+
   // Only a 404 means it is gone. Anything else must not invite the operator
   // to recreate a service that still exists.
   if (!service && loadError && !loadError.includes("404")) {
@@ -417,6 +428,7 @@ export default function ServiceDetailPage() {
             applyProgress={applyProgress}
             onChanged={() => void refresh()}
             onDeleted={() => router.push(href("/services"))}
+            onRestored={() => router.push(href(`/services/${service.id}`))}
           />
         </div>
       </div>

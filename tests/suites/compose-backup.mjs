@@ -1,4 +1,4 @@
-import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, sleep, waitForDeploy, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -68,7 +68,7 @@ volumes:
 `);
 
   const cleanup = async () => {
-    await api.call(`/api/projects/${projectId}`, { method: "DELETE" }).catch(() => {});
+    await deleteProjectForGood(api, projectId).catch(() => {});
     // Compose keeps named volumes on `down`; these two are this suite's own.
     for (const name of [volume, decoy]) {
       try {

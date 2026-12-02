@@ -103,6 +103,8 @@ L'interruttore **Terminale e console**, da Operatore in su, apre una shell nei c
 
 Vale il livello più alto tra gli accessi che riguardano un elemento. Un accesso a una cartella vale anche per ciò che ci finisce dopo, e un servizio collegato a un progetto segue l'accesso del progetto. Non esistono regole di divieto: per togliere un accesso si toglie la riga. Chi non vede un progetto riceve "non trovato", come se non esistesse.
 
+Un progetto o un database nel [cestino](operations.md#il-cestino) tiene i suoi accessi fino all'eliminazione per sempre: chi lo vedeva sa che è nel cestino, e con la gestione lo ripristina o lo elimina per sempre; chi non lo vedeva riceve ancora "non trovato". Eliminare per sempre si fa solo dal browser, e **Svuota il cestino** solo il proprietario.
+
 Con più server un accesso può puntare a un progetto o servizio di qualunque server: nell'editor ogni elemento ha accanto il nome del server.
 
 ### Permessi del pannello

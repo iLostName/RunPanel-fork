@@ -83,7 +83,9 @@ export function ImportConfig() {
     });
     if (!patch.ok) {
       const data = await patch.json().catch(() => ({}));
-      await fetch(api(`/api/projects/${created.id}`), { method: "DELETE" }).catch(() => undefined);
+      // For good, not into the trash: it never ran.
+      const undo = new URLSearchParams({ permanent: "1", confirm: String(created.name ?? "") });
+      await fetch(api(`/api/projects/${created.id}?${undo}`), { method: "DELETE" }).catch(() => undefined);
       toast.error(data.details?.[0]?.message ?? data.error ?? "Configurazione non riuscita: non è stato creato nulla");
       return false;
     }

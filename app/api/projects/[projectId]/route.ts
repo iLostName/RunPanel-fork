@@ -36,6 +36,11 @@ import { applyProxySoon, canApply, proxyProbe } from "@/services/proxy";
 import { plannedSummary } from "@/services/maintenance";
 import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
+import { trashProject } from "@/services/trash";
+import * as store from "@/services/trash/store";
+import { panelTimeZone } from "@/services/tasks/store";
+import { isBrowserSession } from "@/lib/auth";
+import { BROWSER_ONLY_MESSAGE, dayLabel } from "@/lib/trash";
 import { githubAccountExists } from "@/services/github-accounts";
 import { hasHumanNotes, notesSummary } from "@/services/project-notes";
 import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gate";
@@ -597,25 +602,36 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 }
 
 /**
- * Delete a project.
+ * Delete a project: into the trash (lib/trash.ts), or for good.
+ *
+ * By default it goes into the trash for seven days: it stops, leaves the
+ * lists and nginx, and keeps its code, data, volumes and backups, so
+ * `POST /api/trash/{id}/restore` puts it back as it was. The answer says so
+ * (`trashed: true`, `trashId`, `purgeAfter`). `?permanent=1&confirm=<name>`
+ * deletes it for good at once, exactly as this route always did — from a
+ * browser only, never with an API token or through MCP (403 `browser_only`).
  *
  * What happens to its services is the caller's call, made explicit in the
  * query string. `?services=keep` — the default — detaches them: they live on as
  * standalone services, container and data untouched, filed in the folder the
- * project was in. `?services=delete` takes them down with the project, volumes
- * included. Previously there was only the second, and the dialog could warn
- * about it but not offer anything else — so removing a project you no longer
- * needed meant losing a database you still did.
+ * project was in. `?services=delete` takes them down with the project (into the
+ * trash with it, or for good, volumes included). Previously there was only the
+ * second, and the dialog could warn about it but not offer anything else — so
+ * removing a project you no longer needed meant losing a database you still did.
  *
  * A production project with environments (a staging copy, previews) is
  * refused with 409 `has_environments` unless `?environments=delete` says they
  * go with it: they run its code with its variables and its permissions, and
- * left behind they would follow nothing. They are deleted first, each like a
- * project of its own, with the same choice about databases; deleting an
+ * left behind they would follow nothing. Its staging goes into the trash with
+ * it, in the same entry; its previews are deleted for real, as before, and
+ * come back with the next push. For good, each is deleted first like a
+ * project of its own, with the same choice about databases. Deleting an
  * environment itself never touches production.
  */
 export async function DELETE(request: NextRequest, { params }: Params) {
-  return withAudit(request, { category: "delete", action: "project.delete", scope: "project", scopeId: async () => (await params).projectId }, async () => {
+  const permanent = request.nextUrl.searchParams.get("permanent") === "1";
+  let detail: string | null = null;
+  return withAudit(request, { category: "delete", action: permanent ? "project.delete" : "project.trash", scope: "project", scopeId: async () => (await params).projectId, detail: () => detail }, async () => {
     const { projectId } = await params;
     const denied = await requireProject(projectId, "delete");
     if (isDenied(denied)) return denied;
@@ -631,6 +647,10 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     if (environmentsParam !== null && environmentsParam !== "delete") {
       return NextResponse.json({ error: "Il parametro environments può essere solo delete" }, { status: 400 });
     }
+    const permanentParam = request.nextUrl.searchParams.get("permanent");
+    if (permanentParam !== null && permanentParam !== "1") {
+      return NextResponse.json({ error: "Il parametro permanent può essere solo 1" }, { status: 400 });
+    }
     const deleteServices = servicesParam === "delete";
     const db = await getDb();
 
@@ -644,6 +664,20 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
     }
 
+    if (permanent) {
+      // From a browser only: a leaked token, or an assistant, must never be a
+      // way to destroy what the trash would have kept.
+      if (!isBrowserSession(denied.session)) {
+        return NextResponse.json({ error: BROWSER_ONLY_MESSAGE, code: "browser_only" }, { status: 403 });
+      }
+      if (request.nextUrl.searchParams.get("confirm") !== project.name) {
+        return NextResponse.json(
+          { error: "Per eliminare per sempre scrivi in confirm il nome del progetto", code: "confirm_required" },
+          { status: 400 }
+        );
+      }
+    }
+
     const environments = project.environment_of ? [] : await environmentsOf(projectId);
     const problem = productionDeleteProblem(environments.length, environmentsParam === "delete");
     if (problem) {
@@ -655,6 +689,52 @@ export async function DELETE(request: NextRequest, { params }: Params) {
         },
         { status: 409 }
       );
+    }
+
+    if (!permanent) {
+      let outcome: Awaited<ReturnType<typeof trashProject>>;
+      try {
+        outcome = await trashProject(project, { deleteServices, userId: denied.session.user.id });
+      } catch (err) {
+        // Whatever did go in has its entry: the trash lists it.
+        const message = err instanceof Error ? err.message : String(err);
+        return NextResponse.json({ error: `Non sono riuscito a metterlo nel cestino: ${message}`.slice(0, 500) }, { status: 500 });
+      }
+      // Previews are deleted for real, as before: each in the log under its own id.
+      for (const gone of outcome.previewsDeleted) {
+        await audit({
+          userId: denied.session.user.id,
+          category: "delete",
+          action: "project.delete",
+          scope: "project",
+          scopeId: gone.id,
+          detail: `Anteprima di «${project.name}», eliminata mettendo il progetto nel cestino`,
+          request,
+        });
+      }
+      if (!outcome.ok) return NextResponse.json({ error: outcome.error, previewsDeleted: outcome.previewsDeleted.length }, { status: outcome.status });
+      // A staging copy that went in with it, under its own id too.
+      for (const member of store.membersOf(outcome.item).projects.filter((id) => id !== projectId)) {
+        await audit({
+          userId: denied.session.user.id,
+          category: "delete",
+          action: "project.trash",
+          scope: "project",
+          scopeId: member,
+          detail: `Ambiente di «${project.name}», nel cestino insieme al progetto`,
+          request,
+        });
+      }
+      detail = `Nel cestino fino al ${dayLabel(outcome.item.purge_after, await panelTimeZone())}`;
+      return NextResponse.json({
+        success: true,
+        trashed: true,
+        trashId: outcome.item.id,
+        purgeAfter: outcome.item.purge_after,
+        servicesKept: outcome.servicesKept,
+        environmentsTrashed: outcome.environmentsTrashed,
+        previewsDeleted: outcome.previewsDeleted.length,
+      });
     }
 
     let environmentsDeleted = 0;
@@ -678,6 +758,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     const outcome = await deleteProject(project, { deleteServices });
     if (!outcome.ok) return NextResponse.json({ error: outcome.error, environmentsDeleted }, { status: outcome.status });
+    // A staging, or a database of the project, that was in the trash is gone with it: so is its entry.
+    await store.forgetEmptyEntries().catch(() => 0);
 
     return NextResponse.json({
       success: true,

@@ -68,9 +68,16 @@ export async function tick(now = Date.now()): Promise<HeartbeatTickResult> {
       .execute();
     // The projects that sleep (lib/sleep.ts): a job inside a stopped app
     // cannot ping, so their checks wait (`whileAsleep`) instead of going down.
+    // And those in the trash (lib/trash.ts), for the same reason: their checks
+    // stay alive — the cron calling them lives outside the panel — and wait
+    // with them, marked on the Cron page, until a restore or a purge.
     const asleep = new Set(
       (
-        await db.selectFrom("projects").select("id").where("status", "=", "stopped").where("asleep_since", "is not", null).execute()
+        await db
+          .selectFrom("projects")
+          .select("id")
+          .where((eb) => eb.or([eb.and([eb("status", "=", "stopped"), eb("asleep_since", "is not", null)]), eb("trashed_at", "is not", null)]))
+          .execute()
       ).map((p) => p.id)
     );
 

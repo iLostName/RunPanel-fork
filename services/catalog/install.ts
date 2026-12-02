@@ -123,7 +123,15 @@ async function install(input: CatalogInstallInput, ctx: CatalogInstallContext): 
   const db = await getDb();
   const name = input.name.trim();
   const slug = slugify(name);
-  const takenSlugs = new Set((await db.selectFrom("projects").select("slug").execute()).map((row) => row.slug));
+  const takenSlugs = new Set(
+    (
+      await db
+        .selectFrom("projects")
+        // The trash too: a slug waiting there stays taken until it is emptied.
+        .select("slug")
+        .execute()
+    ).map((row) => row.slug)
+  );
   // Once Docker has been asked, a suggestion also has to be free of leftovers:
   // offering "n8n 2" to someone whose "n8n 2" left its volumes behind too would
   // only move the same refusal one click further.

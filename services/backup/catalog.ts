@@ -415,9 +415,10 @@ export const targetsCache = staleWhileRevalidate(() => listTargets(), 15_000);
 
 export async function listTargets(): Promise<TargetCatalog> {
   const db = await getDb();
+  // What a policy can back up: not the trash, which no backup takes either.
   const [services, projects] = await Promise.all([
-    db.selectFrom("services").selectAll().orderBy("name", "asc").execute(),
-    db.selectFrom("projects").selectAll().orderBy("name", "asc").execute(),
+    db.selectFrom("services").selectAll().where("trashed_at", "is", null).orderBy("name", "asc").execute(),
+    db.selectFrom("projects").selectAll().where("trashed_at", "is", null).orderBy("name", "asc").execute(),
   ]);
 
   const withDatabases = await Promise.all(

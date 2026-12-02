@@ -93,6 +93,12 @@ Each project's **Impostazioni › Badge e link** (settings, badges and link) swi
 
 **Database › Nuovo** has two more engines under **Altri motori** (other engines): **MariaDB**, compatible with MySQL, and **Valkey**, compatible with Redis and open source under the BSD licence. The app gets the same variable as always (`DATABASE_URL` or `REDIS_URL`), and Console, Dati, Database interni and Backup work as for MySQL and Redis. A Redis backup up to 7.2 can also be restored into a Valkey. If you go back to an older panel, the volumes of a MariaDB or a Valkey with no project show up as orphans in **Spazio disco** (disk space): do not delete them. See [MariaDB and Valkey](databases.md#mariadb-and-valkey).
 
+## The trash
+
+**Deleting a project or a database now moves it to the trash** (Cestino) for 7 days: it stops and leaves the lists and nginx, but code, data, volumes and backups stay, and **Ripristina** (restore) puts it back as it was with one click (settings, addresses still free, databases, the app started again if it was running). Right after a delete, **Annulla** (undo) shows up. After 7 days it is deleted for good by itself, and the day before a notification says so. **Elimina subito per sempre** (delete now, for good), with the name to type, does what deleting did before. The **Cestino** page opens from the «Cestino · 2» link at the bottom of Progetti and Database, from the search and from **Spazio disco**. Its name and port stay taken while it is in the trash; addresses are freed at once. See [The trash](operations.md#the-trash).
+
+**For API and MCP users**: `DELETE /api/projects/{id}` and `DELETE /api/services/{id}` **no longer delete at once**: they move to the trash and answer with `trashed: true`, `trashId` and `purgeAfter` (when it goes for good). The delete of before needs `?permanent=1&confirm=<name>`, and only from a browser session: with a token, and so through MCP, it answers 403. A project in the trash answers 410 with `code: "in_trash"` to any other request. A script that deleted things to free space must now empty the trash from the panel, or wait the 7 days. See [MCP and API](mcp.md#limits).
+
 ## Addresses and HTTPS
 
 An address is added from the project page: the panel shows the DNS record to create, checks it live and requests the certificate only once DNS is ready. Each address shows its certificate state; the domain can bring its `www` along. See [Domains](domains.md).

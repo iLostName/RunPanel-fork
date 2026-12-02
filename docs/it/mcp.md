@@ -91,4 +91,5 @@ Accesso, verifica in due passaggi e gestione dei token non ci sono: funzionano s
 
 - Gli stream in tempo reale (SSE) e i download binari non si leggono via MCP: per seguire un deploy si interroga `get_deployment`.
 - L'upload di ZIP e l'inoltro `/api/nodes/…` del browser non accettano token.
+- **Eliminare mette nel cestino.** `DELETE /api/projects/{id}` e `DELETE /api/services/{id}` non eliminano più subito: mettono nel [cestino](operations.md#il-cestino) per 7 giorni e rispondono `{ success, trashed: true, trashId, purgeAfter, … }`. `POST /api/trash/{trashId}/restore` rimette tutto com'era (202, poi si interroga `GET /api/trash/{trashId}`). Uno script che deve liberare spazio subito usa `?permanent=1&confirm=<nome>`, che fa l'eliminazione di prima — ma solo da una sessione del browser: con un token, e quindi via MCP, l'eliminazione per sempre e **Svuota il cestino** rispondono 403 `browser_only`. Un assistente mette nel cestino e ripristina, non distrugge.
 - Su un server con ruolo **nodo** non si creano token: si usano quelli del pannello che lo gestisce.

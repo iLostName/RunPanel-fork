@@ -86,7 +86,7 @@ If you disconnect Cloudflare, the certificates already issued stay, and at renew
 
 ## How a name reaches the app
 
-nginx forwards to the port the app really listens on, over loopback, with `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` and WebSockets passed through, and a 100 MB body limit. Changing the project's port or its access rules rewrites the block by itself; deleting the project takes its names and their certificates with it.
+nginx forwards to the port the app really listens on, over loopback, with `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` and WebSockets passed through, and a 100 MB body limit. Changing the project's port or its access rules rewrites the block by itself; moving the project to the [trash](operations.md#the-trash) frees its names at once (a restore brings back those still free), and their certificates go when it is deleted for good.
 
 **Restricted projects.** An address follows the project's [network rules](network.md): nginx allows the same addresses (and this machine) and refuses the rest. To expose a project **only** over HTTPS, restrict its port with an empty list ("this machine only") and tick **Raggiungibile da tutti tramite l'indirizzo**: the port stays closed to the outside, the address is open.
 

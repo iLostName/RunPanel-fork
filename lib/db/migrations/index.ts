@@ -60,6 +60,7 @@ import * as ciGate from "./066-ci-gate";
 import * as envCheck from "./068-env-check";
 import * as deployNotes from "./069-deploy-notes";
 import * as envHistory from "./070-env-history";
+import * as trash from "./072-trash";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -130,6 +131,7 @@ export const migrations: Record<string, Migration> = {
   "068-env-check": envCheck,
   "069-deploy-notes": deployNotes,
   "070-env-history": envHistory,
+  "072-trash": trash,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

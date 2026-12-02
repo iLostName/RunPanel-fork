@@ -150,9 +150,11 @@ export interface UsageContext {
 export async function loadUsageContext(): Promise<UsageContext> {
   const db = await getDb();
   const [projects, links, own] = await Promise.all([
+    // Who uses a group now: a project in the trash does not, and its restore says if the group went meanwhile.
     db
       .selectFrom("projects")
       .select(["id", "name", "slug", "status", "runtime_type", "builder_config", "environment_of", "environment"])
+      .where("trashed_at", "is", null)
       .orderBy("name")
       .execute(),
     db.selectFrom("project_env_groups").select(["project_id", "group_id", "position"]).execute(),

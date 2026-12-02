@@ -316,10 +316,13 @@ export async function reconcileZeroDowntime(opts: { retry?: boolean } = {}): Pro
 
   const db = await getDb();
   const leftovers = await slugsWithLeftovers();
+  // Not the trash: its container is stopped and left as it is; its restore
+  // starts it again from the last deploy, which makes one container anyway.
   const projects = await db
     .selectFrom("projects")
     .select(["id", "slug", "live_port"])
     .where("runtime_type", "=", "docker")
+    .where("trashed_at", "is", null)
     .execute();
 
   let changed = false;

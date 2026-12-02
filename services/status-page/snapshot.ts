@@ -101,10 +101,13 @@ export async function localProjectStatuses(
   if (unique.length === 0) return out;
 
   const db = await getDb();
+  // A project in the trash is not on the public page: it reads as missing,
+  // and comes back with its restore.
   const rows = await db
     .selectFrom("projects")
     .select(["id", "name", "status", "port", "live_port", "asleep_since", "builder_config", "access_mode", "access_allow", "access_port"])
     .where("id", "in", unique)
+    .where("trashed_at", "is", null)
     .execute();
   const byId = new Map(rows.map((row) => [row.id, row]));
 

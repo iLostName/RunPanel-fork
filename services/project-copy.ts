@@ -39,8 +39,16 @@ export async function freePortFrom(wanted: number | null): Promise<number | null
   if (!wanted) return null;
   const db = await getDb();
   const [projectPorts, servicePorts] = await Promise.all([
-    db.selectFrom("projects").select(["port", "access_port", "live_port"]).execute(),
-    db.selectFrom("services").select(["port", "access_port"]).execute(),
+    db
+      .selectFrom("projects")
+      // The trash too: its ports stay taken until it is emptied.
+      .select(["port", "access_port", "live_port"])
+      .execute(),
+    db
+      .selectFrom("services")
+      // The trash too: as above.
+      .select(["port", "access_port"])
+      .execute(),
   ]);
   return firstFreePort(wanted, portsInUse([...projectPorts, ...servicePorts]));
 }

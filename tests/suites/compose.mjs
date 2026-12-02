@@ -1,4 +1,4 @@
-import { client, createReporter, docker, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, waitForDeploy, SETUP_TOKEN, deleteProjectForGood } from "../harness.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -96,7 +96,7 @@ http.createServer((req, res) => {
       r.note("--- build log tail ---");
       for (const line of String(full.body?.build_log ?? "").trim().split("\n")) r.note(line);
     }
-    await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+    await deleteProjectForGood(api, projectId);
     return r.result();
   }
 
@@ -145,7 +145,7 @@ http.createServer((req, res) => {
     JSON.stringify(projectAfter.body.process));
 
   // --- teardown ------------------------------------------------------------
-  await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
+  await deleteProjectForGood(api, projectId);
 
   const leftovers = docker("ps", "-a", "--filter", `label=com.docker.compose.project=${projectName}`, "--format", "{{.Names}}")
     .split("\n").filter(Boolean);

@@ -98,13 +98,17 @@ async function claim(projectId: string): Promise<Claimed | null | "busy"> {
     db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
 
   const release = tryLock(projectId, "deploy");
-  if (!release) return (await read()) ? "busy" : null;
+  if (!release) {
+    const row = await read();
+    return row && !row.trashed_at ? "busy" : null;
+  }
 
   try {
     // After the lock, not before: the row is what the pipeline trusts, so it has
-    // to be read once nothing else can be changing it.
+    // to be read once nothing else can be changing it. A project in the trash
+    // is not one to deploy, whoever asked: the same answer as one that is gone.
     const before = await read();
-    if (!before) {
+    if (!before || before.trashed_at) {
       release();
       return null;
     }

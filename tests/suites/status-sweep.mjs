@@ -1,4 +1,4 @@
-import { client, createReporter, docker, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, docker, SETUP_TOKEN, deleteServiceForGood } from "../harness.mjs";
 
 /**
  * Something stops without the panel being told.
@@ -117,6 +117,6 @@ export async function run({ base }) {
     await statusOf()
   );
 
-  await api.call(`/api/services/${service.id}`, { method: "DELETE" });
+  await deleteServiceForGood(api, service.id);
   return r.result();
 }

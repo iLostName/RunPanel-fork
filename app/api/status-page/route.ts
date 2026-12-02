@@ -36,6 +36,8 @@ async function describe(request: NextRequest, config: StatusPageConfig, saved: b
   const rows = await db
     .selectFrom("projects")
     .select(["id", "name", "status", "port", "live_port", "asleep_since", "builder_config", "access_mode", "access_allow", "access_port"])
+    // One in the trash reads as missing here, like on the page itself, until its restore.
+    .where("trashed_at", "is", null)
     .execute();
 
   // Why a project is not asked, in the order the page decides its state
@@ -120,7 +122,7 @@ export async function PUT(request: NextRequest) {
       const localIds = projects.filter((entry) => entry.server === null).map((entry) => entry.projectId);
       const db = await getDb();
       const found = localIds.length
-        ? new Set((await db.selectFrom("projects").select("id").where("id", "in", localIds).execute()).map((row) => row.id))
+        ? new Set((await db.selectFrom("projects").select("id").where("id", "in", localIds).where("trashed_at", "is", null).execute()).map((row) => row.id))
         : new Set<string>();
       const unknown = projects.find((entry) => entry.server === null && !found.has(entry.projectId));
       if (unknown) {
