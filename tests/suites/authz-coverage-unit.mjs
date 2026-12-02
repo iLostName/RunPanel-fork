@@ -28,6 +28,9 @@ const PUBLIC = new Set([
   "auth/github/callback/route.ts",
   "auth/github/continue/route.ts",
   "webhooks/github/[projectId]/route.ts",
+  // nginx handing over a request for an app that sleeps: its credential is the
+  // project's wake token, which only the app's own nginx block carries.
+  "webhooks/wake/route.ts",
   // A fresh install joining the cluster: its one-time token is the credential.
   "cluster/join/route.ts",
 ]);

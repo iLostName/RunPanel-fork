@@ -7,7 +7,8 @@ import { getDb, nowIso } from "@/lib/db";
 import { githubTokenForProject } from "@/services/github-accounts";
 import { environmentsBlocker } from "@/lib/environments";
 import { previewSettingsSchema } from "@/lib/validation";
-import { previewsView, removeAllPreviews } from "@/services/previews";
+import { parsePreviewSettings } from "@/lib/previews";
+import { previewsSleepChanged, previewsView, removeAllPreviews } from "@/services/previews";
 import { syncAutoDeploy } from "@/services/webhook-manage";
 
 type Params = { params: Promise<{ projectId: string }> };
@@ -68,11 +69,11 @@ export async function PUT(request: NextRequest, { params }: Params) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Dati non validi", details: parsed.error.issues }, { status: 400 });
   }
-  const settings = parsed.data;
-
   const db = await getDb();
   const project = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
   if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
+  // Absent, the sleep stays as stored: a client that never heard of it does not turn it off.
+  const settings = { ...parsed.data, sleepMinutes: parsed.data.sleepMinutes === undefined ? parsePreviewSettings(project.preview_settings).sleepMinutes : parsed.data.sleepMinutes };
   const blocker = environmentsBlocker(project);
   if (blocker) return NextResponse.json({ error: blocker }, { status: 409 });
   if (settings.domainId && !(await db.selectFrom("domains").select("id").where("id", "=", settings.domainId).executeTakeFirst())) {
@@ -98,6 +99,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
   }
 
   const removed = settings.enabled ? { removed: 0, failed: [] as string[] } : await removeAllPreviews(projectId);
+  // The previews that exist take their sleep now: nginx gets their wake, or loses it.
+  if (settings.enabled && settings.sleepMinutes !== parsePreviewSettings(before).sleepMinutes) await previewsSleepChanged(projectId, settings.sleepMinutes);
   await audit({
     userId: denied.session.user.id,
     category: "config",
@@ -105,7 +108,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     scope: "project",
     scopeId: projectId,
     detail: settings.enabled
-      ? `Anteprime attive: al massimo ${settings.maxPreviews}, ferme dopo ${settings.idleDays} giorni`
+      ? `Anteprime attive: al massimo ${settings.maxPreviews}, ferme dopo ${settings.idleDays} giorni${settings.sleepMinutes ? `, dormono dopo ${settings.sleepMinutes} minuti senza visite` : ""}`
       : `Anteprime spente${removed.removed > 0 ? `, ${removed.removed} eliminate` : ""}`,
     request,
   });

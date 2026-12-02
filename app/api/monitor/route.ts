@@ -108,7 +108,7 @@ export async function GET() {
     hostMetrics(),
     db
       .selectFrom("projects")
-      .select(["id", "name", "slug", "runtime_type", "status", "port"])
+      .select(["id", "name", "slug", "runtime_type", "status", "port", "asleep_since"])
       .orderBy("name")
       .execute(),
     db.selectFrom("services").selectAll().execute(),
@@ -164,6 +164,8 @@ export async function GET() {
         slug: p.slug,
         runtimeType: p.runtime_type,
         status: p.status,
+        // Asleep (lib/sleep.ts): `status` stays `stopped`, this says since when.
+        asleepSince: p.status === "stopped" ? p.asleep_since : null,
         port: p.port,
         process: processInfo,
         services: enrichedServices,

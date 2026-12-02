@@ -148,6 +148,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // Asleep (lib/sleep.ts): `status` stays `stopped` for every client that
+    // knows no other, and this says since when it sleeps instead.
+    asleepSince: project.status === "stopped" ? project.asleep_since : null,
   });
 }
 

@@ -39,6 +39,8 @@ export interface EnvironmentBrief {
   name: string;
   slug: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts): `status` stays `stopped`. */
+  asleepSince: string | null;
   environment: EnvironmentKind | null;
   branch: string;
   pinnedSha: string | null;
@@ -104,6 +106,7 @@ async function briefs(rows: readonly ProjectsTable[]): Promise<EnvironmentBrief[
       name: row.name,
       slug: row.slug,
       status: row.status,
+      asleepSince: row.status === "stopped" ? row.asleep_since : null,
       environment: environmentKindOf(row),
       branch: row.source_branch,
       pinnedSha: row.pinned_sha,

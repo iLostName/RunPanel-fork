@@ -92,6 +92,8 @@ export async function GET() {
       last_deploy_at: statsByProject.get(p.id)?.last_deploy_at ?? null,
       services: servicesByProject.get(p.id) ?? [],
       hosts: hostsByProject.get(p.id) ?? [],
+      // Asleep: `status` stays `stopped`, this says since when (lib/sleep.ts).
+      asleepSince: p.status === "stopped" ? p.asleep_since : null,
     }));
 
     return NextResponse.json(result);

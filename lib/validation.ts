@@ -24,6 +24,7 @@ import {
   TASK_TIMEOUT_MIN_SEC,
 } from "./tasks-rules";
 import { hasRunnableLine } from "./tasks-shell";
+import { isSleepMinutes } from "./sleep";
 import { MAX_BACKUP_PASSWORD, backupPasswordProblem } from "./backup-password";
 import { MAX_COPIES } from "./backup-copies";
 import {
@@ -819,12 +820,31 @@ export const createEnvironmentSchema = z.object({
 });
 
 /** "Anteprime delle pull request" — see `PreviewSettings` in lib/previews.ts. */
+/** "dopo [5|15|30|60|120|240] minuti senza visite": `SLEEP_MINUTES` in lib/sleep.ts. */
+const sleepMinutesSchema = z
+  .number()
+  .int()
+  .refine((value) => isSleepMinutes(value), "Scegli 5, 15, 30, 60, 120 o 240 minuti");
+
 export const previewSettingsSchema = z.object({
   enabled: z.boolean(),
   maxPreviews: z.number().int().min(1, "Almeno 1").max(10, "Al massimo 10"),
   idleDays: z.number().int().min(1, "Almeno 1 giorno").max(90, "Al massimo 90 giorni"),
   domainId: z.string().min(1).max(32).nullable(),
   commitStatus: z.boolean(),
+  /** Absent: as stored, so a client that does not know the sleep does not turn it off. */
+  sleepMinutes: sleepMinutesSchema.nullable().optional(),
+});
+
+/** A project's sleep (`PUT /api/projects/:id/sleep`). */
+export const sleepSettingsSchema = z.object({
+  enabled: z.boolean(),
+  idleMinutes: sleepMinutesSchema,
+});
+
+/** "Addormenta ora", "Sveglia ora". */
+export const sleepActionSchema = z.object({
+  action: z.enum(["sleep", "wake"]),
 });
 
 /**
