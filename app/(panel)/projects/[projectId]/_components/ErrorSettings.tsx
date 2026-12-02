@@ -118,6 +118,12 @@ export function ErrorSettings({
             />
           </div>
         )}
+        <SettingToggle
+          label="Tunnel sul nome dell'app"
+          description="Il browser manda gli errori a /_runpanel/errors sul nome del progetto e nginx li passa al pannello: niente CORS, meno blocchi degli ad-blocker, e il pannello può restare privato. Nell'app serve tunnel: «/_runpanel/errors» in Sentry.init."
+          isSelected={settings.tunnel}
+          onChange={(tunnel) => void onSave({ tunnel })}
+        />
         <div className="space-y-1.5">
           <p className="text-foreground text-sm">Indirizzo usato dall&apos;app</p>
           <Segmented label="Indirizzo usato dall'app" value={settings.dsnAddress} onChange={(dsnAddress) => void onSave({ dsnAddress })} options={ADDRESS_OPTIONS} />

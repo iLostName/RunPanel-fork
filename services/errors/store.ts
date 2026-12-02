@@ -223,6 +223,24 @@ export async function triageIssue(
   return rowCount(res) > 0;
 }
 
+/**
+ * The projects whose names carry the tunnel of the errors: a production with
+ * the collection and the tunnel on, and its staging and previews, which
+ * report to it. For nginx's blocks (services/proxy).
+ */
+export async function tunnelProjects(): Promise<Set<string>> {
+  const db = await getDb();
+  const sources = await db.selectFrom("error_sources").select("project_id").where("enabled", "=", 1).where("tunnel", "=", 1).execute();
+  if (sources.length === 0) return new Set();
+  const owners = sources.map((s) => s.project_id);
+  const rows = await db
+    .selectFrom("projects")
+    .select("id")
+    .where((eb) => eb.or([eb("id", "in", owners), eb("environment_of", "in", owners)]))
+    .execute();
+  return new Set(rows.map((row) => row.id));
+}
+
 /** What a project's configuration backup carries: the settings, never the key or the number. */
 export async function exportedErrorSettings(projectId: string): Promise<ErrorSettings | null> {
   const row = await readSource(projectId);

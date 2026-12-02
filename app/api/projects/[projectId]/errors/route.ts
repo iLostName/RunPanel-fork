@@ -5,7 +5,8 @@ import { PROJECT_ACTIONS, satisfies } from "@/lib/authz";
 import { requireHostIfReaching } from "@/lib/host-guard";
 import { getDb } from "@/lib/db";
 import { errorSettingsSchema } from "@/lib/validation";
-import { clearErrors, saveSettings, settingsOf } from "@/services/errors/store";
+import { clearErrors, readSource, saveSettings, settingsOf } from "@/services/errors/store";
+import { applyProxySoon } from "@/services/proxy";
 import { environmentFilter, errorsOwner, errorsView, readListQuery } from "@/services/errors/view";
 import { forgetIngestStats } from "@/services/errors/ingest";
 
@@ -90,7 +91,10 @@ export async function PUT(request: NextRequest, { params }: Params) {
       if (noHost) return noHost;
     }
 
+    const before = settingsOf(await readSource(owner));
     const saved = settingsOf(await saveSettings(owner, change));
+    // The tunnel is a location in the blocks of the project's names: written again when it comes or goes.
+    if ((before.enabled && before.tunnel) !== (saved.enabled && saved.tunnel)) applyProxySoon();
     const yes = (on: boolean) => (on ? "sì" : "no");
     detail =
       `raccolta: ${yes(saved.enabled)}, SENTRY_DSN all'app: ${yes(saved.injectEnv)}` +

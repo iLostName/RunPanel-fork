@@ -55,9 +55,11 @@ import {
   type Challenge,
   type PanelSiteInput,
   type SiteInput,
+  type SiteErrorsTunnel,
   type SiteSleep,
   type SiteTraffic,
 } from "./render";
+import { tunnelProjects } from "@/services/errors/store";
 import { cloudflareToken, cloudflareZones, linkDomains, type CloudflareZone } from "./cloudflare";
 import { loadAllMaintenance, sitePageFor, type SitePage } from "@/services/maintenance";
 import { loadTrafficSettings, saveTrafficSettings, trafficAvailability } from "@/services/traffic/settings";
@@ -418,7 +420,8 @@ function siteFor(
   redirect: SiteInput["redirect"] = null,
   page: SitePage | null = null,
   traffic: SiteTraffic | null = null,
-  sleep: SiteSleep | null = null
+  sleep: SiteSleep | null = null,
+  errorsTunnel: SiteErrorsTunnel | null = null
 ): SiteInput | string {
   if (!row.port) return "Il progetto non ha una porta: non c'è niente da servire.";
   const access = readAccess(row);
@@ -448,6 +451,8 @@ function siteFor(
     traffic: traffic && !redirect ? traffic : null,
     // The wake hands the request to the panel on this machine: a twin only redirects to a name that has it.
     sleep: sleep && !redirect ? sleep : null,
+    // So does the tunnel of the app's errors (services/errors/ingest.ts).
+    errorsTunnel: errorsTunnel && !redirect ? errorsTunnel : null,
   };
 }
 
@@ -561,19 +566,21 @@ function panelSiteFor(found: ProxyProbe, panel: PanelSite, withoutCertificate: b
 const PANEL_TAKEN = "È l'indirizzo HTTPS del pannello: scegline un altro per il progetto.";
 
 async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
-  const [allRows, claimed, panel, maintenance, logs, wakeTargets] = await Promise.all([
+  const [allRows, claimed, panel, maintenance, logs, wakeTargets, tunnels] = await Promise.all([
     loadHosts(),
     claimedPorts(),
     loadPanelSite(),
     loadAllMaintenance(),
     trafficForApply(found),
     loadWakeTargets(),
+    tunnelProjects(),
   ]);
   const panelPort = panelListenPort();
   const sleepOf = (projectId: string): SiteSleep | null => {
     const target = wakeTargets.get(projectId);
     return target ? { panelPort, token: target.token } : null;
   };
+  const tunnelOf = (projectId: string): SiteErrorsTunnel | null => (tunnels.has(projectId) ? { panelPort } : null);
   let traffic = logs.traffic;
   let trafficRefused = logs.refused ? await refuseTraffic(logs.refused) : undefined;
   // One page per project, rendered once whatever the number of its names and of attempts below.
@@ -638,7 +645,7 @@ async function writeAndReload(found: ProxyProbe): Promise<ApplyResult> {
         redirect = { hostname: target.hostname, https: targetSite.certificate !== null };
       }
       const page = pageOf(row.project_id);
-      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page, traffic, sleepOf(row.project_id));
+      const site = siteFor(found, row, httpOnly.has(row.hostname), claimed, redirect, page, traffic, sleepOf(row.project_id), tunnelOf(row.project_id));
       if (typeof site === "string") {
         left.set(row.hostname, site);
         continue;
