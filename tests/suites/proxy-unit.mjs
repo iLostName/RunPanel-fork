@@ -275,6 +275,61 @@ export async function run({ repoRoot }) {
   r.check("a warning about the logs fails nothing", !render.logPathBlamed(`nginx: [warn] something about ${logFile}`));
   r.check("a broken block is not the logs' fault", !render.logPathBlamed(`nginx: [emerg] unknown directive "x" in ${render.SITES_DIR}/app.esempio.it.conf:3`));
 
+  // --- an app that sleeps -------------------------------------------------------------------
+  // Off — absent or null — every block is what it was before apps could sleep.
+  const wakeToken = "Zx9_wQ-3kLmN8pRtVb2YcD4f";
+  const sleep = { panelPort: 3000, token: wakeToken };
+  const sleepVariants = [...variants, { ...base, certificate, traffic: { copyToNginxLog: true } }, { ...base, maintenance: { planned: true, bypassToken: "Bp7_kQ2mWv9xR4tZ8yL1nC5d" } }];
+  r.check(
+    "without the sleep every block is identical, byte for byte",
+    sleepVariants.every((input) => render.renderSite({ ...input, sleep: null }) === render.renderSite(input) && !render.renderSite(input).includes(render.WAKE_PATH) && !render.renderSite(input).includes("recursive_error_pages"))
+  );
+  const asleep = render.renderSite({ ...base, sleep });
+  const wakeBlock = asleep.slice(asleep.indexOf(`location = ${render.WAKE_PATH} {`));
+  const appBlock = asleep.slice(asleep.indexOf("    location / {"), asleep.indexOf(`location = ${render.WAKE_PATH} {`));
+  r.check("nginx's own 502 and 504 go to the wake, keeping the panel's status", appBlock.includes(`        error_page 502 504 = ${render.WAKE_PATH};`));
+  r.check("the second hop is allowed at the first", appBlock.includes("        recursive_error_pages on;"));
+  r.check("without a maintenance page, no 503 page and no interception", !asleep.includes(render.MAINTENANCE_PATH) && !wakeBlock.includes("proxy_intercept_errors"));
+  r.check("the wake is an exact, internal location", wakeBlock.startsWith(`location = ${render.WAKE_PATH} {\n        internal;`));
+  r.check("it goes to the panel on loopback, at the wake's route", wakeBlock.includes(`        proxy_pass http://127.0.0.1:3000${render.WAKE_ROUTE};`) && render.WAKE_ROUTE === "/api/webhooks/wake");
+  r.check("with the project's token", wakeBlock.includes(`        proxy_set_header ${render.WAKE_HEADER} "${wakeToken}";`));
+  r.check("and the address the visitor asked for", wakeBlock.includes(`        proxy_set_header ${render.WAKE_URI_HEADER} $request_uri;`));
+  r.check("neither the body nor its length reach the panel", wakeBlock.includes("        proxy_pass_request_body off;") && wakeBlock.includes('        proxy_set_header Content-Length "";'));
+  r.check("nor the app's cookies, nor the password", wakeBlock.includes('        proxy_set_header Cookie "";') && wakeBlock.includes('        proxy_set_header Authorization "";'));
+  r.check("the panel's HSTS never reaches the app's domain", wakeBlock.includes("        proxy_hide_header Strict-Transport-Security;"));
+  r.check("nor its framing rules", wakeBlock.includes("        proxy_hide_header X-Frame-Options;") && wakeBlock.includes("        proxy_hide_header Content-Security-Policy;"));
+  r.check("nginx waits for the panel's 25 seconds, a little more", wakeBlock.includes(`        proxy_read_timeout ${render.WAKE_READ_TIMEOUT};`) && render.WAKE_READ_TIMEOUT === "30s");
+  r.check("an upload to a sleeping app is not a 413 there", wakeBlock.includes("        client_max_body_size 100m;"));
+  r.check("the app itself is still proxied as before", appBlock.includes("proxy_pass http://127.0.0.1:3001;") && asleep.replace(/\n {8}recursive_error_pages on;\n {8}error_page 502 504 = \/\.well-known\/runpanel-wake;/, "").replace(/\n\n {4}location = \/\.well-known\/runpanel-wake \{[\s\S]*?\n {4}\}/, "") === plain);
+
+  const asleepWithPage = render.renderSite({ ...base, maintenance: page, sleep });
+  const pagedWake = asleepWithPage.slice(asleepWithPage.indexOf(`location = ${render.WAKE_PATH} {`));
+  const pagedApp = asleepWithPage.slice(asleepWithPage.indexOf("    location / {"), asleepWithPage.indexOf(`location = ${render.MAINTENANCE_PATH} {`));
+  r.check("with a page, its 503 still goes to the page", pagedApp.includes(`        error_page 503 =503 ${render.MAINTENANCE_PATH};`) && !pagedApp.includes("error_page 502 503 504"));
+  r.check("and the panel not answering is the page too", pagedWake.includes("        proxy_intercept_errors on;") && pagedWake.includes(`        error_page 502 504 =503 ${render.MAINTENANCE_PATH};`));
+  r.check("the panel's own 503, the waking page, is never intercepted", !/error_page[^;]*\b503\b[^;]*;/.test(pagedWake.replace(`=503 ${render.MAINTENANCE_PATH}`, "")));
+  r.check("the page's location is unchanged", asleepWithPage.includes(`alias ${render.SITES_DIR}/app.esempio.it.maintenance.html;`));
+
+  const guardedSleep = render.renderSite({ ...base, certificate, allow: ["192.168.1.0/24"], auth, sleep });
+  const [, guarded443] = guardedSleep.split("\nserver {").slice(1);
+  const guardedWake = guarded443.slice(guarded443.indexOf(`location = ${render.WAKE_PATH} {`));
+  r.check("the wake repeats the allow list", guardedWake.includes("allow 192.168.1.0/24;") && guardedWake.includes("allow 127.0.0.1;") && guardedWake.includes("deny all;"));
+  r.check("and the password", guardedWake.includes('auth_basic "app.esempio.it";') && guardedWake.includes(`auth_basic_user_file ${usersFile};`));
+  r.check("with a certificate, the wake is on 443 and port 80 only redirects", !guardedSleep.split("\nserver {")[1].includes(render.WAKE_PATH) && guarded443.includes(render.WAKE_PATH));
+  const closedAsleep = render.renderSite({ ...base, maintenance: { planned: true, bypassToken: "Bp7_kQ2mWv9xR4tZ8yL1nC5d" }, sleep });
+  r.check("a planned maintenance still closes the site first", closedAsleep.indexOf("return 503;") < closedAsleep.indexOf("error_page 502 504") && closedAsleep.includes(`error_page 503 =503 ${render.MAINTENANCE_PATH};`));
+  r.check("a twin that only redirects has no wake", render.renderSite({ ...twin, redirect: { hostname: "esempio.it", https: false }, sleep }) === toPlain);
+  r.check("a deploy without downtime moves the app, never the panel", render.retargetUpstream(asleep, 21007).includes("proxy_pass http://127.0.0.1:21007;") && render.retargetUpstream(asleep, 21007).includes(`proxy_pass http://127.0.0.1:3000${render.WAKE_ROUTE};`));
+  r.check("the wake path is the panel's, never traffic", render.WAKE_PATH.startsWith("/.well-known/runpanel-") && traffic.isExcludedPath(render.WAKE_PATH));
+  for (const bad of ["short", `${wakeToken}";`, `${wakeToken} x`, "a".repeat(65), ""]) {
+    r.check(`the token ${JSON.stringify(bad.slice(0, 24))} is refused`, throws(() => render.renderSite({ ...base, sleep: { panelPort: 3000, token: bad } })));
+  }
+  for (const bad of [0, 70000, 1.5, Number.NaN]) {
+    r.check(`the panel's port ${bad} is refused`, throws(() => render.renderSite({ ...base, sleep: { panelPort: bad, token: wakeToken } })));
+  }
+  const sleepLib = await import(pathToFileURL(join(repoRoot, "lib", "sleep.ts")).href);
+  r.check("the renderer and the store agree on a token", sleepLib.isWakeToken(wakeToken) && !sleepLib.isWakeToken(`${wakeToken}";`));
+
   // --- the panel's own name ------------------------------------------------------------------
   // In front of the panel itself, so a mistake here is the owner's way in: every
   // directive the project page's live events, an upload or the sign-in depend
