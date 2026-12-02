@@ -11,6 +11,7 @@ import { PANEL_AUTHOR } from "@/lib/project-notes";
 import {
   dayAndTime,
   decideDeployNote,
+  deployNoteUrgent,
   deployNotesSetting,
   deployOrigin,
   logTailForNote,
@@ -122,8 +123,13 @@ async function writeDeployNote(projectId: string, deploymentId: string, mode: "d
     failures,
     firstAt: when(firstAt),
   });
-  // Production down after the failure: first in the list, and first for the assistant.
-  const urgent = environment === "production" && project.status === "stopped";
+  // Production that had been online and is down now: first in the list, and
+  // first for the assistant. Asked of the store only for production.
+  const urgent = deployNoteUrgent({
+    environment: environment === "staging" ? "staging" : "production",
+    wasOnline: environment !== "staging" && (await hadVersionOnline(project.id)),
+    serving: project.status === "running" || project.status === "error",
+  });
 
   if (action === "update" && pending) {
     await updateNote(project, pending.note.id, { kind, body, ...(urgent ? { urgent: true } : {}) }, PANEL_AUTHOR);
@@ -152,6 +158,19 @@ async function secretsOf(project: ProjectsTable, deploymentId: string): Promise<
     }
   }
   return values;
+}
+
+/** Whether a deploy of the project ever worked: a version that ran, online now or replaced since. */
+async function hadVersionOnline(projectId: string): Promise<boolean> {
+  const db = await getDb();
+  const row = await db
+    .selectFrom("deployments")
+    .select("id")
+    .where("project_id", "=", projectId)
+    .where("status", "in", ["running", "superseded"])
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 /** The deploys tab of the project: the panel's address when it is set, the path otherwise. */

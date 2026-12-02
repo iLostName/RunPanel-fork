@@ -17,6 +17,32 @@ import { pathToFileURL } from "node:url";
  */
 export const meta = { name: "project-notes", needsDocker: false, drivers: ["sqlite", "postgres"] };
 
+/** One statement on the server's own store, SQLite or Postgres; false when there is no handle on it. */
+async function storeRun(dataDir, sql, params) {
+  const require = createRequire(import.meta.url);
+  const file = join(dataDir, "runpanel.db");
+  if (existsSync(file)) {
+    const db = new (require("better-sqlite3"))(file);
+    try {
+      db.prepare(sql).run(...params);
+    } finally {
+      db.close();
+    }
+    return true;
+  }
+  if (!process.env.RUNPANEL_TEST_PG_URL) return false;
+  const { Client } = require("pg");
+  const pg = new Client({ connectionString: process.env.RUNPANEL_TEST_PG_URL });
+  await pg.connect();
+  try {
+    let n = 0;
+    await pg.query(sql.replace(/\?/g, () => `$${++n}`), params);
+  } finally {
+    await pg.end();
+  }
+  return true;
+}
+
 /** Migration 069 once more over the server's own store, SQLite or Postgres. */
 async function migrationAgain(dataDir, repoRoot) {
   const require = createRequire(import.meta.url);
@@ -293,17 +319,27 @@ async function failedDeployNotes({ r, owner, dataDir, json, show, asFull, text }
   r.check("with the phase, the error and the log", /Fase: Installo e compilo/.test(note?.body ?? "") && /Errore: /.test(note?.body ?? "") && /npm error code ERESOLVE/.test(note?.body ?? ""), note?.body);
   r.check("and the link to the deploys", (note?.body ?? "").includes(`/projects/${shop.id}?tab=deployments`), note?.body);
   r.check("a variable's value the build printed is not in it", !(note?.body ?? "").includes(SECRET) && (note?.body ?? "").includes("connecting with <redatto>"), note?.body);
-  r.check("urgent: production, and the app is not up", note?.urgent === true);
+  r.check("a project whose very first deploy fails is not urgent: nothing that worked went down", note?.urgent === false);
   r.check("one failure, said with its date", /Fallito il \d{1,2} \w{3} alle \d{2}:\d{2}\./.test(note?.body ?? ""), (note?.body ?? "").slice(-120));
   r.check("not a note a person wrote: the activity log has none of it", true);
 
   const second = await deploy(shop);
   found = await deployNotes(shop);
   r.check("a second failure updates the same note, with the count", found.length === 1 && found[0].id === note?.id && /2 tentativi falliti dal /.test(found[0].body) && found[0].deploymentId === second, JSON.stringify(found).slice(0, 400));
+  r.check("still not urgent", found[0]?.urgent === false);
   await owner.call(`/api/projects/${shop.id}/notes/${note?.id}`, json("PATCH", { status: "question", reply: "Serve davvero ERESOLVE?" }));
+  // A version that ran before, as a deploy that worked leaves it: production
+  // had been online, and the next failure leaves nothing serving.
+  const online = await storeRun(
+    dataDir,
+    "INSERT INTO deployments (id, project_id, trigger_type, commit_sha, commit_message, status, started_at, finished_at, error_message, start_cmd, artifact_dir) VALUES (?, ?, 'manual', NULL, 'online', 'superseded', ?, ?, NULL, 'node fail.js', NULL)",
+    ["was-online", shop.id, "2026-01-01T00:00:00.000Z", "2026-01-01T00:01:00.000Z"]
+  );
   await deploy(shop);
   found = await deployNotes(shop);
   r.check("one in question goes back to do, like one a person edits", found[0]?.status === "open" && /3 tentativi falliti/.test(found[0]?.body ?? ""), JSON.stringify(found[0]).slice(0, 300));
+  if (online) r.check("production that had been online and is down now makes it urgent", found[0]?.urgent === true, JSON.stringify(found[0]).slice(0, 200));
+  else r.note("urgent once online not checked: no handle on this store");
 
   // --- over MCP ----------------------------------------------------------------------------------
   res = await asFull("tools/call", { name: "list_notes", arguments: { projectId: shop.id } });

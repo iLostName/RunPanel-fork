@@ -64,7 +64,7 @@ Over the API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/name` (
 
 ### When a deploy fails
 
-A failed deploy opens a **Da sistemare** (to fix) note signed **RunPanel**, with what it takes to fix it: a title with the cause ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), environment and branch, commit and message, the phase, the error, the last 30 lines of the log, the panel's suggestion, the link to the deploys and the count ("3 tentativi falliti dal 2 dic alle 10:12"). It is **Urgente** when it is production and the app is down.
+A failed deploy opens a **Da sistemare** (to fix) note signed **RunPanel**, with what it takes to fix it: a title with the cause ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), environment and branch, commit and message, the phase, the error, the last 30 lines of the log, the panel's suggestion, the link to the deploys and the count ("3 tentativi falliti dal 2 dic alle 10:12"). It is **Urgente** (urgent) when production had been online before and the app is down after the failure: a project whose very first deploy fails is not, since nothing that worked went down.
 
 - While it is open, every new failure updates the same note; one in **Serve una risposta** is back to do. Production and staging each have their own.
 - The first deploy of the branch that works closes it as **Fatto**, with the reply "Risolto: il deploy di def5678 è riuscito il 2 dic alle 11:03." A rebuild, or a project held at a commit, does not close it.

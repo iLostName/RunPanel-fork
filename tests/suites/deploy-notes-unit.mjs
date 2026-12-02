@@ -39,6 +39,13 @@ export async function run({ repoRoot }) {
   r.check("a rebuild or a commit held does not", decide({ outcome: "succeeded", pending: true, branchDeploy: false }) === "none");
   r.check("a success with nothing open does nothing", decide({ outcome: "succeeded" }) === "none");
 
+  // --- urgent: production went down ----------------------------------------------------------
+  const urgent = (over) => notes.deployNoteUrgent({ environment: "production", wasOnline: true, serving: false, ...over });
+  r.check("production that had a version online and serves nothing now is urgent", urgent({}) === true);
+  r.check("a project whose very first deploy fails is not: nothing that worked went down", urgent({ wasOnline: false }) === false);
+  r.check("nor one still serving, the previous version back or never stopped", urgent({ serving: true }) === false);
+  r.check("nor staging", urgent({ environment: "staging" }) === false);
+
   // --- which kind ------------------------------------------------------------------------
   for (const code of ["env-unresolved", "env-missing", "repo-access", "branch-missing", "start-command-missing", "out-of-memory", "no-source", "app-folder-missing"]) {
     r.check(`${code} is fixed in the panel: a «Nota»`, notes.noteKindFor(code) === "note");

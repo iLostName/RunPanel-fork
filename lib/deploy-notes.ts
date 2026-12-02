@@ -131,6 +131,23 @@ export function decideDeployNote(facts: DeployNoteFacts): DeployNoteAction {
   return facts.pending ? "update" : "create";
 }
 
+/**
+ * Whether a failure's note is urgent: production went down. It had been
+ * online — a deploy of it worked before, a version that ran — and after the
+ * failure nothing serves. A project whose very first deploy fails is not
+ * urgent, since nothing that worked went down; nor is one still serving, the
+ * previous version put back or never stopped; nor staging.
+ */
+export function deployNoteUrgent(facts: {
+  environment: "production" | "staging";
+  /** A deploy of this project worked before: a `running` or `superseded` row. */
+  wasOnline: boolean;
+  /** The app answers after the failure: status `running` or `error`. */
+  serving: boolean;
+}): boolean {
+  return facts.environment === "production" && facts.wasOnline && !facts.serving;
+}
+
 // --- the text -------------------------------------------------------------------------------------
 
 /** The longest a note's text gets, well under `NOTE_BODY_MAX`. */

@@ -64,7 +64,7 @@ Via API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/nome` (tutti
 
 ### Quando un deploy fallisce
 
-Un deploy fallito apre un appunto **Da sistemare**, firmato **RunPanel**, con quello che serve per sistemarlo: il titolo con la causa ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), ambiente e branch, commit e messaggio, la fase, l'errore, le ultime 30 righe del log, il suggerimento del pannello, il link ai deploy e il conto ("3 tentativi falliti dal 2 dic alle 10:12"). È **Urgente** se è la produzione e l'app è ferma.
+Un deploy fallito apre un appunto **Da sistemare**, firmato **RunPanel**, con quello che serve per sistemarlo: il titolo con la causa ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), ambiente e branch, commit e messaggio, la fase, l'errore, le ultime 30 righe del log, il suggerimento del pannello, il link ai deploy e il conto ("3 tentativi falliti dal 2 dic alle 10:12"). È **Urgente** se la produzione era già stata online e dopo il fallimento l'app è ferma: il primo deploy di un progetto che non riesce non lo è, perché non è andato giù niente che funzionava.
 
 - Finché è aperto, ogni nuovo fallimento aggiorna lo stesso appunto; uno in **Serve una risposta** torna da fare. Produzione e staging hanno ciascuno il suo.
 - Il primo deploy del branch che riesce lo chiude come **Fatto**, con la risposta "Risolto: il deploy di def5678 è riuscito il 2 dic alle 11:03." Un re-build, o un progetto fermo su un commit, non lo chiude.
