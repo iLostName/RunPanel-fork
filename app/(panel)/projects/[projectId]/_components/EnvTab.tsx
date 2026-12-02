@@ -44,6 +44,7 @@ import { EnvPasteDialog } from "./EnvPasteDialog";
 import { EnvLinkedVars, type LinkedService } from "./EnvLinkedVars";
 import { EnvGroupsPanel, type AttachedGroup } from "./EnvGroupsPanel";
 import { EnvEffective, type EnvPreview } from "./EnvEffective";
+import { EnvHistoryDialog } from "@/components/EnvHistoryDialog";
 import { useCan } from "@/lib/hooks/useMe";
 import { ENVIRONMENTS, envSourceLabel } from "@/lib/copy";
 
@@ -56,11 +57,18 @@ import { ENVIRONMENTS, envSourceLabel } from "@/lib/copy";
  * copy fetched before the save — the old values, which the next save would
  * have written back over the new ones.
  */
-export function ProjectEnvTab(props: Omit<Parameters<typeof EnvTab>[0], "initialVars" | "loading">) {
+export function ProjectEnvTab(props: Omit<Parameters<typeof EnvTab>[0], "initialVars" | "loading" | "onReload">) {
   const api = useNodeApi();
   const { data, loading, error, refresh } = useResource<EnvVar[]>(
     api(`/api/projects/${props.projectId}/env?reveal=true`)
   );
+  // Bumped after a version is restored from the history: the variables are
+  // read again and the editor starts over from them.
+  const [generation, setGeneration] = useState(0);
+  const reload = useCallback(async () => {
+    await refresh();
+    setGeneration((n) => n + 1);
+  }, [refresh]);
 
   // Never mount the editor over a failed load: it would start empty, and
   // saving replaces the whole set, which would delete every variable.
@@ -69,7 +77,7 @@ export function ProjectEnvTab(props: Omit<Parameters<typeof EnvTab>[0], "initial
   // Keyed on whether the data has arrived, so the editable copy is seeded by
   // React remounting the component rather than by an effect that copies props
   // into state.
-  return <EnvTab key={data ? "loaded" : "loading"} {...props} initialVars={data ?? []} loading={loading} />;
+  return <EnvTab key={data ? `loaded-${generation}` : "loading"} {...props} initialVars={data ?? []} loading={loading} onReload={reload} />;
 }
 
 /** Above this many variables the list gets a search. */
@@ -119,6 +127,7 @@ export function EnvTab({
   readOnly = false,
   canRedeploy = true,
   onDirtyChange,
+  onReload,
 }: {
   projectId: string;
   runtimeType: string;
@@ -129,6 +138,8 @@ export function EnvTab({
   readOnly?: boolean;
   /** Offer "Salva e ridistribuisci". Off for a project with nothing to deploy yet. */
   canRedeploy?: boolean;
+  /** Read the variables again and start the editor over: after a version is restored. */
+  onReload?: () => Promise<void>;
   /**
    * Told whenever there are unsaved changes, and `false` on unmount. The tab
    * row is buttons, not links, so the save bar's guard cannot catch a switch
@@ -153,6 +164,7 @@ export function EnvTab({
   const [paste, setPaste] = useState<{ key: number; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState<{ deploy: boolean } | null>(null);
   const [confirmLeaveText, setConfirmLeaveText] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // A real file input in the tree rather than one made with
   // document.createElement; "Importa file" is the control that reaches it, by
   // pointer and by keyboard alike.
@@ -450,15 +462,21 @@ export function EnvTab({
               : `${count === 1 ? "1 variabile" : `${count} variabili`}, cifrate nel pannello`
           }
           actions={
-            <Segmented
-              value={view}
-              onChange={switchView}
-              label="Vista"
-              options={[
-                { value: "table", label: "Tabella", icon: "solar:list-linear" },
-                { value: "text", label: "Testo .env", icon: "solar:code-file-linear" },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" size="sm" onPress={() => setHistoryOpen(true)}>
+                <Icon icon="solar:history-linear" width={16} aria-hidden />
+                Cronologia
+              </Button>
+              <Segmented
+                value={view}
+                onChange={switchView}
+                label="Vista"
+                options={[
+                  { value: "table", label: "Tabella", icon: "solar:list-linear" },
+                  { value: "text", label: "Testo .env", icon: "solar:code-file-linear" },
+                ]}
+              />
+            </div>
           }
         />
 
@@ -705,6 +723,21 @@ export function EnvTab({
         destructive
         onConfirm={async () => (await send({ pairs: [], ids: [] }, confirmClear?.deploy ?? false)) ? undefined : false}
       />
+
+      {historyOpen && (
+        <EnvHistoryDialog
+          title="Cronologia delle variabili"
+          base={`/api/projects/${projectId}/env/history`}
+          canReveal={!readOnly}
+          canWrite={!readOnly}
+          unsaved={dirty}
+          onRestored={async () => {
+            void refreshPreview();
+            await onReload?.();
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={confirmLeaveText}

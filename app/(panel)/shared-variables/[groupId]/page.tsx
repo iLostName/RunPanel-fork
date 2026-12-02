@@ -51,6 +51,7 @@ export default function SharedGroupPage({ params }: { params: Promise<{ groupId:
   const [editing, setEditing] = useState(false);
   const [redeploying, setRedeploying] = useState(false);
   const [lastSave, setLastSave] = useState<SaveResult | null>(null);
+  const [generation, setGeneration] = useState(0);
 
   const affected = data ? data.usage.attached.length + data.usage.referencing.length + data.usage.hidden : 0;
   const back = { href: href("/shared-variables"), label: "Torna alle variabili condivise" };
@@ -147,12 +148,19 @@ export default function SharedGroupPage({ params }: { params: Promise<{ groupId:
             )}
 
             <GroupVarsEditor
-              key={data.id}
+              key={`${data.id}:${generation}`}
               groupId={data.id}
+              groupName={data.name}
               initialVars={data.vars}
               onSaved={(result) => {
                 setLastSave(result);
                 void refresh();
+              }}
+              onRestored={async (result) => {
+                // The editor starts over from the variables as the restore left them.
+                setLastSave({ changed: result.changed, affected: result.affected ?? 0 });
+                await refresh();
+                setGeneration((n) => n + 1);
               }}
             />
 
