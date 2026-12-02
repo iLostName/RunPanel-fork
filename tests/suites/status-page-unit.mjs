@@ -50,6 +50,7 @@ export async function run({ repoRoot }) {
       s.isStatusPagePath("/status") && s.isStatusPagePath("/status/abc") && s.isStatusPagePath("/status/abc/x") && !s.isStatusPagePath("/statuses") && !s.isStatusPagePath("/api/status-page")
     );
     r.check("the slug it sees is what the page would", s.slugOfPath("/status/abc") === "abc" && s.slugOfPath("/status") === "" && !s.isValidSlug(s.slugOfPath("/status/abc/x")));
+    r.check("a trailing slash is not part of it", s.slugOfPath("/status/abc/") === "abc" && s.slugOfPath("/status/") === "");
     r.check("a miss goes where no page can be: a private folder", /^\/_[a-z-]+$/.test(s.STATUS_PAGE_MISS) && !s.STATUS_PAGE_MISS.startsWith("/_next"));
   }
 

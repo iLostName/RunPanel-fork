@@ -1570,6 +1570,85 @@ export interface ProjectTrafficTable {
   updated_at: BigIntColumn;
 }
 
+/**
+ * Where a production project's app sends its errors, with the SDKs of
+ * Sentry — see migration 065 and lib/error-rules.ts. No row: never set up.
+ */
+export interface ErrorSourcesTable {
+  project_id: string;
+  /** Six digits, unique: the last part of the DSN. */
+  dsn_id: number;
+  /** 32 hex, unique. Public by nature: it ends up in the browser's code. */
+  public_key: string;
+  /** 0 | 1 */
+  enabled: number;
+  /** 0 | 1 — «Passa SENTRY_DSN all'app». */
+  inject_env: number;
+  /** One of `BROWSER_KEYS`, or null. */
+  browser_key: string | null;
+  /** `'auto'` | `'internal'` | `'public'` */
+  dsn_address: string;
+  /** 0 | 1 */
+  tunnel: number;
+  /** JSON list of origins allowed besides the project's names. */
+  origins: string;
+  /** 0 | 1 */
+  notify_all_envs: number;
+  /** 7 | 30 | 90 */
+  retention_days: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One error of an app: a fingerprint in an environment — see migration 065. */
+export interface ErrorIssuesTable {
+  id: string;
+  /** Always the production project. */
+  project_id: string;
+  environment: string;
+  /** sha256 of the grouping key, 32 hex. */
+  fingerprint: string;
+  /** `'open'` | `'resolved'` | `'ignored'` | `'regressed'` */
+  status: string;
+  level: string;
+  title: string;
+  culprit: string | null;
+  platform: string | null;
+  first_seen: BigIntColumn;
+  last_seen: BigIntColumn;
+  event_count: number;
+  first_release: string | null;
+  last_release: string | null;
+  resolved_at: NullableBigIntColumn;
+  resolved_by: string | null;
+  /** 0 | 1 — «Risolvi al prossimo deploy». */
+  resolve_on_deploy: number;
+}
+
+/** One event kept of an error, already cleaned — see migration 065. */
+export interface ErrorEventsTable {
+  id: string;
+  /** The SDK's, 32 hex: unique per project. */
+  event_id: string;
+  issue_id: string;
+  project_id: string;
+  received_at: BigIntColumn;
+  occurred_at: BigIntColumn;
+  release: string | null;
+  environment: string;
+  level: string;
+  /** JSON, cleaned and cut (lib/error-scrub.ts). */
+  payload: string;
+  bytes: number;
+}
+
+/** An error's events in one hour. */
+export interface ErrorIssueHoursTable {
+  issue_id: string;
+  hour: BigIntColumn;
+  count: number;
+}
+
 /** An app that stopped answering its uptime check — see migration 034. */
 export interface UptimeIncidentsTable {
   id: string;
@@ -1654,4 +1733,8 @@ export interface Database {
   heartbeat_pings: HeartbeatPingsTable;
   security_acks: SecurityAcksTable;
   trash_items: TrashItemsTable;
+  error_sources: ErrorSourcesTable;
+  error_issues: ErrorIssuesTable;
+  error_events: ErrorEventsTable;
+  error_issue_hours: ErrorIssueHoursTable;
 }

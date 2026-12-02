@@ -112,6 +112,12 @@ function cooldownKey(event: NotifyEvent): string {
     case "trash.expiring":
       // Said once per entry by its sender (services/trash/sweep.ts).
       return "";
+    case "error.new":
+      // Per project: a burst of different new errors is one message every
+      // quarter of an hour, the next one saying how many more there were.
+      return `${event.key}:${event.projectId}`;
+    case "error.regressed":
+      return `${event.key}:${event.issueId}`;
   }
 }
 
@@ -184,7 +190,7 @@ export async function notify(event: NotifyEvent): Promise<void> {
     }
 
     const recent = verdict.previousAt !== null && now - verdict.previousAt < REPEATS_RELEVANT_MS;
-    const message = recent ? withRepeats(describe(event), verdict.repeats) : describe(event);
+    const message = recent ? withRepeats(describe(event), verdict.repeats, event.key) : describe(event);
     const subject = await resolveSubject(event);
     const id = await recordNotification(event.key, message, subject);
     if (id && key) rememberRow(key, id);

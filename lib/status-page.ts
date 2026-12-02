@@ -83,9 +83,14 @@ export function isStatusPagePath(pathname: string): boolean {
   return pathname === STATUS_PAGE_BASE || pathname.startsWith(`${STATUS_PAGE_BASE}/`);
 }
 
-/** The path after the prefix, as the page's `[slug]` would receive it; checked by `isValidSlug` before use. */
+/**
+ * The path after the prefix, as the page's `[slug]` would receive it; checked
+ * by `isValidSlug` before use. A trailing slash is not part of it: `proxy.ts`
+ * redirects that address first, and if one ever got here it would still name
+ * the same page.
+ */
 export function slugOfPath(pathname: string): string {
-  return isStatusPagePath(pathname) ? pathname.slice(STATUS_PAGE_BASE.length + 1) : "";
+  return isStatusPagePath(pathname) ? pathname.slice(STATUS_PAGE_BASE.length + 1).replace(/\/+$/, "") : "";
 }
 
 /**

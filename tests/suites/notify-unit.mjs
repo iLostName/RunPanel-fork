@@ -216,6 +216,9 @@ export async function run({ repoRoot }) {
     // Whatever went into the trash is named by whoever named it, and a purge's error is a docker message.
     { key: "trash.expiring", kind: "project", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: null, projectId: p },
     { key: "trash.expiring", kind: "service", name: p, purgeAfter: "2026-12-09T10:00:00.000Z", error: p, serviceId: p },
+    // An app's error: its title and «dove» are what the app sent.
+    { key: "error.new", project: p, title: p, culprit: p, environment: p, release: p, level: "error", projectId: p, issueId: p, projectPage: "?tab=errors" },
+    { key: "error.regressed", project: p, title: p, culprit: null, environment: "production", release: null, level: "fatal", projectId: p, issueId: p, projectPage: "?tab=errors" },
   ];
 
   const balanced = (s) => {
@@ -549,6 +552,33 @@ export async function run({ repoRoot }) {
   r.check("garbage falls back to the defaults", same(parseNotifyEvents("{oops"), DEFAULT_NOTIFY_EVENTS));
   r.check("every default is a real key",
     DEFAULT_NOTIFY_EVENTS.every((key) => NOTIFY_EVENTS.includes(key)));
+
+  // --- An app's errors ----------------------------------------------------------
+  {
+    const { withRepeats } = await load("services", "notify", "messages.ts");
+    const fresh = describe({
+      key: "error.new",
+      project: "negozio",
+      title: "TypeError: Cannot read properties of undefined",
+      culprit: "checkout() · src/cart.ts",
+      environment: "production",
+      release: "4d480c7aa1b2c3d4e5f60718293a4b5c6d7e8f90",
+      level: "error",
+      projectId: "p1",
+      issueId: "i1",
+      projectPage: "?tab=errors&issue=i1",
+    });
+    r.check("a new error names the project", fresh.title === "Nuovo errore in negozio" && fresh.level === "danger", fresh.title);
+    r.check("with its title, where, and the commit cut short", fresh.body.includes("TypeError: Cannot read") && fresh.body.includes("checkout() · src/cart.ts") && fresh.body.includes("4d480c7") && !fresh.body.includes("4d480c7a"), fresh.body);
+    r.check("production goes without saying", !fresh.body.includes("Ambiente"), fresh.body);
+    const back = describe({ key: "error.regressed", project: "negozio", title: "RangeError", culprit: null, environment: "staging", release: null, level: "error", projectId: "p1", issueId: "i1", projectPage: "?tab=errors" });
+    r.check("one that came back says so, and where it runs", back.title === "Errore tornato in negozio" && back.body.includes("staging") && /Risolto/.test(back.body), back.body);
+    const burst = withRepeats(fresh, 4, "error.new");
+    r.check("a burst of new errors is one message saying how many more", /altri 4 errori nuovi/.test(burst.body), burst.body);
+    r.check("an event of every other kind keeps its words for repeats", /altre 4 volte/.test(withRepeats(fresh, 4, "project.crashed").body));
+    r.check("both are on by default, in the group «Errori delle app»",
+      DEFAULT_NOTIFY_EVENTS.includes("error.new") && DEFAULT_NOTIFY_EVENTS.includes("error.regressed") && NOTIFY_GROUPS.some((g) => g.label === "Errori delle app" && g.events.length === 2));
+  }
 
   return r.result();
 }

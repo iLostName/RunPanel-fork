@@ -144,7 +144,8 @@ async function uptimeFacts(db: Db, from: number, to: number): Promise<UptimeFact
   if (subjects.length === 0) return [];
   const ids = subjects.map((row) => row.subject_id);
   const [projects, incidents] = await Promise.all([
-    db.selectFrom("projects").select(["id", "name"]).where("id", "in", ids).execute(),
+    // A project put in the trash during the week drops out of the summary, as from every list.
+    db.selectFrom("projects").select(["id", "name"]).where("id", "in", ids).where("trashed_at", "is", null).execute(),
     db
       .selectFrom("uptime_incidents")
       .select(["project_id", "started_at", "ended_at"])
@@ -236,7 +237,7 @@ async function trafficFacts(db: Db, from: number, to: number): Promise<TrafficFa
       .where("tier", "=", TIER_HOUR)
       .where("hostname", "=", "")
       .executeTakeFirst(),
-    db.selectFrom("projects").select(["id", "name"]).execute(),
+    db.selectFrom("projects").select(["id", "name"]).where("trashed_at", "is", null).execute(),
   ]);
 
   const requests = new Map<string, number>();

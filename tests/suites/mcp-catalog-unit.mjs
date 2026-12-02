@@ -16,6 +16,8 @@ export const meta = { name: "mcp-catalog-unit", needsDocker: false, drivers: [],
 const INTERNAL = [
   /^auth\//,
   /^webhooks\//,
+  // Where the SDKs of Sentry post an app's errors, with a project's key: never a user's.
+  /^ingest\//,
   /^nodes\//,
   /^upload$/,
   // The raw pieces of an archive the browser uploads: a binary body no tool can send.

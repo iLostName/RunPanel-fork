@@ -29,6 +29,7 @@ import { deleteGrantsFor } from "@/lib/users";
 import { syncGate } from "../access";
 import { closeGate } from "../access-gate";
 import { invalidateBadges } from "../badges/serve";
+import { forgetSources } from "../errors/store";
 import { cancelDeploy, clearQueuedDeploy } from "../deploy-queue";
 import { connectToNetwork, disconnectFromNetwork, ensureProjectNetwork } from "../docker-network";
 import { dockerTry } from "../docker/cli";
@@ -206,6 +207,8 @@ export async function trashProject(
     for (const old of merged) await store.deleteItem(old.id);
 
     invalidateBadges();
+    // Its SDKs are refused from the next event, not after the cache's 30 seconds.
+    forgetSources();
     if (hadHosts) void applyProxy().catch(() => undefined);
     void measureItem(item.id).catch(() => undefined);
     if (failure) throw failure;
@@ -640,6 +643,7 @@ async function restoreProjects(item: TrashItem, snapshot: TrashSnapshot, lines: 
     }
   }
   invalidateBadges();
+  forgetSources();
   if (hostsBack) await applyProxy().catch(() => undefined);
 
   for (const row of rows) {

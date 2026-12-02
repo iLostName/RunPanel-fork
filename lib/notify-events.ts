@@ -35,6 +35,8 @@ export const NOTIFY_EVENTS = [
   "project.wake_failed",
   "security.issue",
   "trash.expiring",
+  "error.new",
+  "error.regressed",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -169,6 +171,24 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
     ],
   },
   {
+    id: "errors",
+    label: "Errori delle app",
+    description: "Gli errori che le app mandano al pannello con l'SDK di Sentry",
+    events: [
+      {
+        key: "error.new",
+        label: "Un errore nuovo in un'app",
+        description:
+          "Quando un'app con la raccolta degli errori accesa manda un errore mai visto prima, solo in produzione. Una raffica di errori diversi diventa un messaggio ogni 15 minuti, con quanti altri ne sono arrivati.",
+      },
+      {
+        key: "error.regressed",
+        label: "Un errore risolto è tornato",
+        description: "Quando un errore segnato «Risolto» si ripresenta. Gli errori ignorati non mandano niente.",
+      },
+    ],
+  },
+  {
     id: "tasks",
     label: "Attività pianificate",
     description: "I comandi dei progetti che girano da soli a orari fissi",
@@ -205,6 +225,9 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   "heartbeat.down",
   "project.wake_failed",
   "trash.expiring",
+  // Only from projects that switched the collection on, which is the asking.
+  "error.new",
+  "error.regressed",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -299,6 +322,9 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "security.issue": { permission: "diagnostics", href: "/security" },
   // About a project or a database in the trash, named by id: the trash's page otherwise.
   "trash.expiring": { href: "/trash" },
+  // Always about a project, named by id: only for one deleted since.
+  "error.new": { href: "/projects" },
+  "error.regressed": { href: "/projects" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

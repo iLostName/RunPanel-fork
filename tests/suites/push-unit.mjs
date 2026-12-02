@@ -174,6 +174,9 @@ export async function run({ repoRoot }) {
     "security.issue": { key: "security.issue", check: "ports", title: `Porta ${SECRET}`, items: [`Il database «shop-db» risponde sulla porta ${SECRET} da Internet.`] },
     // A failed purge carries what Docker said: never on the lock screen.
     "trash.expiring": { key: "trash.expiring", kind: "project", name: "Shop", purgeAfter: "2026-12-09T10:00:00.000Z", error: `docker: ${SECRET}`, projectId: "p1" },
+    // What an app's error says is the app's words, and may name a customer.
+    "error.new": { key: "error.new", project: "Shop", title: `TypeError: ${SECRET}`, culprit: `checkout() · ${SECRET}.ts`, environment: "production", release: SECRET, level: "error", projectId: "p1", issueId: "i1", projectPage: "?tab=errors&issue=i1" },
+    "error.regressed": { key: "error.regressed", project: "Shop", title: `TypeError: ${SECRET}`, culprit: null, environment: "staging", release: null, level: "error", projectId: "p1", issueId: "i1", projectPage: "?tab=errors&issue=i1" },
   };
   r.check("every event of the catalogue has a sample here", NOTIFY_EVENTS.every((key) => key in samples), NOTIFY_EVENTS.filter((key) => !(key in samples)).join(", "));
   for (const event of Object.values(samples)) {

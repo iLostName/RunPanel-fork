@@ -53,7 +53,7 @@ Alcune notifiche hanno dei bottoni, per fare la prima cosa senza aprire il panne
 | Un progetto si è fermato da solo, un'app non risponde, CPU o memoria di un progetto sopra il 90% | **Riavvia**, **Apri** |
 | Deploy fallito | **Rollback**, **Apri**. Rollback manca se la versione precedente è già tornata online da sola, se il progetto non viene da GitHub o se prima non c'è un deploy riuscito |
 | Deploy non eseguito perché la CI non è passata | **Deploy comunque**, **Apri** |
-| Un cron non si fa sentire, un'app dormiente non si è svegliata | **Apri** |
+| Un cron non si fa sentire, un'app dormiente non si è svegliata, un errore nuovo o tornato in un'app | **Apri** |
 
 Sulle **notifiche push** i bottoni compaiono con Chrome ed Edge, sul computer e su Android; Safari e Firefox non li mostrano, e il tocco apre la pagina come sempre.
 
@@ -222,6 +222,7 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **CPU o memoria sopra il 90%** | Del server o di un progetto, per almeno 5 minuti; di nuovo quando torna sotto l'80% per altri 5 |
 | **Un'attività pianificata non riesce** | Un'attività a orario che fallisce o supera il tempo massimo, al massimo ogni 12 ore finché continua, e di nuovo quando torna a riuscire ([attività pianificate](automation.md#attività-pianificate)) |
 | **Un cron non si fa sentire** | Un controllo dei cron che non riceve la chiamata entro la tolleranza, la riceve con un errore o non vede mai la fine di un `/start`, e un'attività con **Avvisami anche se non parte** che salta un giro: una volta per interruzione, e di nuovo quando torna regolare ([controllo dei cron](automation.md#controllo-dei-cron)) |
+| **Un errore nuovo in un'app**, **Un errore risolto è tornato** | Un'app con la [raccolta degli errori](operations.md#errori-delle-app) accesa manda un errore mai visto, o uno segnato risolto che si ripresenta: solo in produzione (salvo **Avvisami anche per staging e anteprime**) e solo per gli errori veri. Gli errori nuovi di un progetto fanno un messaggio ogni 15 minuti, con quanti altri ne sono arrivati; sul telefono la notifica non riporta il testo dell'errore |
 
 Viene notificato il momento in cui una soglia viene attraversata, non lo stato.
 

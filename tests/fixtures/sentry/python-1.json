@@ -1,0 +1,15 @@
+{
+  "sdk": "sentry.python",
+  "version": "3.0.2",
+  "what": "ZeroDivisionError with the frames' local variables (the default), user email and IP, a secret tag, a card in extra",
+  "recorded": "2026-12-02, sent by the SDK to a local stand-in; the machine's paths and name were replaced afterwards, item lengths recomputed",
+  "path": "/api/ingest/api/123456/envelope/",
+  "query": "",
+  "headers": {
+    "content-type": "application/x-sentry-envelope",
+    "content-encoding": "gzip",
+    "user-agent": "sentry.python/3.0.2",
+    "x-sentry-auth": "Sentry sentry_key=0123456789abcdef0123456789abcdef, sentry_version=7, sentry_client=sentry.python/3.0.2"
+  },
+  "body": "python-1.envelope"
+}

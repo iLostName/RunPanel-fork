@@ -53,7 +53,7 @@ Some notifications carry buttons, to do the first thing without opening the pane
 | A project stopped by itself, an app does not answer, a project's CPU or memory over 90% | **Riavvia**, **Apri** |
 | Deploy failed | **Rollback**, **Apri**. No Rollback when the previous version already came back online by itself, when the project does not come from GitHub, or when no deploy worked before |
 | Deploy skipped because the CI did not pass | **Deploy comunque**, **Apri** |
-| A cron gone quiet, an app that did not wake | **Apri** |
+| A cron gone quiet, an app that did not wake, an app's error new or come back | **Apri** |
 
 On **push notifications** the buttons show in Chrome and Edge, on a computer and on Android; Safari and Firefox show none, and the tap opens the page as always.
 
@@ -222,6 +222,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **CPU o memoria sopra il 90%** | The server or a project, for at least 5 minutes; again when it is back under 80% for 5 more |
 | **Un'attività pianificata non riesce** | A scheduled task that fails or hits its time limit, at most every 12 hours while it keeps failing, and again when it works ([scheduled tasks](automation.md#scheduled-tasks)) |
 | **Un cron non si fa sentire** | A cron check whose call does not arrive within its tolerance, arrives with a failure, or never follows a `/start` with its end, and a task with **Avvisami anche se non parte** that skips an occurrence: once per outage, and again when it is back to normal ([cron checks](automation.md#cron-checks)) |
+| **Un errore nuovo in un'app**, **Un errore risolto è tornato** | An app with [error collecting](operations.md#app-errors) on sends an error never seen before, or one marked resolved comes back: production only (unless **Avvisami anche per staging e anteprime**) and real errors only. A project's new errors make one message every 15 minutes, saying how many more arrived; on a phone the notification does not quote the error |
 
 What is notified is the moment a threshold is crossed, not the state.
 

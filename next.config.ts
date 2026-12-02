@@ -142,6 +142,15 @@ const nextConfig: NextConfig = {
   // anyone scanning for a Next release with a known advisory.
   poweredByHeader: false,
 
+  /*
+    The SDKs of Sentry post an app's errors to `…/envelope/`, with the slash,
+    and Next answered every such address with a 308 to the one without it —
+    which the SDK of Node does not follow, so the error was lost. Off here,
+    and `proxy.ts` makes the same 308 itself for every other address, so
+    nothing else of the panel changes: only `/api/ingest/` keeps its slash.
+  */
+  skipTrailingSlashRedirect: true,
+
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -43,6 +43,7 @@ import { isBrowserSession } from "@/lib/auth";
 import { BROWSER_ONLY_MESSAGE, dayLabel } from "@/lib/trash";
 import { githubAccountExists } from "@/services/github-accounts";
 import { hasHumanNotes, notesSummary } from "@/services/project-notes";
+import { errorsSummary } from "@/services/errors/view";
 import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gate";
 import { probeCiAccess } from "@/services/ci-gate";
 import { envCheckColumn, mergeEnvCheck, parseEnvCheck } from "@/lib/env-check";
@@ -185,6 +186,10 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // The app's errors (services/errors): whether they are collected, and how
+    // many are to look at — open, and resolved ones that came back — for the
+    // tab's count. An environment counts its own.
+    errors: await errorsSummary(project),
     // Whether a failed deploy opens a note (lib/deploy-notes.ts): the choice,
     // and what «Automatico» comes to right now.
     deployNotes: await deployNotesView(project),

@@ -65,6 +65,13 @@ export const MAINTENANCE_HEADER = "X-RunPanel-Maintenance";
 export const WAKE_PATH = "/.well-known/runpanel-wake";
 /** The panel's route that wakes the app: `app/api/webhooks/wake/route.ts`. */
 export const WAKE_ROUTE = "/api/webhooks/wake";
+/**
+ * Where the SDK in the browser posts an app's errors with `tunnel` set, on
+ * the app's own name — `APP_TUNNEL_PATH` in lib/error-envelope.ts, which the
+ * suite compares — and the panel's route nginx hands them to.
+ */
+export const ERRORS_TUNNEL_PATH = "/_runpanel/errors";
+export const ERRORS_TUNNEL_ROUTE = "/api/ingest/tunnel";
 /** The header that carries the project's wake token, and the one with the address the visitor asked for. */
 export const WAKE_HEADER = "X-RunPanel-Wake";
 export const WAKE_URI_HEADER = "X-RunPanel-Uri";
@@ -229,6 +236,18 @@ export interface SiteInput {
    * block is exactly what it was before apps could sleep.
    */
   sleep?: SiteSleep | null;
+  /**
+   * The tunnel of the app's errors: what the SDK of Sentry in the browser
+   * posts to `ERRORS_TUNNEL_PATH` on the app's own name goes to the panel on
+   * this machine (services/errors/ingest.ts). Absent or null: the block is
+   * exactly what it was before.
+   */
+  errorsTunnel?: SiteErrorsTunnel | null;
+}
+
+export interface SiteErrorsTunnel {
+  /** The panel's own port, on loopback (`panelListenPort`). */
+  panelPort: number;
 }
 
 export interface SiteSleep {
@@ -289,6 +308,10 @@ function assertSite(input: SiteInput): void {
     if (!Number.isInteger(sleep.panelPort) || sleep.panelPort < 1 || sleep.panelPort > 65535) {
       throw new Error(`Porta del pannello non valida: ${sleep.panelPort}`);
     }
+  }
+  const tunnel = input.errorsTunnel;
+  if (tunnel && (!Number.isInteger(tunnel.panelPort) || tunnel.panelPort < 1 || tunnel.panelPort > 65535)) {
+    throw new Error(`Porta del pannello non valida: ${tunnel.panelPort}`);
   }
   if (input.certificate) {
     for (const file of [input.certificate.fullchain, input.certificate.privkey]) {
@@ -404,10 +427,41 @@ function wakeLocation(sleep: SiteSleep, page: boolean, guard: string[]): string[
   ];
 }
 
+/**
+ * The tunnel of the app's errors: an envelope the SDK in the browser posts to
+ * the app's own name, handed to the panel on this machine. Same origin for
+ * the page, so no CORS and fewer ad-blockers in the way, and the panel itself
+ * may stay private.
+ *
+ * The guard of `location /`, as for the wake: a visitor kept out of the app is
+ * kept out of here. Neither the app's cookies nor the password reach the
+ * panel, which reads the key from the envelope. 1 MB, the panel's own limit:
+ * a bigger body stops at nginx. Its `proxy_pass` carries a path, so a deploy
+ * without downtime never moves it (`retargetUpstream`).
+ */
+function errorsTunnelLocation(tunnel: SiteErrorsTunnel, guard: string[]): string[] {
+  return [
+    "",
+    `    location = ${ERRORS_TUNNEL_PATH} {`,
+    ...guard,
+    `        proxy_pass http://127.0.0.1:${tunnel.panelPort}${ERRORS_TUNNEL_ROUTE};`,
+    "        proxy_http_version 1.1;",
+    '        proxy_set_header Cookie "";',
+    '        proxy_set_header Authorization "";',
+    "        proxy_set_header X-Real-IP $remote_addr;",
+    "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+    "        proxy_set_header X-Forwarded-Proto $scheme;",
+    ...PANEL_ONLY_HEADERS.map((header) => `        proxy_hide_header ${header};`),
+    "        client_max_body_size 1m;",
+    "    }",
+  ];
+}
+
 function proxyLocation(input: SiteInput): string[] {
   const guard = guardLines(input);
   const maintenance = input.maintenance ?? null;
   const sleep = input.sleep ?? null;
+  const errorsTunnel = input.errorsTunnel ?? null;
   // A planned maintenance: everyone gets the page, except the secret link's
   // cookie. `if` with nothing but `return` inside is the use nginx documents
   // as safe.
@@ -443,6 +497,7 @@ function proxyLocation(input: SiteInput): string[] {
     "    }",
     ...(maintenance ? maintenanceLocations(input, maintenance, guard) : []),
     ...(sleep ? wakeLocation(sleep, maintenance !== null, guard) : []),
+    ...(errorsTunnel ? errorsTunnelLocation(errorsTunnel, guard) : []),
   ];
 }
 

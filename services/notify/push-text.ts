@@ -171,6 +171,11 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
       return event.error
         ? text(message.title, "Non sono riuscito a eliminarlo dal cestino: riprovo al prossimo giro.")
         : text(message.title, `«${event.name}» è nel cestino: domani si elimina per sempre. Se ti serve, ripristinalo.`);
+    case "error.new":
+      // What the error says is the app's words, and may name a customer: behind the tap.
+      return text(`Nuovo errore — ${event.project}`, "L'app ha mandato un errore mai visto prima. Il dettaglio è nella scheda Errori.");
+    case "error.regressed":
+      return text(`Errore tornato — ${event.project}`, "Un errore segnato «Risolto» si è ripresentato. Il dettaglio è nella scheda Errori.");
   }
 }
 

@@ -84,7 +84,9 @@ async function receivedVariables(project: ProjectsTable): Promise<Record<string,
   const contract = parseContractJson(last?.resolved_contract ?? project.builder_config);
   const resolution = resolveFor(await loadSnapshot(project.id), connectionOrigin(project.runtime_type, contract.docker.network));
   const out: Record<string, string | null> = {};
-  for (const v of resolution.vars) out[v.key] = v.value;
+  // The panel's own (`SENTRY_ENVIRONMENT` and its siblings) differ between
+  // environments by design, and are never promoted.
+  for (const v of resolution.vars) if (v.source.kind !== "panel") out[v.key] = v.value;
   const injected = await injectLinkedServiceEnv(project, contract.docker.network, { ...resolution.env });
   for (const item of injected.applied) out[item.key] = item.value;
   return out;

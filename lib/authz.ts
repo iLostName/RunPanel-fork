@@ -107,6 +107,9 @@ export const PROJECT_ACTIONS = {
   "env.read": { level: "read" },
   deploy: { level: "operate" },
   control: { level: "operate" },
+  // Resolving, ignoring, reopening an app's error: whoever runs the app may
+  // say a crash is fixed, without managing the project.
+  "errors.triage": { level: "operate" },
   "env.reveal": { level: "manage" },
   "env.write": { level: "manage" },
   settings: { level: "manage" },

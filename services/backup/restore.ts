@@ -34,6 +34,9 @@ import { restoreNotes } from "../project-notes";
 import { readBadgeSettings } from "@/lib/badge";
 import { restoreBadges } from "../badges/store";
 import { invalidateBadges } from "../badges/serve";
+import { readErrorSettings } from "@/lib/error-rules";
+import { normalizeOrigin } from "@/lib/error-envelope";
+import { restoreErrorSettings } from "../errors/store";
 import { replaceVars } from "../env-writes";
 import { applyProxySoon } from "../proxy";
 import {
@@ -1060,6 +1063,8 @@ interface ProjectConfigPayload {
   notes?: unknown[];
   /** The README badges' settings, null for none. Never their secret. Absent from archives made before badges existed. */
   badges?: unknown;
+  /** How the app's errors are collected, null for never set up. Never the key or the errors. Absent from older archives. */
+  errors?: unknown;
 }
 
 async function readProjectConfig(
@@ -1205,6 +1210,18 @@ async function restoreProjectConfig(
       emit(freshAddress ? "  badge ripristinati, con un indirizzo nuovo" : "  badge ripristinati");
     } catch (err) {
       emit(`  badge non ripristinati: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  // How the app's errors are collected; the key and the DSN's number are this
+  // panel's to keep or to make, and the errors themselves never travel. An
+  // archive with none leaves the project as it is. Never fatal.
+  const errorSettings = readErrorSettings(payload.errors, normalizeOrigin);
+  if (errorSettings) {
+    try {
+      await restoreErrorSettings(targetId, errorSettings);
+      emit("  impostazioni degli errori dell'app ripristinate");
+    } catch (err) {
+      emit(`  impostazioni degli errori non ripristinate: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (missingGroups.length > 0) {

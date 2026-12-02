@@ -573,6 +573,12 @@ async function runDeploy(
 
     checkpoint();
 
+    // The release the app's errors are filed under, when the panel hands it
+    // `SENTRY_RELEASE` (services/errors/env.ts): this deploy's commit, or for
+    // a ZIP the deploy itself. A rebuild keeps the one online.
+    if (commitSha) projectEnv.setRelease(envVars, commitSha);
+    else if (project.source_type !== "github") projectEnv.setRelease(envVars, deploymentId);
+
     // A project whose source was never fetched has no directory on disk, and
     // every step from here on would run against a path that is not there. On
     // Windows that surfaces as `spawn cmd.exe ENOENT` — an error that points at

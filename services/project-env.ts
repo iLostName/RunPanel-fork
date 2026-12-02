@@ -20,6 +20,7 @@ import { buildConnectionString, serviceEndpoint, serviceEnvKey, serviceLabel, ty
 import { serviceFamily } from "@/lib/service-versions";
 import { attachedGroupIds, loadGroups, loadOwnVars, loadPreviewVars, type LoadedGroup } from "./env-groups";
 import { internalPort } from "./service-provisioner";
+import { errorEnvLayer, type ErrorEnvLayer } from "./errors/env";
 
 /**
  * A project's variables as they reach the app: its own, its shared groups, and
@@ -130,6 +131,12 @@ export interface EnvSnapshot {
   inherited: InheritedSource[];
   /** The slug of the production an environment belongs to: what it inherits never reads that project's databases. */
   productionSlug: string | null;
+  /**
+   * What the panel itself hands the app, per viewpoint, under every other
+   * layer: `SENTRY_DSN` and its siblings when the app's errors come here
+   * (services/errors/env.ts). Empty for nearly every project.
+   */
+  panelVars: ErrorEnvLayer;
 }
 
 export async function loadSnapshot(projectId: string): Promise<EnvSnapshot> {
@@ -187,6 +194,7 @@ export async function loadSnapshot(projectId: string): Promise<EnvSnapshot> {
     panelKeys: self && (listeningPort(self) ?? 0) > 0 ? ["PORT"] : [],
     inherited,
     productionSlug: inherited[0]?.project.slug ?? null,
+    panelVars: await errorEnvLayer(self),
   };
 }
 
@@ -309,20 +317,27 @@ export function isInherited(source: EnvSource): boolean {
   return source.kind === "inherited" || (source.kind === "group" && source.via !== undefined);
 }
 
-/** The layers merged, unreadable values turned into problems rather than left out. */
-export function effectiveVars(snap: EnvSnapshot): EffectiveVar[] {
+/**
+ * The layers merged, unreadable values turned into problems rather than left
+ * out. The panel's own layer for `origin` goes under everything.
+ */
+export function effectiveVars(snap: EnvSnapshot, origin: ConnectionOrigin = "host"): EffectiveVar[] {
   const layers: GroupLayer[] = snap.attached.map((g) => ({ id: g.id, name: g.name, vars: withUnreadable(g.vars, g.unreadable) }));
   const own = withUnreadable(snap.own, snap.ownUnreadable);
-  const inherited: InheritedLayer[] = snap.inherited.flatMap((from) => [
-    ...from.groups.map((g) => ({
-      source: { kind: "group" as const, id: g.id, name: g.name, via: from.project.name },
-      vars: withUnreadable(g.vars, g.unreadable),
-    })),
-    {
-      source: { kind: "inherited" as const, id: from.project.id, name: from.project.name, environment: from.project.environment },
-      vars: withUnreadable(from.own, from.ownUnreadable),
-    },
-  ]);
+  const panel: InheritedLayer[] = snap.panelVars[origin].length > 0 ? [{ source: { kind: "panel" }, vars: snap.panelVars[origin] }] : [];
+  const inherited: InheritedLayer[] = [
+    ...panel,
+    ...snap.inherited.flatMap((from) => [
+      ...from.groups.map((g) => ({
+        source: { kind: "group" as const, id: g.id, name: g.name, via: from.project.name },
+        vars: withUnreadable(g.vars, g.unreadable),
+      })),
+      {
+        source: { kind: "inherited" as const, id: from.project.id, name: from.project.name, environment: from.project.environment },
+        vars: withUnreadable(from.own, from.ownUnreadable),
+      },
+    ]),
+  ];
   return mergeLayers(layers, own, inherited).map((v) => {
     const source = v.source;
     const unreadable =
@@ -352,7 +367,7 @@ export interface ProjectResolution extends Resolution {
  * back — writing that reference there is the explicit choice.
  */
 export function resolveFor(snap: EnvSnapshot, origin: ConnectionOrigin): ProjectResolution {
-  const vars = effectiveVars(snap);
+  const vars = effectiveVars(snap, origin);
   const broken = vars.filter((v) => v.problem !== null);
   const skip = new Set([...snap.links.map((s) => serviceEnvKey(s)), ...snap.panelKeys]);
   const resolution = resolveEffective(
@@ -402,6 +417,12 @@ export interface ProjectEnv {
    * PORT) is left alone.
    */
   applyOrigin(target: Record<string, string>, origin: ConnectionOrigin): void;
+  /**
+   * A deploy's own release on `SENTRY_RELEASE`, once its commit is known —
+   * only when the panel is the one handing it over (services/errors/env.ts):
+   * one the project sets itself is left alone.
+   */
+  setRelease(target: Record<string, string>, release: string): void;
   /** For the deploy log: where the variables came from, never their values. */
   summary: string[];
   /** The inherited names held back because they read production's databases: missing, for the app. */
@@ -455,6 +476,8 @@ export async function loadProjectEnv(
   }
   const withRefs = (resolved.get(origins[0])?.vars ?? []).filter((v) => v.refs.length > 0).map((v) => v.key);
   if (withRefs.length > 0) summary.push(`Riferimenti risolti: ${withRefs.join(", ")}`);
+  const fromPanel = (resolved.get(origins[0])?.vars ?? []).filter((v) => v.source.kind === "panel").map((v) => v.key);
+  if (fromPanel.length > 0) summary.push(`Dal pannello, per gli errori dell'app: ${fromPanel.join(", ")}`);
 
   return {
     forOrigin: values,
@@ -468,6 +491,13 @@ export async function loadProjectEnv(
         }
       }
     },
+    setRelease(target, release) {
+      // Before its first deploy that worked a project has no release to hand
+      // over, so the name may be missing from the panel's layer altogether.
+      const vars = resolved.get(origins[0])?.vars ?? [];
+      const current = vars.find((v) => v.key === "SENTRY_RELEASE");
+      if (fromPanel.length > 0 && (!current || current.source.kind === "panel")) target.SENTRY_RELEASE = release;
+    },
     summary,
     withheld: withheld.map((v) => v.key),
   };
@@ -478,12 +508,16 @@ export async function loadProjectEnv(
  * both viewpoints, references expanded, and the passwords of the databases
  * linked to it. For taking them back out of text that leaves the log
  * (`redactValues` in lib/redact.ts) — never for a response.
+ *
+ * Not what the panel hands it itself (`SENTRY_DSN`, the release, the
+ * environment): none is a secret, and taking «production» or a commit out of
+ * every text would hide what the text is about.
  */
 export async function knownValues(projectId: string): Promise<string[]> {
   const snap = await loadSnapshot(projectId);
   const out = new Set<string>();
   for (const origin of ["host", "container"] as const) {
-    for (const value of Object.values(resolveFor(snap, origin).env)) out.add(value);
+    for (const v of resolveFor(snap, origin).vars) if (v.source.kind !== "panel" && v.value !== null) out.add(v.value);
   }
   for (const value of [...snap.own, ...snap.attached.flatMap((g) => g.vars)].map((v) => v.value)) out.add(value);
   for (const service of snap.services.filter((s) => s.project_id === projectId)) {

@@ -91,6 +91,8 @@ import {
 } from "./maintenance-page";
 import { PUSH_DEVICE_NAME_MAX, isPushAuthSecret, isPushPublicKey } from "./push-rules";
 import { NOTE_BODY_MAX, NOTE_KINDS, NOTE_REPLY_MAX, NOTE_STATUSES } from "./project-notes";
+import { BROWSER_KEYS, DSN_ADDRESSES, TRIAGE_ACTIONS } from "./error-rules";
+import { normalizeOrigin } from "./error-envelope";
 
 
 
@@ -2283,6 +2285,38 @@ const maintenanceLinkSchema = z
       .refine((value) => safeLinkUrl(value) !== null, "Link non valido: usa un indirizzo https://, un'email (mailto:) o un telefono (tel:)"),
   })
   .strict();
+
+/**
+ * The errors of a project's app (lib/error-rules.ts): the collection, the
+ * variables the app is handed, the origins a browser may send from, the
+ * notifications and how long they are kept. Absent means unchanged.
+ */
+export const errorSettingsSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    injectEnv: z.boolean().optional(),
+    browserKey: z.enum(BROWSER_KEYS, { message: "Variabile per il browser non valida" }).nullable().optional(),
+    dsnAddress: z.enum(DSN_ADDRESSES, { message: "L'indirizzo è auto, internal o public" }).optional(),
+    tunnel: z.boolean().optional(),
+    origins: z
+      .array(
+        z
+          .string()
+          .trim()
+          .refine((value) => normalizeOrigin(value) !== null, "Origine non valida: scrivi solo https://nome (o http://nome:porta), senza percorso")
+          .transform((value) => normalizeOrigin(value) as string)
+      )
+      .max(50, "Al massimo 50 origini")
+      .transform((list) => [...new Set(list)])
+      .optional(),
+    notifyAllEnvs: z.boolean().optional(),
+    retentionDays: z.union([z.literal(7), z.literal(30), z.literal(90)], { message: "La conservazione è 7, 30 o 90 giorni" }).optional(),
+  })
+  .strict()
+  .refine((change) => Object.values(change).some((v) => v !== undefined), "Niente da cambiare");
+
+/** A button on an app's error: «Risolvi», «Risolvi al prossimo deploy», «Ignora», «Riapri». */
+export const errorTriageSchema = z.object({ action: z.enum(TRIAGE_ACTIONS, { message: "Azione non valida" }) }).strict();
 
 /**
  * A project's README badges, from the settings' save bar (lib/badge.ts).

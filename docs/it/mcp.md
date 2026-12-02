@@ -41,6 +41,7 @@ Un token smette di funzionare subito se viene revocato, se scade, se l'account v
 | `control_project`, `control_service` | Avvio, stop, riavvio |
 | `set_project_env` | Aggiunge, cambia o toglie singole variabili, tenendo le altre; la modifica resta nella [cronologia](deploy.md#cronologia-delle-variabili) con il nome del token |
 | `list_notes`, `update_note`, `add_note` | Gli [appunti](#appunti) dei progetti: leggerli, dire a che punto sono, aggiungerne |
+| `list_errors`, `get_error` | Gli [errori delle app](operations.md#errori-delle-app), già ripuliti: l'elenco per progetto, nome o repository, e un errore con stack e breadcrumb. Lo stato si cambia con `api_request` |
 | `list_endpoints` | Il catalogo di tutta l'API: metodo, path, query e body |
 | `api_get`, `api_request` | Qualsiasi endpoint, in lettura o in scrittura |
 
