@@ -1255,6 +1255,8 @@ export interface TrafficFilesTable {
   prev_offset: BigIntColumn;
   /** The first line's time: the file's identity. */
   started_at: NullableBigIntColumn;
+  /** The same for the previous log, `.1`. */
+  prev_started_at: NullableBigIntColumn;
   read_at: NullableBigIntColumn;
   lag_bytes: BigIntColumn;
   last_error: string | null;

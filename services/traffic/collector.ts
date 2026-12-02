@@ -34,6 +34,7 @@ import {
   headOf,
   lagBytes,
   planRead,
+  previousRead,
   shouldRotate,
   type FileStat,
   type ReadState,
@@ -465,8 +466,7 @@ async function rotate(now: number): Promise<void> {
     const paths = logPaths(dir, hostname);
     const [current, rotated] = await Promise.all([statLog(paths.current), statLog(paths.rotated)]);
     // The `.1` there now goes: read to its end, or not one the reader follows.
-    const previousRead = !rotated || rotated.ino !== stored.state.prevIno || stored.state.prevOffset >= rotated.size;
-    if (!shouldRotate(current, now, previousRead)) continue;
+    if (!shouldRotate(current, now, previousRead(stored.state, rotated))) continue;
     try {
       fs.rmSync(paths.rotated, { force: true });
       fs.renameSync(paths.current, paths.rotated);

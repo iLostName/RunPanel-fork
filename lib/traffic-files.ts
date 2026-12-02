@@ -30,8 +30,13 @@ export interface ReadState {
   ino: number | null;
   head: number | null;
   offset: number;
-  /** The previous log, still read while nginx's old workers finish writing it. */
+  /**
+   * The previous log, still read while nginx's old workers finish writing it
+   * — known, like the log, by its first line as well as its inode, so a `.1`
+   * replaced by another file is never read from where the old one stopped.
+   */
   prevIno: number | null;
+  prevHead: number | null;
   prevOffset: number;
 }
 
@@ -66,7 +71,7 @@ export interface ReadPlan {
 }
 
 export function emptyReadState(): ReadState {
-  return { ino: null, head: null, offset: 0, prevIno: null, prevOffset: 0 };
+  return { ino: null, head: null, offset: 0, prevIno: null, prevHead: null, prevOffset: 0 };
 }
 
 /** Whether a stat is the file the state follows: by its first line when both are known, by inode otherwise. */
@@ -118,14 +123,17 @@ export function planRead(
   if (state === null) {
     if (!current) return { state: emptyReadState(), reads, skipped, lost: false };
     const offset = add("current", "main", 0, current.size);
-    return { state: { ino: current.ino, head: current.head, offset, prevIno: null, prevOffset: 0 }, reads, skipped, lost: false };
+    return { state: { ...emptyReadState(), ino: current.ino, head: current.head, offset }, reads, skipped, lost: false };
   }
 
   const next: ReadState = { ...state };
+  const isMain = (stat: FileStat | null): stat is FileStat => stat !== null && sameFile(stat, state.ino, state.head);
+  const isPrev = (stat: FileStat | null): stat is FileStat => stat !== null && !isMain(stat) && sameFile(stat, state.prevIno, state.prevHead);
 
   // The followed file is still the log, and it did not shrink.
-  if (current && sameFile(current, state.ino, state.head) && current.size >= state.offset) {
-    if (rotated && rotated.ino === state.prevIno && !sameFile(rotated, state.ino, state.head)) {
+  if (isMain(current) && current.size >= state.offset) {
+    if (isPrev(rotated)) {
+      next.prevHead = state.prevHead ?? rotated.head;
       next.prevOffset = add("rotated", "prev", Math.min(state.prevOffset, rotated.size), rotated.size);
     }
     next.head = state.head ?? current.head;
@@ -134,8 +142,9 @@ export function planRead(
   }
 
   // It is `.1` now: finish it as the previous file, then the new log.
-  if (rotated && sameFile(rotated, state.ino, state.head) && rotated.size >= state.offset) {
+  if (isMain(rotated) && rotated.size >= state.offset) {
     next.prevIno = rotated.ino;
+    next.prevHead = state.head ?? rotated.head;
     next.prevOffset = add("rotated", "prev", state.offset, rotated.size);
     if (current && !sameFile(current, state.ino, state.head)) {
       next.ino = current.ino;
@@ -151,15 +160,17 @@ export function planRead(
   }
 
   // The previous file, while it is still there and growing.
-  if (rotated && rotated.ino === state.prevIno) {
+  if (isPrev(rotated)) {
+    next.prevHead = state.prevHead ?? rotated.head;
     next.prevOffset = add("rotated", "prev", Math.min(state.prevOffset, rotated.size), rotated.size);
   } else {
     next.prevIno = null;
+    next.prevHead = null;
     next.prevOffset = 0;
   }
 
   // Truncated, rewritten on the same inode, replaced, or not created yet.
-  const lost = state.ino !== null && state.offset > 0 && !sameFile(current, state.ino, state.head);
+  const lost = state.ino !== null && state.offset > 0 && !isMain(current);
   if (current) {
     next.ino = current.ino;
     next.head = current.head;
@@ -193,8 +204,22 @@ export function consumedBytes(chunkLength: number, toLastNewline: number, limits
 export function lagBytes(state: ReadState, current: FileStat | null, rotated: FileStat | null): number {
   let lag = 0;
   if (current && sameFile(current, state.ino, state.head)) lag += Math.max(0, current.size - state.offset);
-  if (rotated && rotated.ino === state.prevIno) lag += Math.max(0, rotated.size - state.prevOffset);
+  if (rotated && !sameFile(rotated, state.ino, state.head) && sameFile(rotated, state.prevIno, state.prevHead)) {
+    lag += Math.max(0, rotated.size - state.prevOffset);
+  }
   return lag;
+}
+
+/**
+ * Whether the `.1` there now may go: read to its end — as the previous log,
+ * or as the followed one renamed before the reader noticed — or not a file
+ * the reader follows at all.
+ */
+export function previousRead(state: ReadState, rotated: FileStat | null): boolean {
+  if (!rotated) return true;
+  if (sameFile(rotated, state.ino, state.head)) return rotated.size <= state.offset;
+  if (sameFile(rotated, state.prevIno, state.prevHead)) return state.prevOffset >= rotated.size;
+  return true;
 }
 
 /** The panel's own rotation: past 64 MB, or a day after its first line. */

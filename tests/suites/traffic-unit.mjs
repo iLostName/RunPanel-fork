@@ -317,7 +317,7 @@ export async function run({ repoRoot }) {
 /** `planRead` case by case. */
 function checkReader(r, f) {
   const limits = { maxRead: 100, maxBehind: 1000, keepTail: 200 };
-  const st = (ino, head, offset, prevIno = null, prevOffset = 0) => ({ ino, head, offset, prevIno, prevOffset });
+  const st = (ino, head, offset, prevIno = null, prevOffset = 0, prevHead = null) => ({ ino, head, offset, prevIno, prevHead, prevOffset });
   const reads = (plan) => JSON.stringify(plan.reads.map((read) => [read.file, read.slot, read.from, read.to]));
 
   let plan = f.planRead(null, { ino: 1, size: 50, head: 1000 }, null, limits);
@@ -343,6 +343,18 @@ function checkReader(r, f) {
 
   plan = f.planRead(st(2, 2000, 10, 1, 95), { ino: 2, size: 30, head: 2000 }, { ino: 1, size: 120, head: 1000 }, limits);
   r.check("an old worker still writing .1 is followed", reads(plan) === '[["rotated","prev",95,120],["current","main",10,30]]', reads(plan));
+  r.check("and the previous file is known by its first line from then on", plan.state.prevHead === 1000);
+  plan = f.planRead(st(2, 2000, 10, 1, 95, 1000), { ino: 2, size: 30, head: 2000 }, { ino: 1, size: 500, head: 3000 }, limits);
+  r.check("a .1 rewritten in place with other lines is not read from the old offset", reads(plan) === '[["current","main",10,30]]', reads(plan));
+  plan = f.planRead(st(2, 2000, 30, 1, 95, 1000), { ino: 2, size: 30, head: 2000 }, { ino: 8, size: 30, head: 2000 }, limits);
+  r.check("nor is a copy of the followed log, before it is truncated", plan.reads.length === 0, reads(plan));
+
+  const prev = st(2, 2000, 30, 1, 95, 1000);
+  r.check("no .1: nothing to wait for", f.previousRead(prev, null));
+  r.check("the previous log read to its end may go", f.previousRead(prev, { ino: 1, size: 95, head: 1000 }));
+  r.check("not before", !f.previousRead(prev, { ino: 1, size: 120, head: 1000 }));
+  r.check("nor the followed log renamed and not finished", !f.previousRead(prev, { ino: 2, size: 80, head: 2000 }));
+  r.check("a file the reader does not follow may go", f.previousRead(prev, { ino: 5, size: 999, head: 4000 }));
 
   plan = f.planRead(st(1, 1000, 80), { ino: 1, size: 25, head: 3000 }, { ino: 7, size: 90, head: 1000 }, limits);
   r.check("copytruncate: the copy from where the reader was, the log from the start", reads(plan) === '[["rotated","prev",80,90],["current","main",0,25]]' && plan.state.ino === 1 && plan.state.head === 3000, reads(plan));
@@ -460,9 +472,12 @@ function simulateRotations(r, f, t) {
         names.current = create();
         writing = names.current;
       } else if (rotate === "copytruncate") {
-        const copy = create();
+        // logrotate copies into a new file; a copy written over the old `.1` keeps its inode.
+        const copy = names.rotated !== null && random() < 0.5 ? names.rotated : create();
         inodes.set(copy, [...inodes.get(names.current)]);
         names.rotated = copy;
+        // The reader may look between the copy and the truncate.
+        if (random() < 0.3) read();
         inodes.set(names.current, []);
       }
       if (random() < 0.7) read();
@@ -522,7 +537,7 @@ async function checkStore(r, repoRoot, t) {
       tops: [{ projectId: "p1", day: t.dayStart(now), kind: "path", entries: [{ value: "/", hits: 3 }] }],
       sketches: [],
       lastRequests: new Map([["p1", now - 5000]]),
-      files: [{ hostname: "a.esempio.it", projectId: "p1", state: { ino: 9, head: now - DAY, offset: 120, prevIno: null, prevOffset: 0 }, readAt: now, lagBytes: 0, lastError: null }],
+      files: [{ hostname: "a.esempio.it", projectId: "p1", state: { ino: 9, head: now - DAY, offset: 120, prevIno: 4, prevHead: now - 2 * DAY, prevOffset: 77 }, readAt: now, lagBytes: 0, lastError: null }],
       ...overrides,
     });
     await store.writeTick(db, tick());
@@ -531,7 +546,11 @@ async function checkStore(r, repoRoot, t) {
     r.check("two ticks add up in one bucket", rows.length === 1 && rows[0].counts.requests === 6 && rows[0].counts.s2xx === 6 && rows[0].counts.latency[2] === 6, JSON.stringify(rows.map((row) => row.counts)));
     r.check("the last visit only moves forward", (await store.lastRequestAt(db, "p1")) === now - 5000);
     const files = await store.loadFiles(db);
-    r.check("where the reader is, kept", files.length === 1 && files[0].state.offset === 120 && files[0].state.ino === 9 && files[0].state.head === now - DAY);
+    r.check(
+      "where the reader is, kept",
+      files.length === 1 && files[0].state.offset === 120 && files[0].state.ino === 9 && files[0].state.head === now - DAY && files[0].state.prevIno === 4 && files[0].state.prevHead === now - 2 * DAY && files[0].state.prevOffset === 77,
+      JSON.stringify(files[0]?.state)
+    );
     const tops = await store.loadTops(db, "p1", 0, "path", 10);
     r.check("a day's list is replaced, not added to", tops.length === 1 && tops[0].hits === 3, JSON.stringify(tops));
 

@@ -21,9 +21,10 @@ import { Kysely } from "kysely";
  * sites (by name), the first 50.
  *
  * `traffic_files` — where the reader is in each name's log, so a restart
- * neither counts a line twice nor loses one. `started_at` is the first line's
- * time, which tells a file from another on a reused inode. `offset` is quoted
- * by Kysely like every name, so the keyword does not matter.
+ * neither counts a line twice nor loses one. `started_at` (and
+ * `prev_started_at` for the previous log, `.1`) is the first line's time,
+ * which tells a file from another on a reused inode. `offset` is quoted by
+ * Kysely like every name, so the keyword does not matter.
  *
  * `traffic_sketches` — the HyperLogLog of a day still open, per project and
  * per name (base64, 4 KB): it becomes `visitors` when the day is over, and
@@ -84,6 +85,7 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn("prev_ino", "bigint")
     .addColumn("prev_offset", "bigint", (col) => col.notNull().defaultTo(0))
     .addColumn("started_at", "bigint")
+    .addColumn("prev_started_at", "bigint")
     .addColumn("read_at", "bigint")
     .addColumn("lag_bytes", "bigint", (col) => col.notNull().defaultTo(0))
     .addColumn("last_error", "text")
