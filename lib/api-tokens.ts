@@ -41,6 +41,17 @@ export const HDR_API_TOKEN_MARK = "x-runpanel-api-token";
 /** The MCP endpoint: the one write a read-only token may send, its tools keep the limit. */
 export const MCP_PATH = "/api/mcp";
 
+/** Where tokens are managed; with `DELETE ?self=1` a token revokes itself and nothing else. */
+export const API_TOKENS_PATH = "/api/api-tokens";
+
+/**
+ * A token revoking itself (`runpanel logout`): the other write a read-only
+ * token may send, since all it can do is take its own access away.
+ */
+export function isSelfRevoke(method: string, pathname: string, search: URLSearchParams): boolean {
+  return method === "DELETE" && pathname === API_TOKENS_PATH && search.get("self") === "1";
+}
+
 /** The synthetic session id a token's requests carry. */
 export const TOKEN_SESSION_PREFIX = "token:";
 
