@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/db";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { upstreamPort, type AccessRow } from "@/lib/access-columns";
-import { isAsleep } from "@/lib/sleep";
+import { notRunningSkip } from "@/lib/uptime-math";
 
 /**
  * Which apps the uptime check asks, and where.
@@ -84,6 +84,6 @@ export function planFor(project: PlannableProject, resolvedContract: string | nu
 
   if (!running.enabled || !current.enabled) return { ...base, target: null, skip: "disabled" };
   if (!port) return { ...base, target: null, skip: "no-port" };
-  if (!isWatchedStatus(project.status)) return { ...base, target: null, skip: isAsleep(project) ? "asleep" : "not-running" };
+  if (!isWatchedStatus(project.status)) return { ...base, target: null, skip: notRunningSkip(project) };
   return { ...base, skip: null, target: { projectId: project.id, name: project.name, port, path, expectStatus } };
 }

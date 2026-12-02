@@ -26,6 +26,16 @@ export const UPTIME_TIMEOUT_MS = 5_000;
 export const DOWN_AFTER = 2;
 export const UP_AFTER = 2;
 
+/**
+ * Why a project that is not running is not asked. Asleep (lib/sleep.ts:
+ * `stopped` with `asleep_since`) is a reason of its own — the check asks on
+ * 127.0.0.1, past nginx, so it would never wake the app, and the hours asleep
+ * are no outage — every other stop is simply not running.
+ */
+export function notRunningSkip(project: { status: string; asleep_since?: string | null }): "asleep" | "not-running" {
+  return project.status === "stopped" && project.asleep_since ? "asleep" : "not-running";
+}
+
 // --- One answer ------------------------------------------------------------------------
 
 /**

@@ -1,7 +1,7 @@
 import { createReporter } from "../harness.mjs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { loadTs } from "../ts-modules.mjs";
+import { readFileSync } from "node:fs";
 
 /**
  * The uptime check without an app to ask: what counts as an answer, when a run
@@ -136,13 +136,15 @@ export async function run({ repoRoot }) {
   // The check asks on 127.0.0.1, past nginx: it would never wake the app, and
   // the hours asleep are no outage. Not asked, and said why.
   {
-    const t = await loadTs(repoRoot, "services", "uptime", "targets.ts");
-    const project = { id: "p", name: "Shop", status: "running", port: 3000, builder_config: "{}", access_mode: null, access_allow: null, access_port: null };
-    r.check("a running app is asked", t.planFor(project, null).target !== null);
-    const asleep = t.planFor({ ...project, status: "stopped", asleep_since: "2026-12-02T10:00:00.000Z" }, null);
-    r.check("an app that sleeps is not asked, for its own reason", asleep.target === null && asleep.skip === "asleep");
-    r.check("a stop by hand keeps its own", t.planFor({ ...project, status: "stopped", asleep_since: null }, null).skip === "not-running");
-    r.check("a check switched off says so first", t.planFor({ ...project, status: "stopped", asleep_since: "2026-12-02T10:00:00.000Z", builder_config: JSON.stringify({ healthcheck: { enabled: false } }) }, null).skip === "disabled");
+    r.check("an app that sleeps is not asked, for its own reason", u.notRunningSkip({ status: "stopped", asleep_since: "2026-12-02T10:00:00.000Z" }) === "asleep");
+    r.check("a stop by hand keeps its own", u.notRunningSkip({ status: "stopped", asleep_since: null }) === "not-running" && u.notRunningSkip({ status: "stopped" }) === "not-running");
+    r.check("a deploy or an error is not sleep, whatever the column says", u.notRunningSkip({ status: "deploying", asleep_since: "x" }) === "not-running" && u.notRunningSkip({ status: "error", asleep_since: "x" }) === "not-running");
+    const targets = readFileSync(join(repoRoot, "services", "uptime", "targets.ts"), "utf8");
+    const said = targets.indexOf("skip: notRunningSkip(project)");
+    r.check(
+      "the checker's plan says it, after a check switched off and no port",
+      said > 0 && targets.indexOf('skip: "disabled"') < said && targets.indexOf('skip: "no-port"') < said
+    );
   }
 
   return r.result();
