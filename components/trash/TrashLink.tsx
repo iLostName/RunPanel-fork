@@ -10,23 +10,24 @@ import type { PerServer } from "@/lib/cluster-merge";
 import type { TrashListResponse } from "./trash-client";
 
 /** How many entries, and how much room, over the servers that answered. */
-function useTrashTotals(kind?: "project" | "service"): { count: number; bytes: number } | null {
+function useTrashTotals(): { count: number; bytes: number } | null {
   const { isSolo } = useNode();
   const solo = useResource<TrashListResponse>(isSolo ? "/api/trash" : null);
   const cluster = useResource<{ servers: PerServer<TrashListResponse>[] }>(isSolo ? null : "/api/cluster/trash");
   const lists = isSolo ? (solo.data ? [solo.data] : []) : (cluster.data?.servers ?? []).flatMap((s) => (s.data ? [s.data] : []));
   if (lists.length === 0) return null;
-  const items = lists.flatMap((list) => list.items).filter((item) => !kind || item.kind === kind);
+  const items = lists.flatMap((list) => list.items);
   return { count: items.length, bytes: items.reduce((sum, item) => sum + (item.bytes ?? 0), 0) };
 }
 
 /**
- * «Cestino · 2» at the bottom of Progetti and Database: only when it holds
- * something of that kind, so an empty trash costs the page nothing to read.
+ * «Cestino · 2» at the bottom of Progetti and Database, only when it holds
+ * something: the whole trash in both, since a database often goes in with
+ * its project.
  */
-export function TrashLink({ kind }: { kind: "project" | "service" }) {
+export function TrashLink() {
   const href = useServerHref();
-  const totals = useTrashTotals(kind);
+  const totals = useTrashTotals();
   if (!totals || totals.count === 0) return null;
   return (
     <div className="flex justify-center pt-2">

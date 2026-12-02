@@ -249,7 +249,7 @@ export default function ServicesPage() {
         </div>
       )}
 
-      <TrashLink kind="service" />
+      <TrashLink />
 
       {canCreate && <Fab href={href("/services/new")} label={SUBPAGE_TITLES["/services/new"]} />}
     </>

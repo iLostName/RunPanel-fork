@@ -628,7 +628,7 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      <TrashLink kind="project" />
+      <TrashLink />
 
       <FolderDialogs request={folderDialog} onClose={() => setFolderDialog(null)} onSaved={savedFolder} onDeleted={deletedFolder} />
 
