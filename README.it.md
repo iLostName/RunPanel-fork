@@ -51,7 +51,7 @@ Scegli un commit qualsiasi dalla cronologia del branch e distribuisci quello. Il
 <td valign="top">
 
 ### 🗄️ Database su richiesta
-PostgreSQL, MySQL, Redis e MongoDB creati come container etichettati con i propri volumi. La connection URL arriva nell'app solo con un interruttore esplicito.
+PostgreSQL, MySQL, MariaDB, Redis, Valkey e MongoDB creati come container etichettati con i propri volumi. La connection URL arriva nell'app solo con un interruttore esplicito.
 
 </td>
 </tr>

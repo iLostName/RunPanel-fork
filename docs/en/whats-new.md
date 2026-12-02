@@ -85,6 +85,10 @@ The **GitHub** page connects several accounts (personal, work, an organisation's
 
 The same header as the project page and tabs Panoramica, Connessione, Console, **Dati** (data), Database interni, Backup, Impostazioni. **Dati** shows tables and rows (PostgreSQL, MySQL), keys (Redis) and documents (MongoDB), and runs queries: always read-only, with a row and a time limit, and every read goes to the activity log. On creation the panel proposes the name and a free port. The Nginx, Apache and Caddy cards, which did nothing, are gone.
 
+## MariaDB and Valkey
+
+**Database › Nuovo** has two more engines under **Altri motori** (other engines): **MariaDB**, compatible with MySQL, and **Valkey**, compatible with Redis and open source under the BSD licence. The app gets the same variable as always (`DATABASE_URL` or `REDIS_URL`), and Console, Dati, Database interni and Backup work as for MySQL and Redis. A Redis backup up to 7.2 can also be restored into a Valkey. If you go back to an older panel, the volumes of a MariaDB or a Valkey with no project show up as orphans in **Spazio disco** (disk space): do not delete them. See [MariaDB and Valkey](databases.md#mariadb-and-valkey).
+
 ## Addresses and HTTPS
 
 An address is added from the project page: the panel shows the DNS record to create, checks it live and requests the certificate only once DNS is ready. Each address shows its certificate state; the domain can bring its `www` along. See [Domains](domains.md).

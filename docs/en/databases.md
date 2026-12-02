@@ -12,20 +12,32 @@ A *service* is a database managed by the panel: a labelled container, with its o
 | MySQL | 9, 8 | 3306 | `DATABASE_URL` |
 | Redis | 8, 7, 6 | 6379 | `REDIS_URL` |
 | MongoDB | 8.0, 7.0 | 27017 | `MONGODB_URL` |
+| MariaDB | 11.8, 11.4, 10.11 | 3306 | `DATABASE_URL` |
+| Valkey | 9, 8 | 6379 | `REDIS_URL` |
 
-The versions are the majors supported by the official image. The version is stored per service: when the list changes, an existing service is left alone.
+The versions are the majors supported by the official image; for MariaDB only the LTS releases, with their minor, because the `11` tag follows the newest 11.x. The version is stored per service: when the list changes, an existing service is left alone.
 
-At creation the user and database are `runpanel` and `runpanel_db`, with a random password; they can be changed. Redis only has a password. Seeing the credentials needs the Manage level on the service.
+At creation the user and database are `runpanel` and `runpanel_db`, with a random password; they can be changed. Redis and Valkey only have a password. Seeing the credentials needs the Manage level on the service.
+
+### MariaDB and Valkey
+
+In **Database › Nuovo** they are under **Altri motori** (other engines), closed by default and already open in expert mode.
+
+- **MariaDB** is compatible with MySQL: apps written for MySQL usually work unchanged. The app gets `DATABASE_URL` with the `mysql://` scheme, which MySQL drivers accept. Console, Dati (data), Database interni and Backup work as for MySQL, with the `mariadb`, `mariadb-dump` and `mariadb-admin` programs. The container upgrades itself when you change version (`MARIADB_AUTO_UPGRADE`).
+- **Valkey** is compatible with Redis and open source under the BSD licence. The app gets the same `REDIS_URL`; Console, Dati and Backup work as for Redis, with `valkey-cli`.
+- The new project wizard proposes MariaDB only when the repository uses the `mariadb` driver, and Valkey only when it uses `iovalkey` or Valkey GLIDE.
+- In a cluster each server creates its own databases: a server running an older panel does not know the new engines, and the form asks for it to be updated.
+- In expert mode the database's Panoramica shows the image and the programs the panel runs inside the container.
 
 The port is published on every interface. To limit it to certain addresses, at creation or later, see [Network access](network.md).
 
 ## The database page
 
-The same header as the project page (name renamed in place, status, Avvia/Riavvia/Ferma with a confirmation) and tabs: **Panoramica** (state, who uses it and which variable it receives), **Connessione** (connection), **Console**, **Database interni** (inner databases), **Backup**, **Impostazioni** (scheduled restart, mounts, permissions and deletion, which asks for the name to be typed when it deletes the data too). On creation the name is proposed from the project (`my-site-db`, `my-site-cache` for Redis) and the port is the first free one on the server, already checked; port, user, password and networks are under **Avanzate**.
+The same header as the project page (name renamed in place, status, Avvia/Riavvia/Ferma with a confirmation) and tabs: **Panoramica** (state, who uses it and which variable it receives), **Connessione** (connection), **Console**, **Database interni** (inner databases), **Backup**, **Impostazioni** (scheduled restart, mounts, permissions and deletion, which asks for the name to be typed when it deletes the data too). On creation the name is proposed from the project (`my-site-db`, `my-site-cache` for Redis and Valkey) and the port is the first free one on the server, already checked; port, user, password and networks are under **Avanzate**.
 
 ## The console
 
-Three modes: **Motore** (the engine's client, already signed in: `psql`, `mysql`, `redis-cli`, `mongosh`), **Shell** inside the container, and the container's live **Log**.
+Three modes: **Motore** (the engine's client, already signed in: `psql`, `mysql`, `mariadb`, `redis-cli`, `valkey-cli`, `mongosh`), **Shell** inside the container, and the container's live **Log**.
 
 - Motore and Shell need the service running and the terminal permission on the service; every time the page opens there is a warning to accept, because from there data is deleted with no copy.
 - Log shows the last 200 lines, works with the service stopped and is not saved.
@@ -38,7 +50,7 @@ In the **Database interni** (inner databases) tab a server can hold more than on
 
 - Names in lowercase, digits and underscore, at most 63 characters.
 - System databases cannot be dropped; the main one goes only by deleting the service. A Postgres database with open connections is refused rather than force-closed.
-- Redis has no named databases: the page explains how to use `/0`, `/1` and so on.
+- Redis and Valkey have no named databases: the page explains how to use `/0`, `/1` and so on.
 
 ## Linking to a project
 
@@ -74,6 +86,6 @@ A bind **replaces** the container's folder. That is why, the first time, the pan
 
 ## Renaming a service
 
-**Rinomina** changes the displayed name at once, everywhere: lists, notifications, backups. The **technical name** chosen at creation never changes, because it is part of the volume name (for example `runpanel-pg-<slug>-<name>`; `mysql`, `redis` and `mongo` for the other engines; without `<slug>` for a standalone service) and Docker cannot rename volumes.
+**Rinomina** changes the displayed name at once, everywhere: lists, notifications, backups. The **technical name** chosen at creation never changes, because it is part of the volume name (for example `runpanel-pg-<slug>-<name>`; `mysql`, `mariadb`, `redis`, `valkey` and `mongo` for the other engines; without `<slug>` for a standalone service) and Docker cannot rename volumes.
 
 The **container** takes the new name at the next deploy of the linked project. The database restarts for a few seconds on the same volumes, and the old name stays as an alias on the project network, so an app still running keeps reaching it. If the new name already belongs to another container the rename is skipped and the log explains why. A standalone service only changes its displayed name.
