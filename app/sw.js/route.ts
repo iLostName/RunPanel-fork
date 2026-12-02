@@ -1,6 +1,5 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { serviceWorkerSource } from "@/lib/pwa/service-worker";
+import { buildId } from "@/lib/version";
 import { panelRelease } from "@/services/panel-update/release";
 
 /**
@@ -19,18 +18,13 @@ export const dynamic = "force-dynamic";
 
 /**
  * Read once per process: the build cannot change under a running server, and a
- * self-update restarts it. `RUNPANEL_DIST_DIR` as in next.config.ts.
+ * self-update restarts it. Shared with the command line (lib/version.ts).
  */
 let version: Promise<string> | null = null;
 
 async function buildVersion(): Promise<string> {
-  try {
-    const id = await readFile(path.join(process.cwd(), process.env.RUNPANEL_DIST_DIR || ".next", "BUILD_ID"), "utf8");
-    if (id.trim()) return id.trim();
-  } catch {
-    /* not a build directory we know: fall back to the release */
-  }
-  return (await panelRelease()).label;
+  // Not a build directory we know: fall back to the release.
+  return (await buildId()) ?? (await panelRelease()).label;
 }
 
 export async function GET() {
