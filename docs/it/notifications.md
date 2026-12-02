@@ -17,7 +17,7 @@ Campanella e canali riguardano il server selezionato nella barra: con [più serv
 Qui finisce ogni evento, comunque siano impostati i canali. Chi lo vede:
 
 - se riguarda un **progetto** o un **servizio** (un crash, un deploy, un riavvio programmato): chi può vedere quel progetto o quel servizio, deciso quando la lista viene letta, quindi un accesso dato o tolto dopo vale anche per le notifiche vecchie;
-- se riguarda la **macchina** o il **pannello**: chi ha il permesso della pagina che mostra la stessa cosa (Backup per i backup, Aggiornamenti per gli aggiornamenti, Storage per il disco, Diagnostica per Docker; Monitor per quello che non ne ha una);
+- se riguarda la **macchina** o il **pannello**: chi ha il permesso della pagina che mostra la stessa cosa (Backup per i backup, Aggiornamenti per gli aggiornamenti, Storage per il disco, Diagnostica per Docker e per la sicurezza del server; Monitor per quello che non ne ha una);
 - il **proprietario** vede tutto.
 
 Lette e da leggere sono per account. Aprire una notifica la segna come letta; **Segna tutte come lette** azzera il conteggio in ogni scheda in cui l'account è aperto. La campanella si aggiorna in tempo reale (Server-Sent Events, una connessione per scheda, chiusa mentre la scheda è in secondo piano); se un proxy trattiene lo stream, ricontrolla da sola ogni minuto.
@@ -147,6 +147,7 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **Aggiornamento del pannello disponibile** | Il controllo ha trovato commit nuovi |
 | **Il pannello è ripartito** | Dopo un riavvio o un aggiornamento; spento di default |
 | **Spazio su disco in esaurimento** | Vedi sotto |
+| **Un problema grave di sicurezza del server** | Il [controllo di sicurezza](operations.md#controllo-di-sicurezza) trova qualcosa di rosso che prima non c'era, per esempio un database aperto a tutti o Docker raggiungibile dalla rete: al massimo una volta al giorno per controllo, mai per un rischio accettato. Spento di default; sul telefono dice solo che c'è un problema, il dettaglio è nel pannello |
 | **Un'app non risponde** | Due controlli di salute mancati di fila (uno al minuto, per ogni app con una porta), e di nuovo quando risponde da qualche minuto |
 | **CPU o memoria sopra il 90%** | Del server o di un progetto, per almeno 5 minuti; di nuovo quando torna sotto l'80% per altri 5 |
 | **Un'attività pianificata non riesce** | Un'attività a orario che fallisce o supera il tempo massimo, al massimo ogni 12 ore finché continua, e di nuovo quando torna a riuscire ([attività pianificate](automation.md#attività-pianificate)) |
