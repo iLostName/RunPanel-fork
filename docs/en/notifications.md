@@ -213,6 +213,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Un'app dormiente non si è svegliata** | A visit tried to wake an [app that sleeps](domains.md#apps-that-sleep) and it did not start: once per series of attempts, and again when it wakes up again |
 | **Deploy concluso** | Always for automatic deploys; for manual ones only when they fail, or when they waited for the CI. Also "Deploy non eseguito", a warning, when a push is skipped because its CI is red, does not finish in time or cannot be read with the token ([Waiting for the CI](automation.md#waiting-for-the-ci)) |
 | **Backup concluso** | Succeeded, partial or failed, with artifacts, size and duration |
+| **Copia dei dati di produzione in uno staging** | A [copy of production's data](environments.md#copying-productions-data) into a staging or a preview failed, or was cut short by a panel restart. A successful one only when a token started it (an AI assistant, a script): the one started from the page is on your screen. On by default |
 | **Aggiornamento del pannello disponibile** | The check found new commits |
 | **Il pannello è ripartito** | After a restart or an update; off by default |
 | **Spazio su disco in esaurimento** | See below. When the [trash](operations.md#the-trash) takes room it says so: emptying it frees it at once |
