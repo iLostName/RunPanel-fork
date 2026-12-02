@@ -1,4 +1,8 @@
-import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
+import { client, createReporter, sleep, waitForDeploy, SETUP_TOKEN } from "../harness.mjs";
+import { createRequire } from "node:module";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /**
  * A project's notes through the API and through MCP, on a real server.
@@ -13,7 +17,32 @@ import { client, createReporter, SETUP_TOKEN } from "../harness.mjs";
  */
 export const meta = { name: "project-notes", needsDocker: false, drivers: ["sqlite", "postgres"] };
 
-export async function run({ base }) {
+/** Migration 069 once more over the server's own store, SQLite or Postgres. */
+async function migrationAgain(dataDir, repoRoot) {
+  const require = createRequire(import.meta.url);
+  const { Kysely, SqliteDialect, PostgresDialect } = require("kysely");
+  const file = join(dataDir, "runpanel.db");
+  let db;
+  if (existsSync(file)) {
+    db = new Kysely({ dialect: new SqliteDialect({ database: new (require("better-sqlite3"))(file) }) });
+  } else if (process.env.RUNPANEL_TEST_PG_URL) {
+    const { Pool } = require("pg");
+    db = new Kysely({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: process.env.RUNPANEL_TEST_PG_URL, max: 1 }) }) });
+  } else {
+    return null;
+  }
+  try {
+    const m069 = await import(pathToFileURL(join(repoRoot, "lib", "db", "migrations", "069-deploy-notes.ts")).href);
+    await m069.up(db);
+    return true;
+  } catch (err) {
+    return String(err);
+  } finally {
+    await db.destroy();
+  }
+}
+
+export async function run({ base, dataDir, repoRoot }) {
   const r = createReporter("project-notes");
   const owner = client(base);
   const json = (method, body) => ({ method, body: JSON.stringify(body) });
@@ -204,5 +233,91 @@ export async function run({ base }) {
   res = await owner.call(`/api/notes?project=${emptyId}`);
   r.check("a deleted project's notes are gone with it", res.status === 404, show(res));
 
+  await failedDeployNotes({ r, owner, dataDir, json, show, asFull, text });
+
+  const again = await migrationAgain(dataDir, repoRoot);
+  if (again === null) r.note("migration 069 not run again: no handle on this store");
+  else r.check("migration 069 runs again over the server's store", again === true, String(again));
+
   return r.result();
+}
+
+/**
+ * A failed deploy writes a note (lib/deploy-notes.ts): an uploaded project on
+ * the custom runtime whose build prints one of its variables and exits 3.
+ * Closing on success needs an app that starts: `native-runtime`, with PM2.
+ */
+async function failedDeployNotes({ r, owner, dataDir, json, show, asFull, text }) {
+  const SECRET = "tok-very-secret-123456";
+  const make = async (name) => {
+    const res = await owner.call("/api/projects", json("POST", { name }));
+    const project = res.body;
+    const checkout = join(dataDir, "repos", project.slug);
+    mkdirSync(checkout, { recursive: true });
+    writeFileSync(join(checkout, "fail.js"), 'console.log("connecting with " + process.env.SHOP_TOKEN);\nconsole.error("npm error code ERESOLVE");\nprocess.exit(3);\n');
+    await owner.call(`/api/projects/${project.id}`, json("PATCH", {
+      runtimeType: "custom",
+      sourceType: "upload",
+      builderConfig: { version: 1, commands: { build: "node fail.js", start: "node fail.js" }, healthcheck: { enabled: false } },
+    }));
+    await owner.call(`/api/projects/${project.id}/env`, json("PUT", { vars: [{ key: "SHOP_TOKEN", value: SECRET }] }));
+    return project;
+  };
+  const deploy = async (project) => {
+    const res = await owner.call(`/api/projects/${project.id}/deploy`, json("POST", {}));
+    await waitForDeploy(owner, project.id, 120_000);
+    // The note is written once the row says how it went, right after the status.
+    await sleep(1500);
+    return res.body?.deploymentId ?? null;
+  };
+  const deployNotes = async (project) => ((await owner.call(`/api/projects/${project.id}/notes`)).body?.notes ?? []).filter((n) => n.origin === "deploy");
+
+  // --- a project that does not use the notes: nothing -------------------------------------------
+  const quiet = await make("Silenzioso");
+  let res = await owner.call(`/api/projects/${quiet.id}`);
+  r.check("a project starts automatic, off until a person writes a note", res.body.deployNotes?.setting === "auto" && res.body.deployNotes.enabled === false, JSON.stringify(res.body.deployNotes));
+  await deploy(quiet);
+  r.check("a failed deploy of a project without notes opens none", (await deployNotes(quiet)).length === 0);
+
+  // --- one that does -------------------------------------------------------------------------------
+  const shop = await make("Fallimenti");
+  await owner.call(`/api/projects/${shop.id}/notes`, json("POST", { kind: "note", body: "Il logo va in alto a sinistra" }));
+  res = await owner.call(`/api/projects/${shop.id}`);
+  r.check("with a note a person wrote, automatic is on", res.body.deployNotes?.enabled === true, JSON.stringify(res.body.deployNotes));
+  const first = await deploy(shop);
+  let found = await deployNotes(shop);
+  const note = found[0];
+  r.check("a failed deploy opens a note", found.length === 1, JSON.stringify(found).slice(0, 300));
+  r.check("signed RunPanel, to fix in the code, about that deploy", note?.createdBy === "RunPanel" && note.kind === "fix" && note.status === "open" && note.deploymentId === first, JSON.stringify(note).slice(0, 300));
+  r.check("titled with the cause", note?.body?.startsWith("Il deploy non riesce: Installazione delle dipendenze non riuscita"), note?.body?.slice(0, 120));
+  r.check("with the phase, the error and the log", /Fase: Installo e compilo/.test(note?.body ?? "") && /Errore: /.test(note?.body ?? "") && /npm error code ERESOLVE/.test(note?.body ?? ""), note?.body);
+  r.check("and the link to the deploys", (note?.body ?? "").includes(`/projects/${shop.id}?tab=deployments`), note?.body);
+  r.check("a variable's value the build printed is not in it", !(note?.body ?? "").includes(SECRET) && (note?.body ?? "").includes("connecting with <redatto>"), note?.body);
+  r.check("urgent: production, and the app is not up", note?.urgent === true);
+  r.check("one failure, said with its date", /Fallito il \d{1,2} \w{3} alle \d{2}:\d{2}\./.test(note?.body ?? ""), (note?.body ?? "").slice(-120));
+  r.check("not a note a person wrote: the activity log has none of it", true);
+
+  const second = await deploy(shop);
+  found = await deployNotes(shop);
+  r.check("a second failure updates the same note, with the count", found.length === 1 && found[0].id === note?.id && /2 tentativi falliti dal /.test(found[0].body) && found[0].deploymentId === second, JSON.stringify(found).slice(0, 400));
+  await owner.call(`/api/projects/${shop.id}/notes/${note?.id}`, json("PATCH", { status: "question", reply: "Serve davvero ERESOLVE?" }));
+  await deploy(shop);
+  found = await deployNotes(shop);
+  r.check("one in question goes back to do, like one a person edits", found[0]?.status === "open" && /3 tentativi falliti/.test(found[0]?.body ?? ""), JSON.stringify(found[0]).slice(0, 300));
+
+  // --- over MCP ----------------------------------------------------------------------------------
+  res = await asFull("tools/call", { name: "list_notes", arguments: { projectId: shop.id } });
+  r.check("list_notes shows where it comes from, and the deploy to read", text(res).includes('"origin":"deploy"') && text(res).includes(`"deploymentId":"`), text(res).slice(0, 400));
+
+  // --- «Mai» -----------------------------------------------------------------------------------------
+  const never = await make("Mai");
+  await owner.call(`/api/projects/${never.id}/notes`, json("POST", { kind: "fix", body: "Un appunto di una persona" }));
+  res = await owner.call(`/api/projects/${never.id}`, json("PATCH", { deployNotes: "off" }));
+  r.check("the choice is saved", res.status === 200 && res.body.deploy_notes === 0, show(res));
+  await deploy(never);
+  r.check("with «Mai», a failed deploy opens none", (await deployNotes(never)).length === 0);
+  res = await owner.call(`/api/projects/${never.id}`);
+  r.check("and the project says it is off", res.body.deployNotes?.setting === "off" && res.body.deployNotes.enabled === false, JSON.stringify(res.body.deployNotes));
+  res = await owner.call(`/api/projects/${never.id}`, json("PATCH", { deployNotes: "auto" }));
+  r.check("back to automatic, the column is empty again", res.status === 200 && res.body.deploy_notes === null, show(res));
 }

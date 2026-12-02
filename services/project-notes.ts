@@ -6,11 +6,13 @@ import {
   isNoteKind,
   isNoteStatus,
   NOTES_PER_PROJECT_MAX,
+  PANEL_AUTHOR,
   PENDING_STATUSES,
   type Note,
   type NoteKind,
   type NoteStatus,
 } from "@/lib/project-notes";
+import { originKind, parseNoteMeta } from "@/lib/deploy-notes";
 import { generateId } from "@/lib/utils";
 
 /**
@@ -45,6 +47,8 @@ function toNote(row: ProjectNotesTable): Note {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     doneAt: row.done_at,
+    origin: originKind(row.origin),
+    deploymentId: parseNoteMeta(row.origin_meta)?.deploymentId ?? null,
   };
 }
 
@@ -91,10 +95,19 @@ export async function getNote(project: ProjectKey, noteId: string): Promise<Note
 
 export type NoteWrite = { ok: true; note: Note } | { ok: false; status: number; error: string };
 
+/** Where a note the panel writes comes from: `origin` and what it knows, both stored with the note. */
+export interface NoteOrigin {
+  /** e.g. `deploy:<project id>` (lib/deploy-notes.ts). */
+  origin: string;
+  /** JSON, or null. */
+  meta?: string | null;
+}
+
 export async function createNote(
   project: ProjectKey,
   input: { kind: NoteKind; body: string; urgent?: boolean },
-  by: string | null
+  by: string | null,
+  from: NoteOrigin | null = null
 ): Promise<NoteWrite> {
   const db = await getDb();
   const owner = notesOwner(project);
@@ -121,9 +134,61 @@ export async function createNote(
     created_at: now,
     updated_at: now,
     done_at: null,
+    origin: from?.origin ?? null,
+    origin_meta: from?.meta ?? null,
   };
   await db.insertInto("project_notes").values(row).execute();
   return { ok: true, note: toNote(row) };
+}
+
+/**
+ * A note the panel writes by itself, signed «RunPanel» and marked with where
+ * it comes from, so it never counts as one a person wrote: a failed deploy
+ * (services/deploy-notes.ts), and whatever else the panel learns that someone
+ * should fix. The one way the panel writes a note; the limit of
+ * `NOTES_PER_PROJECT_MAX` holds for it like for anyone. Not in the activity
+ * log: that records what people do.
+ */
+export function createPanelNote(
+  project: ProjectKey,
+  input: { kind: NoteKind; body: string; urgent?: boolean },
+  from: NoteOrigin
+): Promise<NoteWrite> {
+  return createNote(project, input, PANEL_AUTHOR, from);
+}
+
+/** Whether a person wrote any of the project's notes: what «Automatico» turns on with (lib/deploy-notes.ts). */
+export async function hasHumanNotes(project: ProjectKey): Promise<boolean> {
+  const db = await getDb();
+  const row = await db
+    .selectFrom("project_notes")
+    .select("id")
+    .where("project_id", "=", notesOwner(project))
+    .where("origin", "is", null)
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** The pending note (open, doing, question) of an origin, with what it knows: one at most is ever written. */
+export async function pendingNoteOf(project: ProjectKey, origin: string): Promise<{ note: Note; meta: string | null } | null> {
+  const db = await getDb();
+  const row = await db
+    .selectFrom("project_notes")
+    .selectAll()
+    .where("project_id", "=", notesOwner(project))
+    .where("origin", "=", origin)
+    .where("status", "in", [...PENDING_STATUSES])
+    .orderBy("created_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row ? { note: toNote(row), meta: row.origin_meta } : null;
+}
+
+/** What the origin knows, written again: for a deploy note, the last failure and the count. */
+export async function setNoteMeta(project: ProjectKey, noteId: string, meta: string | null): Promise<void> {
+  const db = await getDb();
+  await db.updateTable("project_notes").set({ origin_meta: meta }).where("id", "=", noteId).where("project_id", "=", notesOwner(project)).execute();
 }
 
 export async function updateNote(
@@ -202,6 +267,9 @@ export async function restoreNotes(projectId: string, notes: readonly unknown[])
         created_at: n.created_at,
         updated_at: typeof n.updated_at === "string" ? n.updated_at : n.created_at,
         done_at: typeof n.done_at === "string" ? n.done_at : null,
+        // A note the panel wrote stays one: it never turns into one a person wrote.
+        origin: typeof n.origin === "string" ? n.origin.slice(0, 200) : null,
+        origin_meta: typeof n.origin_meta === "string" ? n.origin_meta.slice(0, 10_000) : null,
       })
       .execute();
     restored++;

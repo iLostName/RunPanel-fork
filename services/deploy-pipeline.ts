@@ -45,6 +45,7 @@ import { closeGate } from "./access-gate";
 import { injectLinkedServiceEnv } from "./service-injection";
 import { loadProjectEnv } from "./project-env";
 import { checkExpectedVars } from "./env-check";
+import { noteAfterDeploy } from "./deploy-notes";
 import { alignServiceNames } from "./service-rename";
 import { connectionOrigin, maskUrlPassword } from "@/lib/service-env";
 import { composeContext } from "./docker/compose";
@@ -148,7 +149,7 @@ export async function executeDeploy(
 ): Promise<void> {
   try {
     await runDeploy(project, deploymentId, opts);
-    await announce(project, deploymentId);
+    await announce(project, deploymentId, opts.mode ?? "deploy");
   } catch (err) {
     // Only reachable if the store itself is unavailable — runDeploy handles
     // every failure it can still record.
@@ -167,8 +168,14 @@ export async function executeDeploy(
  * cannot disagree about what a finished deploy is.
  *
  * Never throws. A notification that cannot be sent is not a deploy that failed.
+ *
+ * The project's notes hear of it here too (services/deploy-notes.ts): a
+ * failure opens or updates the note for whoever fixes it, the first deploy of
+ * the branch that works closes it — hence `mode`, since a rebuild proves
+ * nothing about the branch. Awaited, so the next deploy of the project, which
+ * waits for this one, finds the note as this one left it.
  */
-async function announce(project: Project, deploymentId: string): Promise<void> {
+async function announce(project: Project, deploymentId: string, mode: "deploy" | "rebuild"): Promise<void> {
   try {
     const db = await getDb();
     const row = await db
@@ -193,6 +200,8 @@ async function announce(project: Project, deploymentId: string): Promise<void> {
     // settings say. Loaded when needed: the previews module reaches the queue,
     // which reaches this file.
     void import("./previews").then((m) => m.previewDeployFinished(project, ok, row.commit_sha)).catch(() => undefined);
+    // Whatever the notification settings say, like the preview's state. Never throws.
+    await noteAfterDeploy(project, deploymentId, mode);
 
     const trigger = (row.trigger_type ?? "manual") as DeployTrigger;
     // A deploy that waited for its CI is news even when somebody asked for it

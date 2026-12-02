@@ -37,10 +37,11 @@ import { plannedSummary } from "@/services/maintenance";
 import { deleteProject } from "@/services/project-delete";
 import { deleteEnvironments, environmentsOf } from "@/services/environments";
 import { githubAccountExists } from "@/services/github-accounts";
-import { notesSummary } from "@/services/project-notes";
+import { hasHumanNotes, notesSummary } from "@/services/project-notes";
 import { normalizeCheckNames, parseCiSettings, parseCiState } from "@/lib/ci-gate";
 import { probeCiAccess } from "@/services/ci-gate";
 import { envCheckColumn, mergeEnvCheck, parseEnvCheck } from "@/lib/env-check";
+import { deployNotesColumn, deployNotesEnabled, deployNotesSetting } from "@/lib/deploy-notes";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -179,11 +180,21 @@ export async function GET(_request: NextRequest, { params }: Params) {
     // How many notes are waiting, for the tab to show a count. The notes
     // themselves are fetched by the tab.
     notes: await notesSummary(project),
+    // Whether a failed deploy opens a note (lib/deploy-notes.ts): the choice,
+    // and what «Automatico» comes to right now.
+    deployNotes: await deployNotesView(project),
     // «Cartella dell'app»: whether the version online has that folder, for the
     // settings to say right after it is saved. Null without a folder set;
     // `found` null with nothing on disk yet.
     app_root: appRootOnDisk(project),
   });
+}
+
+async function deployNotesView(project: ProjectsTable): Promise<{ setting: "auto" | "on" | "off"; enabled: boolean }> {
+  const setting = deployNotesSetting(project.deploy_notes);
+  // A preview never gets one: its pull request shows the state.
+  if (environmentKindOf(project) === "preview") return { setting, enabled: false };
+  return { setting, enabled: deployNotesEnabled(setting, setting === "auto" ? await hasHumanNotes(project) : false) };
 }
 
 function appRootOnDisk(project: ProjectsTable): { root: string; found: boolean | null } | null {
@@ -226,7 +237,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
     }
 
-    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId, ciSettings, envCheck } =
+    const { name, appName, sourceType, sourceUrl, sourceBranch, runtimeType, port, autoDeploy, deployTrigger, builderConfig, presetId, access, folderId, restartCron, githubAccountId, ciSettings, envCheck, deployNotes } =
       parsed.data;
 
     // What code runs, and how, is where `manage` would reach the machine —
@@ -330,6 +341,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (envCheck !== undefined) {
       updates.env_check = envCheckColumn(mergeEnvCheck(parseEnvCheck(project.env_check), envCheck));
     }
+    if (deployNotes !== undefined) updates.deploy_notes = deployNotesColumn(deployNotes);
     if (restartCron !== undefined) {
       // The next occurrence is computed on save, so the page can show it at
       // once and the first tick cannot mistake a fresh schedule for a missed one.

@@ -357,6 +357,8 @@ export const updateProjectSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Whether a failed deploy opens a note (lib/deploy-notes.ts): automatic, always or never. */
+  deployNotes: z.enum(["auto", "on", "off"]).optional(),
 });
 
 /**

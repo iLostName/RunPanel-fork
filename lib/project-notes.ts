@@ -29,6 +29,9 @@ export const NOTE_REPLY_MAX = 10_000;
 /** Per project. A list longer than this is not a list anyone reads. */
 export const NOTES_PER_PROJECT_MAX = 500;
 
+/** Who signs the notes the panel writes by itself (services/project-notes.ts, `createPanelNote`). */
+export const PANEL_AUTHOR = "RunPanel";
+
 export const KIND_TEXT: Record<NoteKind, { label: string; icon: string; forAi: string }> = {
   fix: { label: "Da sistemare", icon: "solar:bug-linear", forAi: "fix: something broken to repair" },
   feature: { label: "Da aggiungere", icon: "solar:add-square-linear", forAi: "feature: something new to build" },
@@ -71,6 +74,13 @@ export interface Note {
   createdAt: string;
   updatedAt: string;
   doneAt: string | null;
+  /**
+   * What wrote it, when the panel did: `deploy` for a failed deploy
+   * (lib/deploy-notes.ts). Null for a note a person wrote.
+   */
+  origin: string | null;
+  /** For a deploy note, the last deploy it is about: what `get_deployment` reads. */
+  deploymentId: string | null;
 }
 
 const STATUS_ORDER: Record<NoteStatus, number> = { question: 0, doing: 1, open: 2, done: 3 };

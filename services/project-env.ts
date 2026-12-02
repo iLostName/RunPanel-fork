@@ -454,6 +454,26 @@ export async function loadProjectEnv(
   };
 }
 
+/**
+ * Every value the project's app can receive, in clear: its variables from
+ * both viewpoints, references expanded, and the passwords of the databases
+ * linked to it. For taking them back out of text that leaves the log
+ * (`redactValues` in lib/redact.ts) — never for a response.
+ */
+export async function knownValues(projectId: string): Promise<string[]> {
+  const snap = await loadSnapshot(projectId);
+  const out = new Set<string>();
+  for (const origin of ["host", "container"] as const) {
+    for (const value of Object.values(resolveFor(snap, origin).env)) out.add(value);
+  }
+  for (const value of [...snap.own, ...snap.attached.flatMap((g) => g.vars)].map((v) => v.value)) out.add(value);
+  for (const service of snap.services.filter((s) => s.project_id === projectId)) {
+    const password = credentialsOf(service)?.password;
+    if (password) out.add(password);
+  }
+  return [...out];
+}
+
 /** The references a value reads, as the docs spell them, for a message. */
 export function refList(refs: readonly RefTarget[]): string {
   return [...new Set(refs.map(refText))].join(", ");

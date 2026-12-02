@@ -87,6 +87,31 @@ export async function run({ base, dataDir }) {
     body: JSON.stringify({ vars: [{ key: "SECRET_TOKEN", value: SECRET }] }),
   });
 
+  // --- a failed deploy opens a note; the first one that works closes it -------
+  //
+  // lib/deploy-notes.ts. Opening one is covered without PM2 by `project-notes`;
+  // closing needs a deploy that works, which needs the app to start.
+  await api.call(`/api/projects/${projectId}/notes`, {
+    method: "POST",
+    body: JSON.stringify({ kind: "note", body: "Un appunto di una persona: gli appunti di RunPanel si accendono da soli" }),
+  });
+  await api.call(`/api/projects/${projectId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      runtimeType: "node",
+      sourceType: "upload",
+      port: PORT,
+      builderConfig: { version: 1, commands: { install: INSTALL_CMD, build: "node -e \"process.exit(3)\"", start: "node server.js" }, healthcheck: { enabled: false } },
+    }),
+  });
+  await api.call(`/api/projects/${projectId}/deploy`, { method: "POST", body: "{}" });
+  await waitForDeploy(api, projectId);
+  await sleep(1500);
+  const deployNote = async () =>
+    ((await api.call(`/api/projects/${projectId}/notes`)).body?.notes ?? []).find((n) => n.origin === "deploy") ?? null;
+  const opened = await deployNote();
+  r.check("a failed deploy opened a note", opened?.status === "open" && opened.createdBy === "RunPanel", JSON.stringify(opened).slice(0, 200));
+
   const patched = await api.call(`/api/projects/${projectId}`, {
     method: "PATCH",
     body: JSON.stringify({
@@ -129,6 +154,14 @@ export async function run({ base, dataDir }) {
     await api.call(`/api/projects/${projectId}`, { method: "DELETE" });
     return r.result();
   }
+
+  await sleep(1500);
+  const closed = await deployNote();
+  r.check(
+    "the first deploy of the branch that works closes it, saying so",
+    closed?.id === opened?.id && closed?.status === "done" && /^Risolto: il deploy .*è riuscito il /.test(closed?.reply ?? "") && closed?.replyBy === "RunPanel",
+    JSON.stringify(closed).slice(0, 300)
+  );
 
   // --- the process is genuinely up ------------------------------------------
   const probe = await fetch(`http://127.0.0.1:${PORT}/healthz`).then((x) => x.json());
