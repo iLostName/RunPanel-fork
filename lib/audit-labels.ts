@@ -208,6 +208,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "notifications.channel.update": "Canale di notifica modificato",
   "notifications.channel.delete": "Canale di notifica eliminato",
   "notifications.channel.test": "Prova di notifica inviata",
+  "notifications.channel.weekly": "Riepilogo settimanale inviato a mano",
   "notifications.bot.enable": "Comandi del bot Telegram accesi",
   "notifications.bot.disable": "Comandi del bot Telegram spenti",
   "mail.settings": "Server di posta configurato",

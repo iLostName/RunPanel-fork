@@ -1,4 +1,5 @@
 import type { Selectable } from "kysely";
+import { nextAfter, parseCron } from "@/lib/cron";
 import { encrypt, tryDecrypt } from "@/lib/crypto";
 import { getDb, nowIso } from "@/lib/db";
 import type { NotificationChannelsTable } from "@/lib/db/schema";
@@ -26,7 +27,9 @@ import {
   type PublicChannel,
 } from "@/lib/notify-channels";
 import type { CreateChannelInput, UpdateChannelInput } from "@/lib/notify-schema";
+import { nextWeeklyAt, parseWeeklyCron, weeklyCron, type WeeklySchedule } from "@/lib/weekly-summary";
 import { isMailReady } from "@/services/mail";
+import { panelTimeZone } from "@/services/tasks/store";
 import { listeningFor } from "@/services/telegram-bot/state";
 
 /**
@@ -61,6 +64,8 @@ export interface ChannelRecord {
   updatedAt: string;
   /** The bot of «Comandi e bottoni» (migration 061): where it reads from, when it was last heard, why not. */
   bot: { offset: number | null; seenAt: string | null; error: string | null };
+  /** The weekly summary (migration 063): its cron line, null when off, and when it is next and was last sent. */
+  weekly: { cron: string | null; nextAt: string | null; lastAt: string | null };
 }
 
 function parseObject(raw: string | null): Record<string, unknown> {
@@ -96,6 +101,7 @@ function fromRow(row: Selectable<NotificationChannelsTable>): ChannelRecord | nu
       seenAt: row.bot_seen_at ?? null,
       error: row.bot_error ?? null,
     },
+    weekly: { cron: row.weekly_cron ?? null, nextAt: row.weekly_next_at ?? null, lastAt: row.weekly_last_at ?? null },
   };
 }
 
@@ -122,7 +128,43 @@ export function toPublic(channel: ChannelRecord): PublicChannel {
     createdAt: channel.createdAt,
     updatedAt: channel.updatedAt,
     ...(channel.kind === "telegram" ? { bot: { listening: listeningFor(channel.id), ...channel.bot } } : {}),
+    weekly: weeklyStatus(channel),
   };
+}
+
+function weeklyStatus(channel: ChannelRecord): PublicChannel["weekly"] {
+  const schedule = parseWeeklyCron(channel.weekly.cron);
+  return schedule ? { ...schedule, nextAt: channel.weekly.nextAt, lastAt: channel.weekly.lastAt } : null;
+}
+
+/**
+ * When a schedule's next summary is due, from now in the panel's zone, and
+ * never closer than six days to the last one sent (lib/weekly-summary.ts).
+ */
+async function plannedWeekly(schedule: WeeklySchedule, lastSentAt: string | null, now = Date.now()): Promise<string | null> {
+  const parsed = parseCron(weeklyCron(schedule));
+  if (!parsed.ok) return null;
+  const zone = await panelTimeZone();
+  const last = lastSentAt ? Date.parse(lastSentAt) : Number.NaN;
+  const next = nextWeeklyAt(now, Number.isFinite(last) ? last : null, (from) => nextAfter(parsed.spec, new Date(from), zone)?.getTime() ?? null);
+  return next === null ? null : new Date(next).toISOString();
+}
+
+/**
+ * The weekly columns an edit writes: none when it leaves the summary as it
+ * is — the scheduler moves `weekly_next_at` by itself, and an edit of the
+ * name must not put back the value it read — and a fresh plan when the day
+ * or the hour changes.
+ */
+async function weeklyChange(
+  current: ChannelRecord["weekly"],
+  wanted: WeeklySchedule | null | undefined
+): Promise<{ weekly_cron: string | null; weekly_next_at: string | null } | null> {
+  if (wanted === undefined) return null;
+  if (wanted === null) return current.cron === null && current.nextAt === null ? null : { weekly_cron: null, weekly_next_at: null };
+  const cron = weeklyCron(wanted);
+  if (cron === current.cron && current.nextAt !== null) return null;
+  return { weekly_cron: cron, weekly_next_at: await plannedWeekly(wanted, current.lastAt) };
 }
 
 export async function listChannels(): Promise<ChannelRecord[]> {
@@ -226,6 +268,7 @@ export async function createChannel(input: CreateChannelInput, extraConfig: Reco
   const db = await getDb();
   const now = nowIso();
   const id = generateId();
+  const weekly = input.weekly ? { weekly_cron: weeklyCron(input.weekly), weekly_next_at: await plannedWeekly(input.weekly, null) } : {};
   await db
     .insertInto("notification_channels")
     .values({
@@ -242,6 +285,7 @@ export async function createChannel(input: CreateChannelInput, extraConfig: Reco
       last_error_at: null,
       created_at: now,
       updated_at: now,
+      ...weekly,
     })
     .execute();
   const created = await getChannel(id);
@@ -310,6 +354,7 @@ export async function updateChannel(current: ChannelRecord, patch: UpdateChannel
     );
   }
 
+  const weekly = await weeklyChange(current.weekly, patch.weekly);
   const db = await getDb();
   await db
     .updateTable("notification_channels")
@@ -321,6 +366,7 @@ export async function updateChannel(current: ChannelRecord, patch: UpdateChannel
       config: JSON.stringify(config),
       secrets: sealSecrets(secrets),
       updated_at: nowIso(),
+      ...(weekly ?? {}),
     })
     .where("id", "=", current.id)
     .execute();

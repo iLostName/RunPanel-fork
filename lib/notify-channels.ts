@@ -276,6 +276,19 @@ export interface PublicChannel {
    * Absent for the other kinds.
    */
   bot?: TelegramBotStatus | null;
+  /** The weekly summary (lib/weekly-summary.ts), null when off. */
+  weekly: WeeklyStatus | null;
+}
+
+/** When a channel's weekly summary goes out: the day (0 is Sunday), the hour and the minute in the panel's zone. */
+export interface WeeklyStatus {
+  weekday: number;
+  hour: number;
+  minute: number;
+  /** When the next one is due, ISO. */
+  nextAt: string | null;
+  /** When the last scheduled one went out. */
+  lastAt: string | null;
 }
 
 export interface TelegramBotStatus {

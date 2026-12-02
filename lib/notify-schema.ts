@@ -83,6 +83,28 @@ const eventsSchema = z
 
 const filterSchema = z.enum(NOTIFY_FILTERS, { message: "Scegli «Tutto» o «Solo i problemi»" });
 
+/** A whole number in a range, refused with one sentence whatever is wrong with it. */
+const wholeIn = (min: number, max: number, message: string) => z.number({ message }).int(message).min(min, message).max(max, message);
+
+/**
+ * The weekly summary (lib/weekly-summary.ts): a day of the week (0 is
+ * Sunday, as in cron), an hour and a minute, in the panel's zone. `null`
+ * switches it off; absent leaves it as it is.
+ */
+export const weeklyScheduleSchema = z
+  .object(
+    {
+      weekday: wholeIn(0, 6, "Il giorno del riepilogo è un numero da 0 (domenica) a 6 (sabato)"),
+      hour: wholeIn(0, 23, "L'ora del riepilogo va da 0 a 23"),
+      minute: wholeIn(0, 59, "I minuti del riepilogo vanno da 0 a 59"),
+    },
+    // Also what a field too many is refused with.
+    { error: "Il riepilogo settimanale è un giorno (weekday, 0–6), un'ora (hour, 0–23) e i minuti (minute, 0–59), nient'altro" }
+  )
+  .strict();
+
+const weeklySchema = weeklyScheduleSchema.nullable();
+
 const recipientSchema = z
   .string()
   .trim()
@@ -184,6 +206,7 @@ const common = {
   enabled: z.boolean().optional(),
   events: eventsSchema,
   filter: filterSchema.optional(),
+  weekly: weeklySchema.optional(),
 };
 
 export const createChannelSchema = z.discriminatedUnion("kind", [
@@ -227,6 +250,7 @@ export function updateChannelSchema(kind: ChannelKind) {
     enabled: z.boolean().optional(),
     events: eventsSchema.optional(),
     filter: filterSchema.optional(),
+    weekly: weeklySchema.optional(),
   };
   switch (kind) {
     case "email":

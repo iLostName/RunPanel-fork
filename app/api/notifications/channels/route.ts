@@ -7,6 +7,7 @@ import { createChannelSchema, firstIssue } from "@/lib/notify-schema";
 import { isMailReady } from "@/services/mail";
 import { countChannels, createChannel, listChannels, toPublic } from "@/services/notify/channels";
 import { getMe } from "@/services/notify/telegram";
+import { panelTimeZone } from "@/services/tasks/store";
 import { reloadTelegramBot } from "@/services/telegram-bot";
 import { commandsConfig } from "@/services/telegram-bot/settings";
 
@@ -30,6 +31,9 @@ export async function GET() {
       channels: channels.map(toPublic),
       mailReady: await isMailReady(),
       max: MAX_CHANNELS,
+      // The zone a weekly summary's day and hour are read in, for the dialog
+      // to say «Prossimo invio» while they are being chosen.
+      timeZone: await panelTimeZone(),
       // The events a channel can ask for, so an API client does not have to
       // guess the keys: the same list the settings screen draws.
       catalog: NOTIFY_GROUPS.map((group) => ({
