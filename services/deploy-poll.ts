@@ -5,7 +5,7 @@ import { githubTokenForProject } from "@/services/github-accounts";
 import { getSetting } from "@/lib/settings";
 import { DEFAULT_POLL_INTERVAL, POLL_INTERVAL_SETTING } from "@/lib/polling";
 import { parsePreviewSettings } from "@/lib/previews";
-import { enqueueDeploy } from "./deploy-queue";
+import { autoDeploy } from "./auto-deploy";
 import { isPanelClosing } from "./project-lock";
 
 /**
@@ -292,12 +292,9 @@ async function checkProject(
   const short = head.sha!.slice(0, 7);
   console.log(`[poll] ${project.slug}: nuovo commit ${short} su ${project.source_branch}`);
 
-  await enqueueDeploy(project.id, {
-    mode: "deploy",
-    trigger: "poll",
-    commitSha: head.sha,
-    commitMessage: null,
-  });
+  // The one way in for automatic deploys: it waits for the CI first when the
+  // project asks it to, and is the queue otherwise.
+  await autoDeploy({ project, trigger: "poll", commitSha: head.sha, commitMessage: null });
 
   return "deployed";
 }

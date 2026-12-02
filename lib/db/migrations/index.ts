@@ -49,6 +49,7 @@ import * as previews from "./054-previews";
 import * as maintenance from "./055-maintenance";
 import * as githubAccounts from "./056-github-accounts";
 import * as projectNotes from "./057-project-notes";
+import * as ciGate from "./066-ci-gate";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -108,6 +109,7 @@ export const migrations: Record<string, Migration> = {
   "055-maintenance": maintenance,
   "056-github-accounts": githubAccounts,
   "057-project-notes": projectNotes,
+  "066-ci-gate": ciGate,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {

@@ -34,6 +34,10 @@ export interface GithubRequestInit {
  * served from a cache, and the lists this panel reads (repositories, branches,
  * hooks) change on a human timescale — it re-reads them on each visit and does
  * not want a copy from an earlier one.
+ *
+ * An empty `token` asks without one, which GitHub answers for a public
+ * repository: the one caller that does is the comparison of two commits for
+ * the watched folders (services/auto-deploy.ts), with no account connected.
  */
 export function githubRequest(
   path: string,
@@ -45,7 +49,7 @@ export function githubRequest(
   return fetch(`${apiBase()}${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "RunPanel",
@@ -131,4 +135,16 @@ export interface GitHubPushPayload {
   /** A `pull_request` delivery: what happened, and the pull request, read by `parsePullRequest` (lib/previews.ts). */
   action?: string;
   pull_request?: unknown;
+  /**
+   * A push: where the branch was, whether it was forced, and the commits
+   * with the files each added, modified and removed — what the watched
+   * folders are matched against (lib/watch-paths.ts), read as `unknown`.
+   */
+  before?: unknown;
+  forced?: unknown;
+  commits?: unknown;
+  /** A `check_suite` delivery: only its commit is read (services/ci-gate.ts). */
+  check_suite?: { head_sha?: unknown } | null;
+  /** A `status` delivery: its commit. */
+  sha?: unknown;
 }

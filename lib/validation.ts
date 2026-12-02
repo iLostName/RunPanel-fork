@@ -330,6 +330,18 @@ export const updateProjectSchema = z.object({
    * Existence is checked in the route, where the store is.
    */
   githubAccountId: z.string().regex(/^[1-9][0-9]{0,19}$/, "Account GitHub non valido").nullable().optional(),
+  /**
+   * «Aspetta la CI» (lib/ci-gate.ts): an automatic deploy starts only when
+   * GitHub's checks on the commit are green. Fields left out keep their value.
+   */
+  ciSettings: z
+    .object({
+      enabled: z.boolean().optional(),
+      timeoutMin: z.number().int().min(5, "Almeno 5 minuti").max(360, "Al massimo 360 minuti").optional(),
+      checks: z.array(z.string().max(200, "Nomi di al massimo 200 caratteri")).max(50, "Al massimo 50 controlli").optional(),
+      previews: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 /**
@@ -784,6 +796,11 @@ export const repoPathSchema = z.object({
 export const deployRequestSchema = z.object({
   mode: z.enum(["deploy", "rebuild"]).optional(),
   commitSha: commitShaSchema.optional(),
+  /**
+   * «Deploy quando la CI è verde»: the head of the branch (or the commit asked
+   * for) waits for its checks like a push does, and deploys when they pass.
+   */
+  waitForCi: z.boolean().optional(),
 });
 
 /**

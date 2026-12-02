@@ -12,6 +12,8 @@ import {
   type HookInfo,
 } from "./github-hooks";
 import { pollIntervalLabel, pollIntervalSeconds } from "./deploy-poll";
+import { parseCiSettings, type CiSettings } from "@/lib/ci-gate";
+import { probeCiAccess, type CiAccess } from "./ci-gate";
 
 /**
  * One place that knows whether a project's webhook works.
@@ -60,6 +62,11 @@ export interface WebhookStatus {
   deliveries: PanelDelivery[];
   githubDeliveries: HookDelivery[];
   checks: Check[];
+  /**
+   * «Aspetta la CI» (lib/ci-gate.ts): the settings, and whether the token can
+   * read the checks of the repository — asked of GitHub only while it is on.
+   */
+  ci: { settings: CiSettings; access: CiAccess | null };
 }
 
 const RECENT = 10;
@@ -123,7 +130,12 @@ export async function webhookStatus(
     deliveries: await panelDeliveries(project.id),
     githubDeliveries: [],
     checks: [],
+    ci: { settings: parseCiSettings(project.ci_settings), access: null },
   };
+
+  if (status.ci.settings.enabled && project.source_type === "github") {
+    status.ci.access = await probeCiAccess(project);
+  }
 
   // Ask GitHub about the hook only when a hook is what carries the deploys.
   // Under polling there is nothing on GitHub to be right or wrong.
@@ -228,6 +240,31 @@ function buildChecks(project: ProjectsTable, status: WebhookStatus): Check[] {
           href: "/github",
         }
   );
+
+  /*
+    Whether the CI can be read, when the deploys wait for it: a token that
+    cannot read it makes every push end «Saltato», so it is said here, with
+    the permission that fixes it, before anyone pushes.
+  */
+  const ciAccess = status.ci.access;
+  if (status.ci.settings.enabled && ciAccess) {
+    checks.push(
+      ciAccess.ok
+        ? {
+            id: "ci",
+            title: `Il token legge la CI di ${ciAccess.repo}`,
+            tone: "ok",
+            detail: "Controlli e stati dei commit si leggono: un push aspetta che siano verdi.",
+          }
+        : {
+            id: "ci",
+            title: ciAccess.reason === "unreachable" ? "CI non verificata" : "Il token non legge la CI",
+            tone: ciAccess.reason === "unreachable" ? "warn" : "danger",
+            detail: ciAccess.message,
+            href: "/github",
+          }
+    );
+  }
 
   /*
     Polling stops here.
@@ -360,6 +397,11 @@ function buildChecks(project: ProjectsTable, status: WebhookStatus): Check[] {
     if (!status.hook.active) problems.push("è disattivato");
     if (status.hook.contentType !== "json") problems.push(`invia ${status.hook.contentType}`);
     if (!status.hook.events.includes("push")) problems.push("non ascolta l'evento push");
+    // Only a delay without them — the waiter reads GitHub anyway — so said
+    // among the things to realign, never as a failure.
+    if (status.ci.settings.enabled && !status.hook.events.includes("check_suite") && !status.hook.events.includes("*")) {
+      problems.push("non avvisa quando la CI finisce");
+    }
 
     checks.push(
       problems.length
@@ -378,7 +420,9 @@ function buildChecks(project: ProjectsTable, status: WebhookStatus): Check[] {
             id: "hook",
             title: "Webhook attivo su GitHub",
             tone: "ok",
-            detail: "Content type JSON, solo evento push.",
+            detail: status.ci.settings.enabled
+              ? "Content type JSON: push, e i controlli della CI quando finiscono."
+              : "Content type JSON, solo evento push.",
             fix: {
               label: "Invia ping",
               endpoint: `/api/projects/${project.id}/webhook`,

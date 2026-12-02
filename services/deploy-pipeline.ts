@@ -83,6 +83,12 @@ interface DeployOptions {
   mode?: "deploy" | "rebuild";
   /** Aborted when the operator stops the deploy. */
   signal?: AbortSignal;
+  /**
+   * Build this commit rather than the head of the branch, without holding the
+   * project at it: a push whose CI went green (services/ci-gate.ts). A pin
+   * still wins — it is the operator's explicit choice.
+   */
+  exactCommit?: string;
 }
 
 const CANCELLED_MESSAGE = "Deploy interrotto dall'operatore";
@@ -160,6 +166,7 @@ async function announce(project: Project, deploymentId: string): Promise<void> {
         "started_at",
         "finished_at",
         "error_message",
+        "ci_state",
       ])
       .where("id", "=", deploymentId)
       .executeTakeFirst();
@@ -173,7 +180,9 @@ async function announce(project: Project, deploymentId: string): Promise<void> {
     void import("./previews").then((m) => m.previewDeployFinished(project, ok, row.commit_sha)).catch(() => undefined);
 
     const trigger = (row.trigger_type ?? "manual") as DeployTrigger;
-    if (!shouldAnnounceDeploy(trigger, ok)) return;
+    // A deploy that waited for its CI is news even when somebody asked for it
+    // by hand: they asked and went away (services/ci-gate.ts).
+    if (!shouldAnnounceDeploy(trigger, ok, row.ci_state !== null)) return;
 
     const started = Date.parse(row.started_at ?? "");
     const finished = Date.parse(row.finished_at ?? "");
@@ -444,6 +453,23 @@ async function runDeploy(
           project.slug,
           project.source_branch,
           project.pinned_sha,
+          { repoUrl: project.source_url, onLog: appendLog, accountId: project.github_account_id }
+        );
+        commitSha = commit.sha;
+        await updateDeployment({ commit_sha: commit.sha, commit_message: commit.message });
+        appendLog(`Commit: ${commit.sha.slice(0, 7)} - ${commit.message}`);
+      } else if (opts.exactCommit) {
+        /*
+          The commit whose CI went green, not the head of the branch: the
+          branch may have moved on while the checks ran, and what goes online
+          has to be what was tested. The same checkout a pin uses, without
+          the pin — the next push deploys as usual.
+        */
+        appendLog(`Fetching commit ${opts.exactCommit.slice(0, 7)} from ${project.source_branch}...`);
+        const commit = await gitCheckoutCommit(
+          project.slug,
+          project.source_branch,
+          opts.exactCommit,
           { repoUrl: project.source_url, onLog: appendLog, accountId: project.github_account_id }
         );
         commitSha = commit.sha;

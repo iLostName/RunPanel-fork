@@ -23,6 +23,7 @@ export type KnownStatus =
   | "partial"
   | "canceled"
   | "skipped"
+  | "waiting"
   | "uploading"
   | "unreachable";
 
@@ -52,7 +53,12 @@ const STATUS_META: Record<KnownStatus, StatusMeta> = {
   // but it must not read as a clean night either.
   partial: { tone: "warning", label: "Parziale" },
   canceled: { tone: "neutral", label: "Annullato" },
+  // A push that was not deployed: a red CI, a CI that never finished, or no
+  // watched folder touched (lib/ci-gate.ts, lib/watch-paths.ts).
   skipped: { tone: "neutral", label: "Saltato" },
+  // A push waiting for its CI to be green before its deploy starts. The app
+  // online is untouched meanwhile.
+  waiting: { tone: "warning", label: "In attesa della CI", active: true },
   // A copy of a backup on its way to one of the destinations.
   uploading: { tone: "warning", label: "Copia in corso", active: true },
   // Not a state of the project: the server holding it did not answer, so this

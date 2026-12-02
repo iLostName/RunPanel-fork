@@ -39,6 +39,8 @@ export async function GET() {
         eb.fn.count("id").as("deploy_count"),
         eb.fn.max("started_at").as("last_deploy_at"),
       ])
+      // A push waiting for its CI or skipped is not a deploy (lib/ci-gate.ts).
+      .where("status", "not in", ["waiting", "skipped"])
       .groupBy("project_id")
       .execute();
 

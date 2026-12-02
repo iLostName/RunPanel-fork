@@ -19,6 +19,8 @@ import {
   type PullRequest,
 } from "@/lib/previews";
 import { cancelDeploy, enqueueDeploy } from "./deploy-queue";
+import { parseCiSettings } from "@/lib/ci-gate";
+import { startCiWait } from "./ci-gate";
 import { giveAddress } from "./environments";
 import { processManager } from "./process-manager";
 import { insertProjectCopy } from "./project-copy";
@@ -164,7 +166,7 @@ async function runningPreviews(productionId: string, except: string) {
 }
 
 export type DeployPreviewOutcome =
-  | { ok: true; deploymentId: string | null; queued: boolean; stopped: number[]; created: boolean }
+  | { ok: true; deploymentId: string | null; queued: boolean; stopped: number[]; created: boolean; waiting?: boolean }
   | { ok: false; status: number; error: string };
 
 /**
@@ -203,6 +205,21 @@ export async function deployPreview(
     .set({ state: "active", stopped_reason: null, last_activity_at: now, updated_at: now })
     .where("id", "=", record.id)
     .execute();
+
+  /*
+    «Anche per le anteprime» (lib/ci-gate.ts): a push to the pull request
+    waits for its CI like a push to production does, on the preview's own
+    row. An approval or a redeploy pressed in the panel goes at once, as any
+    deploy by hand. The commit status says why it has not started yet.
+  */
+  const ci = parseCiSettings(production.ci_settings);
+  if (ci.enabled && ci.previews && trigger !== "manual") {
+    const fresh = await db.selectFrom("projects").selectAll().where("id", "=", project.id).executeTakeFirst();
+    if (!fresh) return { ok: false, status: 404, error: "L'anteprima non esiste più." };
+    const deploymentId = await startCiWait({ project: fresh, trigger, commitSha: sha, commitMessage: null, timeoutMin: ci.timeoutMin });
+    if (settings.commitStatus) void writeCommitStatus(production, record.id, sha, "pending", "In attesa della CI");
+    return { ok: true, deploymentId, queued: false, stopped, created, waiting: true };
+  }
 
   const result = await enqueueDeploy(project.id, { mode: "deploy", trigger, commitSha: sha, commitMessage: null });
   if (result.status === "not-found") return { ok: false, status: 404, error: "L'anteprima non esiste più." };
@@ -268,8 +285,14 @@ export async function handlePullRequest(
       if (!outcome.ok) return { status: "ignored", message: `Preview not deployed: ${outcome.error}`, summary: { ...summary, reason: outcome.error }, deploymentId: null };
       return {
         status: "accepted",
-        message: outcome.created ? "Preview created" : "Preview redeployed",
-        summary: { ...summary, created: outcome.created, queued: outcome.queued, stopped: outcome.stopped },
+        message: outcome.waiting
+          ? outcome.created
+            ? "Preview created, waiting for CI"
+            : "Preview waiting for CI"
+          : outcome.created
+            ? "Preview created"
+            : "Preview redeployed",
+        summary: { ...summary, created: outcome.created, queued: outcome.queued, stopped: outcome.stopped, ...(outcome.waiting ? { waiting: "ci" } : {}) },
         deploymentId: outcome.deploymentId,
       };
     }
@@ -514,7 +537,9 @@ export async function writeCommitStatus(
   production: ProjectsTable,
   recordId: string,
   sha: string,
-  state: "pending" | "success" | "failure"
+  state: "pending" | "success" | "failure",
+  /** Instead of the sentence of the state: «In attesa della CI». */
+  note?: string
 ): Promise<void> {
   try {
     const db = await getDb();
@@ -531,7 +556,8 @@ export async function writeCommitStatus(
           .executeTakeFirst()
       : undefined;
     const description =
-      state === "pending" ? "Anteprima in preparazione" : state === "success" ? "Anteprima online" : "Il deploy dell'anteprima non è riuscito";
+      note ??
+      (state === "pending" ? "Anteprima in preparazione" : state === "success" ? "Anteprima online" : "Il deploy dell'anteprima non è riuscito");
     const res = await githubRequest(`/repos/${slug.full}/statuses/${sha}`, token, {
       method: "POST",
       body: {

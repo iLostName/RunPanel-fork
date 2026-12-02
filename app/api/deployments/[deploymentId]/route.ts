@@ -3,6 +3,7 @@ import { isDenied, requireProject, requireUser } from "@/lib/auth-guard";
 import { getDb } from "@/lib/db";
 import { readBuildLog } from "@/services/build-logs";
 import { explainDeployError } from "@/lib/deploy-explain";
+import { parseCiState } from "@/lib/ci-gate";
 
 type Params = { params: Promise<{ deploymentId: string }> };
 
@@ -36,6 +37,8 @@ export async function GET(request: NextRequest, { params }: Params) {
   return NextResponse.json(
     {
       ...deployment,
+      // A push waiting for its CI, or skipped by it: what GitHub said (lib/ci-gate.ts).
+      ci_state: parseCiState(deployment.ci_state),
       build_log: buildLog,
       // The cause in words, with a code per known cause, for whoever reads the
       // API rather than the page: lib/deploy-explain.ts, as the page uses it.

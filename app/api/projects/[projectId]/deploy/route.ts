@@ -4,7 +4,9 @@ import { withAudit } from "@/lib/audit";
 import { getDb, nowIso } from "@/lib/db";
 import { deployRequestSchema } from "@/lib/validation";
 import { enqueueDeploy } from "@/services/deploy-queue";
-import { PANEL_CLOSING_MESSAGE } from "@/services/project-lock";
+import { isPanelClosing, PANEL_CLOSING_MESSAGE } from "@/services/project-lock";
+import { branchHead, startCiWait } from "@/services/ci-gate";
+import { parseCiSettings } from "@/lib/ci-gate";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -30,6 +32,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const mode = parsed.data.mode ?? "deploy";
     const commitSha = parsed.data.commitSha ?? null;
+    const waitForCi = parsed.data.waitForCi === true;
 
     // Refused rather than ignored: a re-build never touches git, so honouring the
     // commit would mean rebuilding whatever is already checked out while the
@@ -39,6 +42,23 @@ export async function POST(request: NextRequest, { params }: Params) {
         { error: "Il re-build ricostruisce i file già sul disco: per cambiare commit serve un deploy." },
         { status: 400 }
       );
+    }
+    if (mode === "rebuild" && waitForCi) {
+      return NextResponse.json(
+        { error: "Il re-build non porta online un commit nuovo: non c'è una CI da aspettare." },
+        { status: 400 }
+      );
+    }
+    if (waitForCi) {
+      const db = await getDb();
+      const project = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
+      if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
+      if (project.source_type !== "github" || !project.source_url) {
+        return NextResponse.json(
+          { error: "Questo progetto non parte da un repository GitHub: non c'è una CI da aspettare." },
+          { status: 400 }
+        );
+      }
     }
 
     if (commitSha) {
@@ -76,6 +96,36 @@ export async function POST(request: NextRequest, { params }: Params) {
         .set({ pinned_sha: commitSha, pinned_at: nowIso(), updated_at: nowIso() })
         .where("id", "=", projectId)
         .execute();
+    }
+
+    /*
+      «Deploy quando la CI è verde»: the commit — the one asked for, the one
+      the project is held at, or the head of the branch now — waits for its
+      checks the way a push does (services/ci-gate.ts), and deploys when they
+      pass. Its outcome is announced even though it was asked by hand.
+    */
+    if (waitForCi) {
+      if (isPanelClosing()) return NextResponse.json({ error: PANEL_CLOSING_MESSAGE }, { status: 503 });
+      const db = await getDb();
+      const project = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
+      if (!project) return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
+      let sha = project.pinned_sha;
+      if (!sha) {
+        const head = await branchHead(project);
+        if ("error" in head) return NextResponse.json({ error: head.error }, { status: 409 });
+        sha = head.sha;
+      }
+      const deploymentId = await startCiWait({
+        project,
+        trigger: "manual",
+        commitSha: sha,
+        commitMessage: null,
+        timeoutMin: parseCiSettings(project.ci_settings).timeoutMin,
+      });
+      return NextResponse.json(
+        { deploymentId, status: "waiting", mode, message: `Il deploy di ${sha.slice(0, 7)} parte quando la CI è verde` },
+        { status: 202 }
+      );
     }
 
     const result = await enqueueDeploy(projectId, {

@@ -13,7 +13,10 @@ import { generateId } from "@/lib/utils";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { readBodyCapped } from "@/lib/read-body";
 import { verifyWebhookSignature } from "@/services/git-manager";
-import { enqueueDeploy } from "@/services/deploy-queue";
+import { autoDeploy } from "@/services/auto-deploy";
+import { spurCiWait } from "@/services/ci-gate";
+import { isCommitSha } from "@/lib/git-ref";
+import { parseCiSettings } from "@/lib/ci-gate";
 import type { GitHubPushPayload } from "@/lib/github";
 import { parsePullRequest } from "@/lib/previews";
 import { handlePullRequest } from "@/services/previews";
@@ -154,6 +157,24 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ message: outcome.message });
   }
 
+  /*
+    A check suite finished, or a commit status changed: a nudge for a push
+    waiting for its CI (services/ci-gate.ts), which reads GitHub again now
+    instead of at its next turn. What the delivery says is not trusted for
+    the decision — the API is read. The hook asks for these only while the
+    project waits for its CI, and a delivery about a commit nothing waits for
+    is not recorded: a busy repository sends one per suite and per status,
+    and they would push the pushes out of the history.
+  */
+  if ((event === "check_suite" || event === "status") && parseCiSettings(project.ci_settings).enabled) {
+    const raw = event === "status" ? payload.sha : payload.check_suite?.head_sha;
+    const sha = typeof raw === "string" ? raw.toLowerCase() : "";
+    const waiting = isCommitSha(sha) ? await spurCiWait(project, sha) : 0;
+    if (waiting === 0) return NextResponse.json({ message: "Event ignored" });
+    await recordDelivery("accepted", { event, commit: sha.slice(0, 7), reason: "CI checked again" });
+    return NextResponse.json({ message: "CI checked again" });
+  }
+
   if (event !== "push") {
     await recordDelivery("ignored", { event, reason: "not a push event" });
     return NextResponse.json({ message: "Event ignored" });
@@ -203,9 +224,10 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   // Queued rather than refused. Rejecting a push that arrives during a deploy
   // silently drops it — someone pushes a fix while a build is running and
-  // nothing ever picks it up.
-  const result = await enqueueDeploy(projectId, {
-    mode: "deploy",
+  // nothing ever picks it up. Through the one way in for automatic deploys,
+  // which waits for the CI first when the project asks it to.
+  const result = await autoDeploy({
+    project,
     trigger: "webhook",
     commitSha: payload.head_commit?.id ?? null,
     commitMessage: payload.head_commit?.message ?? null,
@@ -231,6 +253,11 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (result.status === "queued") {
     await recordDelivery("accepted", { ...summary, queued: true });
     return NextResponse.json({ message: "Deploy queued behind the running one" });
+  }
+
+  if (result.status === "waiting") {
+    await recordDelivery("accepted", { ...summary, waiting: "ci" }, result.deploymentId);
+    return NextResponse.json({ message: "Waiting for CI before deploying", deploymentId: result.deploymentId });
   }
 
   await recordDelivery("accepted", summary, result.deploymentId ?? null);
