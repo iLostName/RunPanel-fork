@@ -125,6 +125,17 @@ async function pending(projectId: string): Promise<WakeOutcome> {
 }
 
 export async function GET(request: NextRequest) {
+  try {
+    return await answer(request);
+  } catch (err) {
+    // The store not answering, say: what nginx would have said, so the
+    // visitor gets the maintenance page rather than the panel's error.
+    console.error("[sleep] Wake request failed:", err instanceof Error ? err.message : err);
+    return notAnswering();
+  }
+}
+
+async function answer(request: NextRequest): Promise<Response> {
   const projectId = await projectForWakeToken(request.headers.get(WAKE_HEADER) ?? "");
   if (!projectId) return notFound();
   const db = await getDb();

@@ -126,6 +126,14 @@ export async function run({ base, dataDir, repoRoot }) {
   r.check("it has a wake token nginx can carry", /^[A-Za-z0-9_-]{22,64}$/.test(token), String(token));
   r.check("and the token never leaves the panel", !JSON.stringify((await sleepApi()).body).includes(token) && !JSON.stringify((await owner.call(`/api/projects/${projectId}`)).body).includes(token));
 
+  res = await owner.call(`/api/projects/${projectId}/duplicate`, json("POST", { name: "Negozio copia" }));
+  const copyId = res.body?.id;
+  r.check("the project is duplicated", res.status === 201 && typeof copyId === "string", show(res));
+  res = await owner.call(`/api/projects/${copyId}/sleep`);
+  const copyRow = await store.db.selectFrom("project_sleep").select("project_id").where("project_id", "=", copyId ?? "").executeTakeFirst();
+  r.check("a copy does not inherit the sleep, nor its token", res.status === 200 && res.body.settings?.enabled === false && !copyRow, show(res));
+  await owner.call(`/api/projects/${copyId}`, { method: "DELETE" });
+
   // --- the wake route, as nginx calls it ---------------------------------------------------------------
   let woken = await wake(base, "x".repeat(32));
   r.check("a token nobody has: 404", woken.status === 404 && woken.text.trim() === "Not found", `${woken.status} ${woken.text.slice(0, 80)}`);
