@@ -180,7 +180,7 @@ export async function run({ repoRoot }) {
     r.check("compose matches real names, not a prefix", !compose.includes("startsWith"));
     r.check("the monitor asks once for everything", source("app", "api", "monitor", "route.ts").includes("dockerSnapshot"));
     r.check("the pm2 log is read from its tail", source("services", "process-drivers", "pm2-driver.ts").includes("tailLogLines"));
-    r.check("restoring on another service checks the login", source("services", "backup", "restore.ts").includes("canSignIn(target, engine)"));
+    r.check("restoring on another service checks the login", source("services", "backup", "restore.ts").includes("canSignIn(target, service.type)"));
     r.check("the restart policy is only set on our own container", /assertOwnAppContainer[\s\S]{0,120}setRestartPolicy\(/.test(source("app", "api", "autostart", "fix", "route.ts")));
   }
 

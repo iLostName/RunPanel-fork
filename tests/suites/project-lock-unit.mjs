@@ -104,7 +104,9 @@ export async function run({ repoRoot }) {
   r.check("waking takes the lock and restarts under it", sleeping.includes('tryLock(projectId, "wake")') && sleeping.includes("restartFromLastDeployment(projectId, { underLock: true })"));
   r.check("a wake does not ignore a failed restart", sleeping.includes('if ("error" in restarted)'));
 
-  const control = source("app", "api", "projects", "[projectId]", "control", "route.ts");
+  // The control route hands its actions to services/project-actions.ts (the bot and
+  // the push buttons share them): the stop lives there.
+  const control = source("services", "project-actions.ts");
   r.check("a stop cancels the running deploy", control.includes("cancelDeploy(projectId)"));
   r.check("and only then takes the project", control.indexOf("cancelDeploy(projectId)") < control.indexOf("await stopApp()"));
 
