@@ -76,6 +76,11 @@ The **GitHub** page connects several accounts (personal, work, an organisation's
 - The last 50 versions are kept, encrypted. **Svuota la cronologia** (empty the history) also removes from there a secret you deleted from the variables.
 - Nothing to do after the update: on the first change the panel also records the variables as they were. See [Variables history](deploy.md#variables-history).
 
+## Missing variables and failed deploys
+
+- **Missing variables, new**: when the repository has a `.env.example`, the deploy log says which of its variables the app does not receive, and the Variables tab lists them with **Aggiungi** (add) and **Ignora** (ignore); the tab's name carries the count, "Variabili · 2 mancanti". **Blocca il deploy se mancano** (stop the deploy when they are missing), off by default, stops the deploy before the build, with the app online untouched. A `runpanel.json` can add names with `variables.required` and spare others with `variables.optional`. Only names are ever read: the file's values are never stored or shown. The new project wizard offers the file's names empty, to fill in. See [Missing variables](deploy.md#missing-variables).
+- **A note for every failed deploy, new**: a deploy that fails opens a note signed RunPanel in the Appunti tab, with the cause, the phase, the commit, the error and the last lines of the log with every variable's value taken out — what an AI assistant needs to fix it. New failures update the same note, the first deploy of the branch that works closes it. Causes fixed in the panel (a missing variable, the repository's access, the branch, memory) open a «Nota» so the assistant leaves the code alone. **Automatico** by default: only for projects that already have a note a person wrote; **Sempre** or **Mai** in the Appunti tab. See [When a deploy fails](mcp.md#when-a-deploy-fails).
+
 ## The database page
 
 The same header as the project page and tabs Panoramica, Connessione, Console, **Dati** (data), Database interni, Backup, Impostazioni. **Dati** shows tables and rows (PostgreSQL, MySQL), keys (Redis) and documents (MongoDB), and runs queries: always read-only, with a row and a time limit, and every read goes to the activity log. On creation the panel proposes the name and a free port. The Nginx, Apache and Caddy cards, which did nothing, are gone.

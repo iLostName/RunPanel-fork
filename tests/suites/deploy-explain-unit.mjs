@@ -21,6 +21,11 @@ export async function run({ repoRoot }) {
   const unresolved = explainDeployError("Variabile non risolta — La variabile SMTP_HOST usa ${{ shared.smtp.HOST }}, ma il gruppo «smtp» non esiste su questo server.");
   r.check("a variable that does not resolve points at the Variables tab", unresolved.code === "env-unresolved" && unresolved.fixes[0] === "env");
   r.check("so do several", code("3 variabili non risolte — La variabile A usa ${{ db.x.url }}, ma … Le altre sono nel log.") === "env-unresolved");
+  // «Blocca il deploy se mancano» (lib/env-check.ts, `missingMessage`).
+  const missing = explainDeployError("Mancano 2 variabili richieste da .env.example — STRIPE_SECRET_KEY, SMTP_URL");
+  r.check("variables the code expects and the app lacks point at the Variables tab", missing.code === "env-missing" && missing.title === "Mancano delle variabili" && missing.fixes[0] === "env", JSON.stringify(missing));
+  r.check("one of them too", code("Manca 1 variabile richiesta da apps/web/.env.example e runpanel.json — STRIPE_SECRET_KEY") === "env-missing");
+  r.check("the check's section reads as getting the code", deployPhase("=== Deploy started ===\n\n--- Variabili attese ---\n.env.example: 2 variabili") === "source");
   const branch = explainDeployError('Il branch "develop" non esiste sul remote.');
   r.check("missing branch names it", branch.code === "branch-missing" && branch.title.includes("develop"));
   r.check("private repo without access, from the log", code("Build failed", "Cloning…\nremote: Repository not found.\nfatal: Authentication failed for 'https://github.com/x/y.git/'") === "repo-access");

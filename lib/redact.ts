@@ -11,6 +11,10 @@
  * *persisted or displayed*, not per log line. `appendLog` carries thousands of
  * build lines per deploy and does not need a regex on each of them.
  *
+ * `redactValues`, below, does the same for the values a caller knows — a
+ * project's variables — in text that leaves the log: the note a failed deploy
+ * opens (services/deploy-notes.ts), and whatever else copies an app's output.
+ *
  * No imports, so the unit suite can hold it against the real strings git emits.
  */
 
@@ -52,4 +56,49 @@ export function redactGitSecrets(text: string): string {
   let out = text;
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement);
   return out;
+}
+
+/** Shorter values are left in: `true`, `admin`, a region would turn every line into `<redatto>` and hide nothing. */
+export const REDACT_MIN_LENGTH = 8;
+
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+
+/** A value as it appears inside a URL; "" when it cannot be encoded (a lone surrogate). */
+function inUrl(value: string): string {
+  try {
+    return encodeURIComponent(value);
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Text that came out of an app — a deploy's log, an error it reported, a
+ * reply to a command — with the values the panel knows taken out, before it
+ * is copied somewhere that outlives it: a note an assistant reads, a chat, an
+ * export. `values` are whatever the caller knows to be secret: a project's
+ * variables as the app receives them, a database's password.
+ *
+ * Every value of at least `REDACT_MIN_LENGTH` characters that is not only
+ * digits becomes `<redatto>`, the longest first, so one that contains another
+ * goes whole — also in the form it takes inside a URL. Then
+ * `redactGitSecrets`, and every private key block, even one cut off by the end
+ * of the text.
+ *
+ * Plain string replacement, no pattern built from a value. A value shorter
+ * than the minimum or made only of digits stays: a port, a count, `true`.
+ */
+export function redactValues(text: string, values: Iterable<string>): string {
+  const known = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    for (const form of [value, value.trim(), inUrl(value.trim())]) {
+      if (form.length >= REDACT_MIN_LENGTH && !/^\d+$/.test(form)) known.add(form);
+    }
+  }
+  let out = text;
+  for (const value of [...known].sort((a, b) => b.length - a.length)) {
+    if (out.includes(value)) out = out.split(value).join("<redatto>");
+  }
+  return redactGitSecrets(out).replace(PRIVATE_KEY_BLOCK, "<redatto>");
 }

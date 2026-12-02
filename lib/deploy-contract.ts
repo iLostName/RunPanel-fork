@@ -16,6 +16,12 @@ import { z } from "zod";
  */
 
 const shellCommand = z.string().max(4000);
+/**
+ * A variable's name. Loose on purpose: a name that is not one is skipped where
+ * it is used (lib/env-check.ts), because a contract that fails the schema loses
+ * the whole `runpanel.json`, commands included, over one typo.
+ */
+const envName = z.string().max(200);
 
 export const restartPolicies = ["no", "on-failure", "unless-stopped", "always"] as const;
 export const networkModes = ["project", "bridge", "host"] as const;
@@ -195,6 +201,20 @@ export const deployContractSchema = z.object({
       watch: z.array(z.string().max(200, "Regole di al massimo 200 caratteri")).max(50, "Al massimo 50 regole").default([]),
     })
     .default({ watch: [] }),
+
+  /**
+   * «Variabili mancanti» (lib/env-check.ts): the names the app needs, over
+   * what the repository's `.env.example` lists. `required` adds names;
+   * `optional` takes names out of what can block a deploy. Names only —
+   * a value never belongs here. A `runpanel.json` may set it: it describes
+   * the code, not the host.
+   */
+  variables: z
+    .object({
+      required: z.array(envName).max(500, "Al massimo 500 nomi").default([]),
+      optional: z.array(envName).max(500, "Al massimo 500 nomi").default([]),
+    })
+    .default({ required: [], optional: [] }),
 });
 
 /**

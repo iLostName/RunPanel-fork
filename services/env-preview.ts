@@ -10,11 +10,11 @@ import {
   type Principal,
 } from "@/lib/authz";
 import { projectRefs, serviceRefs } from "@/lib/principal";
-import { parseContractJson } from "@/lib/deploy-contract";
+import { parseContractJson, type DeployContract } from "@/lib/deploy-contract";
 import { applyInjected, groupConflict, refText, type EffectiveVar, type EnvSource, type RefTarget } from "@/lib/env-refs";
 import { connectionOrigin, type ConnectionOrigin } from "@/lib/service-env";
 import { serviceDisplayName } from "@/lib/service-name";
-import { findProject, findService, loadSnapshot, resolveFor } from "./project-env";
+import { findProject, findService, loadSnapshot, resolveFor, type EnvSnapshot, type WithheldVar } from "./project-env";
 import { injectLinkedServiceEnv } from "./service-injection";
 
 /**
@@ -56,12 +56,27 @@ export interface EnvPreview {
 
 const MASK = "••••••••";
 
-export async function previewProjectEnv(
-  projectId: string,
-  principal: Principal,
-  access: Access,
-  reveal: boolean
-): Promise<EnvPreview> {
+/** What the app receives, values in clear: for the server's own use, never a response as it is. */
+export interface AppEnv {
+  origin: ConnectionOrigin;
+  /** Every variable, with the database links and the panel's own (PORT, NODE_ENV) on top. */
+  vars: EffectiveVar[];
+  /** How many do not resolve: the next deploy would stop on them. */
+  problems: number;
+  /** The contract the viewpoint was taken from: the last good deploy's, else the panel's settings. */
+  contract: DeployContract;
+  /** The commit of that deploy, null when nothing has worked yet. */
+  commit: string | null;
+  snap: EnvSnapshot;
+  withheld: WithheldVar[];
+}
+
+/**
+ * What the app will receive at its next deploy or restart: the preview below
+ * masks it, the check of the expected names (services/env-check.ts) only
+ * reads names and whether a value is empty.
+ */
+export async function appEnvOf(projectId: string): Promise<AppEnv> {
   const db = await getDb();
   const project = await db
     .selectFrom("projects")
@@ -73,7 +88,7 @@ export async function previewProjectEnv(
   // recorded, else the panel's settings.
   const last = await db
     .selectFrom("deployments")
-    .select("resolved_contract")
+    .select(["resolved_contract", "commit_sha"])
     .where("project_id", "=", projectId)
     .where("status", "in", ["running", "superseded"])
     .orderBy("started_at", "desc")
@@ -101,6 +116,24 @@ export async function previewProjectEnv(
   if (!vars.some((v) => v.key === "NODE_ENV")) {
     vars = applyInjected(vars, [{ key: "NODE_ENV", source: { kind: "panel" }, value: "production" }]);
   }
+  return {
+    origin,
+    vars,
+    problems: resolution.problems.length,
+    contract,
+    commit: last?.commit_sha ?? null,
+    snap,
+    withheld: resolution.withheld,
+  };
+}
+
+export async function previewProjectEnv(
+  projectId: string,
+  principal: Principal,
+  access: Access,
+  reveal: boolean
+): Promise<EnvPreview> {
+  const { origin, vars, problems, snap, withheld } = await appEnvOf(projectId);
 
   const [projects, services] = await Promise.all([projectRefs(), serviceRefs()]);
   const canCredentials = (serviceId: string) => {
@@ -145,8 +178,8 @@ export async function previewProjectEnv(
         problem: v.problem,
       };
     }),
-    problems: resolution.problems.length,
+    problems,
     inherits: snap.inherited.map((from) => ({ id: from.project.id, name: from.project.name, environment: from.project.environment })),
-    withheld: resolution.withheld,
+    withheld,
   };
 }

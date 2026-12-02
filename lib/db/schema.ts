@@ -193,6 +193,17 @@ export interface ProjectsTable {
    * for a green CI. NULL is every default, which is off. Migration 066.
    */
   ci_settings: string | null;
+  /**
+   * JSON — `EnvCheckSettings` in lib/env-check.ts: whether a deploy stops when
+   * the code expects a variable the app does not receive, and the names it
+   * does without. NULL is a warning only, nothing ignored. Migration 068.
+   */
+  env_check: string | null;
+  /**
+   * Whether a failed deploy opens a note (lib/deploy-notes.ts): NULL
+   * automatic (when a person wrote one), 1 always, 0 never. Migration 069.
+   */
+  deploy_notes: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -284,11 +295,18 @@ export interface ProjectNotesTable {
   /** The email of whoever wrote the reply. */
   reply_by: string | null;
   reply_at: string | null;
-  /** The email of whoever wrote the note. */
+  /** The email of whoever wrote the note; «RunPanel» for one the panel wrote. */
   created_by: string | null;
   created_at: string;
   updated_at: string;
   done_at: string | null;
+  /**
+   * What wrote it, when the panel did: `deploy:<project id>` for a failed
+   * deploy (lib/deploy-notes.ts). NULL for a note a person wrote. Migration 069.
+   */
+  origin: string | null;
+  /** JSON — what the origin knows: for a deploy, `DeployNoteMeta`. */
+  origin_meta: string | null;
 }
 
 /** The variables every preview of a project receives over what it inherits. */

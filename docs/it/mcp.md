@@ -62,6 +62,18 @@ La scheda si aggiorna da sola mentre l'assistente lavora, e la risposta porta il
 
 Via API: `GET /api/projects/{id}/notes`, `GET /api/notes?repo=owner/nome` (tutti i progetti, o quello di un repository), `POST`, `PATCH` e `DELETE` sul singolo appunto.
 
+### Quando un deploy fallisce
+
+Un deploy fallito apre un appunto **Da sistemare**, firmato **RunPanel**, con quello che serve per sistemarlo: il titolo con la causa ("Il deploy non riesce: Installazione delle dipendenze non riuscita"), ambiente e branch, commit e messaggio, la fase, l'errore, le ultime 30 righe del log, il suggerimento del pannello, il link ai deploy e il conto ("3 tentativi falliti dal 2 dic alle 10:12"). È **Urgente** se la produzione era già stata online e dopo il fallimento l'app è ferma: il primo deploy di un progetto che non riesce non lo è, perché non è andato giù niente che funzionava.
+
+- Finché è aperto, ogni nuovo fallimento aggiorna lo stesso appunto; uno in **Serve una risposta** torna da fare. Produzione e staging hanno ciascuno il suo.
+- Il primo deploy del branch che riesce lo chiude come **Fatto**, con la risposta "Risolto: il deploy di def5678 è riuscito il 2 dic alle 11:03." Un re-build, o un progetto fermo su un commit, non lo chiude.
+- Le cause che si sistemano nel pannello e non nel codice — una variabile non risolta o mancante, il repository irraggiungibile, il branch inesistente, il comando di avvio, la memoria, il codice o la cartella dell'app che mancano — aprono una **Nota** con "Da sistemare nel pannello, non nel codice": l'assistente non tocca il codice per queste.
+- Niente appunti per un deploy annullato, per le anteprime e per i push che non diventano deploy (CI rossa, nessuna cartella osservata toccata).
+- Prima di copiare nell'appunto l'errore, il commit e il log, il pannello toglie ogni valore delle variabili del progetto lungo almeno 8 caratteri, le password dei database collegati e le chiavi private. Il log completo resta nel deploy: l'assistente lo legge con `get_deployment` e il `deploymentId` dell'appunto.
+
+La scelta è nella scheda Appunti, **Apri un appunto quando un deploy fallisce**: **Automatico** (di serie: acceso se il progetto ha almeno un appunto scritto da una persona), **Sempre** o **Mai**. Al massimo 500 appunti per progetto: oltre, il pannello non ne apre altri. Gli appunti di RunPanel non finiscono nel registro attività, come tutto quello che il pannello fa da solo; in modalità esperto mostrano l'id del deploy. Via API: `deployNotes: "auto" | "on" | "off"` in `PATCH /api/projects/{id}`, e ogni appunto porta `origin: "deploy"` e `deploymentId`.
+
 ## Riferimento API
 
 **Impostazioni › AI e API › Riferimento API** elenca ogni endpoint che un token può chiamare, diviso per area: metodo, percorso, parametri, corpo e tipo di risposta. Viene dallo stesso catalogo che restituisce `list_endpoints` (`services/mcp/catalog.ts`), quindi non può restare indietro rispetto alle rotte: un test fallisce quando i due non coincidono. Le descrizioni sono in inglese, lo stesso testo che legge l'assistente.

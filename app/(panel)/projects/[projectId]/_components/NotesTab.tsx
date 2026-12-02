@@ -11,6 +11,9 @@ import { useResource } from "@/lib/hooks/useResource";
 import { usePollInterval } from "@/lib/hooks/usePollingInterval";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { KIND_TEXT, NOTE_BODY_MAX, STATUS_TEXT, noteTitle, type Note, type NoteKind, type NoteStatus } from "@/lib/project-notes";
+import type { DeployNotesSetting } from "@/lib/deploy-notes";
+import { Code } from "@/components/ui/Hint";
+import { Technical } from "@/components/ui/Technical";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { Segmented } from "@/components/ui/Segmented";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -63,13 +66,26 @@ const STATUS_TONE: Record<NoteStatus, BadgeTone> = {
 /** What the person types in Claude Code: the panel's MCP prompt (services/mcp/server.ts). */
 const PROMPT_COMMAND = "/mcp__runpanel__appunti";
 
+const DEPLOY_NOTES_OPTIONS: { value: DeployNotesSetting; label: string }[] = [
+  { value: "auto", label: "Automatico" },
+  { value: "on", label: "Sempre" },
+  { value: "off", label: "Mai" },
+];
+
 export function NotesTab({
   projectId,
   projectName,
+  deployNotes,
   onChange,
 }: {
   projectId: string;
   projectName: string;
+  /**
+   * Whether a failed deploy of this project opens a note (lib/deploy-notes.ts),
+   * from the project; absent for a preview, which never gets one, and from an
+   * older server.
+   */
+  deployNotes?: { setting: DeployNotesSetting; enabled: boolean } | null;
   /** After a change made here: the tab's count comes with the project. */
   onChange?: () => void;
 }) {
@@ -248,6 +264,12 @@ export function NotesTab({
                       <p className="text-muted text-meta mt-1.5">
                         {KIND_TEXT[note.kind].label}
                         {note.createdBy ? ` · ${note.createdBy}` : ""} · {formatRelative(note.createdAt)}
+                        {note.origin === "deploy" && (
+                          <Technical>
+                            {" "}
+                            · da un deploy fallito{note.deploymentId && <> · <Code>{note.deploymentId}</Code></>}
+                          </Technical>
+                        )}
                       </p>
                     </div>
                     {canEdit && !isEditing && (
@@ -311,6 +333,31 @@ export function NotesTab({
             );
           })}
         </ul>
+      )}
+
+      {deployNotes && (canEdit || deployNotes.enabled) && (
+        <Panel className="space-y-3">
+          <PanelHeader
+            title="Apri un appunto quando un deploy fallisce"
+            description={
+              deployNotes.setting === "auto"
+                ? deployNotes.enabled
+                  ? "Acceso, perché il progetto ha appunti scritti da voi. L'appunto si chiude da solo al primo deploy riuscito."
+                  : "Si accende quando scrivi il primo appunto. L'appunto si chiude da solo al primo deploy riuscito."
+                : deployNotes.setting === "on"
+                  ? "Un deploy fallito apre un appunto di RunPanel, con l'errore e il log ridotto. Si chiude da solo al primo deploy riuscito."
+                  : "Nessun appunto per i deploy falliti."
+            }
+          />
+          {canEdit && (
+            <Segmented
+              label="Apri un appunto quando un deploy fallisce"
+              value={deployNotes.setting}
+              onChange={(setting) => void send(`/api/projects/${projectId}`, "PATCH", { deployNotes: setting })}
+              options={DEPLOY_NOTES_OPTIONS}
+            />
+          )}
+        </Panel>
       )}
 
       <Panel className="space-y-3">

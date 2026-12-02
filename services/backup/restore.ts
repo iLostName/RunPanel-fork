@@ -1049,6 +1049,9 @@ async function restoreProjectConfig(
         ...(payload.project.backup_settings !== undefined
           ? { backup_settings: payload.project.backup_settings }
           : {}),
+        // «Variabili mancanti» and the notes of failed deploys, the same way.
+        ...(payload.project.env_check !== undefined ? { env_check: payload.project.env_check } : {}),
+        ...(payload.project.deploy_notes !== undefined ? { deploy_notes: payload.project.deploy_notes } : {}),
         updated_at: nowIso(),
       })
       .where("id", "=", targetId)

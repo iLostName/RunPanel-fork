@@ -334,5 +334,24 @@ export async function run({ repoRoot }) {
     "a deploy log full of <redatto> is a log nobody trusts"
   );
 
+  // --- known values out of free text (lib/redact.ts, `redactValues`) ----------
+  {
+    const { redactValues } = await load("lib", "redact.ts");
+    const secret = "s3cr3t-Value-123";
+    const text = `connecting with ${secret} to https://api.example.com/v1?key=${secret}&x=1`;
+    const out = redactValues(text, [secret]);
+    r.check("a known value is taken out, also inside a URL", !out.includes(secret) && out.split("<redatto>").length === 3, out);
+    r.check("short values stay: they would hide nothing", redactValues("debug=true admin", ["true", "admin"]) === "debug=true admin");
+    r.check("so do values made only of digits", redactValues("listening on 30000000", ["30000000"]) === "listening on 30000000");
+    r.check("the longest first, so a value inside another goes whole", redactValues("abcdefgh-ijklmnop", ["abcdefgh", "abcdefgh-ijklmnop"]) === "<redatto>");
+    r.check("a value as it is written in a URL", !redactValues("postgres://app:p%40ss%2Fw0rd!@db/x", ["p@ss/w0rd!"]).includes("w0rd"), redactValues("postgres://app:p%40ss%2Fw0rd!@db/x", ["p@ss/w0rd!"]));
+    r.check("a credential nobody named still goes, through redactGitSecrets", !redactValues("token ghp_" + "a".repeat(36), []).includes("a".repeat(36)));
+    const pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\nIBAAK\n-----END RSA PRIVATE KEY-----";
+    r.check("a private key block goes whole", redactValues(`key:\n${pem}\nafter`, []) === "key:\n<redatto>\nafter", redactValues(`key:\n${pem}\nafter`, []));
+    r.check("even cut off by the end of the text", !redactValues("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN", []).includes("MIIEvQ"));
+    r.check("text without any of it is left alone", redactValues("npm ERR! code ERESOLVE", ["unrelated-value"]) === "npm ERR! code ERESOLVE");
+    r.check("a value with a regular expression's characters is plain text", redactValues("a.b*c+d? found", ["a.b*c+d?"]) === "<redatto> found");
+  }
+
   return r.result();
 }

@@ -6,8 +6,10 @@ import { parseRepoSlug } from "@/lib/github";
 import { githubEndpoints } from "@/lib/github-oauth";
 import { resolveGithub, usableAccounts } from "@/services/github-accounts";
 import { isBranchName } from "@/lib/git-ref";
-import { DETECT_FILES, detectApp, type DetectInput } from "@/lib/app-detect";
+import { DETECT_FILES, detectApp, type DetectInput, type ExampleVars } from "@/lib/app-detect";
 import { normalizeRoot } from "@/lib/watch-paths";
+import { parseDotenv } from "@/lib/dotenv-parse";
+import { EXAMPLE_FILES, exampleKeys, exampleText } from "@/lib/env-check";
 
 /**
  * What a repository is, before a project exists: the new project wizard's
@@ -63,6 +65,20 @@ async function candidates(url: string, account: string | null): Promise<Candidat
   return list;
 }
 
+/**
+ * The repository's example file, as names and the comment next to each: what
+ * the wizard proposes as empty variables. Its values are dropped right here,
+ * never answered.
+ */
+function exampleVars(contents: DetectInput["contents"]): ExampleVars | null {
+  for (const file of EXAMPLE_FILES) {
+    const text = contents[file];
+    if (typeof text !== "string") continue;
+    return { file, keys: exampleKeys(parseDotenv(exampleText(text).text)) };
+  }
+  return null;
+}
+
 function githubHeaders(token: string | null): Record<string, string> {
   return {
     Accept: "application/vnd.github+json",
@@ -93,7 +109,7 @@ export async function POST(request: NextRequest) {
       const value = parsed.data.contents?.[name];
       if (typeof value === "string") contents[name] = value;
     }
-    return NextResponse.json({ supported: true, detection: detectApp({ files: parsed.data.files, contents }) });
+    return NextResponse.json({ supported: true, detection: detectApp({ files: parsed.data.files, contents, env: exampleVars(contents) }) });
   }
 
   const slug = parseRepoSlug(parsed.data.url);
@@ -165,21 +181,33 @@ export async function POST(request: NextRequest) {
   const files = Array.isArray(entries) ? entries.flatMap((e) => (typeof e.name === "string" ? [e.name] : [])) : [];
 
   const contents: DetectInput["contents"] = {};
-  await Promise.all(
-    DETECT_FILES.filter((name) => files.includes(name)).map(async (name) => {
-      try {
-        const res = await fetch(`${apiBase}/repos/${slug.full}/contents${inFolder}/${name}${ref}`, {
-          headers: { ...headers, Accept: "application/vnd.github.raw+json" },
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const text = await res.text();
-        if (text.length <= MAX_FILE_BYTES) contents[name] = text;
-      } catch {
-        /* one manifest missing only makes the guess vaguer */
-      }
-    })
-  );
+  const fetchFile = async (dir: string, name: (typeof DETECT_FILES)[number]) => {
+    try {
+      const res = await fetch(`${apiBase}/repos/${slug.full}/contents${dir}/${name}${ref}`, {
+        headers: { ...headers, Accept: "application/vnd.github.raw+json" },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const text = await res.text();
+      if (text.length <= MAX_FILE_BYTES) contents[name] = text;
+    } catch {
+      /* one manifest missing only makes the guess vaguer */
+    }
+  };
+  await Promise.all(DETECT_FILES.filter((name) => files.includes(name)).map((name) => fetchFile(inFolder, name)));
+
+  // An app's folder without its own example file: the repository's, at the
+  // root, as the deploy looks for it. One more listing, only then.
+  if (folder && !EXAMPLE_FILES.some((name) => files.includes(name))) {
+    try {
+      const root = await fetch(`${apiBase}/repos/${slug.full}/contents${ref}`, { headers, cache: "no-store" });
+      const rootEntries = root.ok ? ((await root.json().catch(() => [])) as { name?: unknown }[]) : [];
+      const atRoot = Array.isArray(rootEntries) ? EXAMPLE_FILES.find((name) => rootEntries.some((e) => e.name === name)) : undefined;
+      if (atRoot) await fetchFile("", atRoot);
+    } catch {
+      /* the variables are only a proposal */
+    }
+  }
 
   // `account`: the one that could read it, for the project to go through.
   return NextResponse.json({
@@ -188,6 +216,6 @@ export async function POST(request: NextRequest) {
     account: used.account,
     // The folder looked in, when one was asked for.
     ...(folder ? { path: folder } : {}),
-    detection: detectApp({ files, contents }),
+    detection: detectApp({ files, contents, env: exampleVars(contents) }),
   });
 }

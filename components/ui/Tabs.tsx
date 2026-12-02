@@ -31,6 +31,8 @@ export interface TabItem<T extends string> {
   count?: number;
   /** `warning` when what waits needs someone. */
   countTone?: "neutral" | "warning";
+  /** What the number counts, after it: «2 mancanti». */
+  countLabel?: string;
 }
 
 export function Tabs<T extends string>({
@@ -83,6 +85,7 @@ export function Tabs<T extends string>({
                 )}
               >
                 {tab.count}
+                {tab.countLabel ? ` ${tab.countLabel}` : null}
               </span>
             ) : null}
           </button>

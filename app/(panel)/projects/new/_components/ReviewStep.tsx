@@ -155,6 +155,14 @@ export function ReviewStep({
   const parsedEnv = useMemo(() => parseDotenv(envText), [envText]);
   const dbKey = connectionEnvKey(database);
   const envOverridesDb = wantDatabase && parsedEnv.vars.some((v) => v.key === dbKey);
+  // The repository's .env.example: its names, proposed empty with their comment.
+  const example = detection?.env ?? null;
+  const notWritten = example ? example.keys.filter((k) => !parsedEnv.vars.some((v) => v.key === k.key)) : [];
+  function writeExampleNames() {
+    if (notWritten.length === 0) return;
+    const lines = notWritten.flatMap((k) => [...(k.comment ? [`# ${k.comment}`] : []), `${k.key}=`]);
+    setEnvText((current) => `${current.replace(/\s*$/, "")}${current.trim() ? "\n\n" : ""}${lines.join("\n")}\n`);
+  }
 
   // --- address ------------------------------------------------------------------
   const { data: domainsData } = useResource<DomainsResponse>(canHost ? api("/api/domains") : null);
@@ -406,7 +414,37 @@ export function ReviewStep({
       )}
 
       {/* --- optional: variables ---------------------------------------------- */}
-      <Advanced title="Variabili d'ambiente" summary="facoltative: chiavi, token, impostazioni dell'app">
+      {/* Open by itself when the repository says which variables it reads:
+          keyed, because the detection arrives after the first render. */}
+      <Advanced
+        key={example ? "example" : "plain"}
+        title="Variabili d'ambiente"
+        summary={
+          example
+            ? `${example.keys.length === 1 ? "1 variabile" : `${example.keys.length} variabili`} da ${example.file}`
+            : "facoltative: chiavi, token, impostazioni dell'app"
+        }
+        defaultExpanded={example ? true : undefined}
+      >
+        {example && (
+          <Hint title={`Il repository ha ${example.file}`}>
+            <p>
+              {example.keys.length === 1 ? "Elenca 1 variabile" : `Elenca ${example.keys.length} variabili`}:{" "}
+              {example.keys.slice(0, 6).map((k, i) => (
+                <span key={k.key}>
+                  {i > 0 && ", "}
+                  <Code>{k.key}</Code>
+                </span>
+              ))}
+              {example.keys.length > 6 && ` e altre ${example.keys.length - 6}`}. Scrivile qui sotto con il valore vuoto, poi completa
+              quelle che servono e togli le altre.
+            </p>
+            <Button className="mt-2" size="sm" variant="secondary" isDisabled={notWritten.length === 0} onPress={writeExampleNames}>
+              <Icon icon="solar:add-circle-linear" width={16} aria-hidden />
+              {notWritten.length === 0 ? "Già scritte" : "Scrivi i nomi"}
+            </Button>
+          </Hint>
+        )}
         <div>
           <textarea
             aria-label="Contenuto del file .env"

@@ -349,6 +349,23 @@ export const updateProjectSchema = z.object({
       previews: z.boolean().optional(),
     })
     .optional(),
+  /**
+   * «Variabili mancanti» (lib/env-check.ts): `block` stops a deploy when the
+   * code expects a variable the app does not receive; `ignore` lists the
+   * names it does without, and replaces the stored list. Fields left out
+   * keep their value.
+   */
+  envCheck: z
+    .object({
+      block: z.boolean().optional(),
+      ignore: z
+        .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, "Nome di variabile non valido"))
+        .max(500, "Al massimo 500 nomi")
+        .optional(),
+    })
+    .optional(),
+  /** Whether a failed deploy opens a note (lib/deploy-notes.ts): automatic, always or never. */
+  deployNotes: z.enum(["auto", "on", "off"]).optional(),
 });
 
 /**

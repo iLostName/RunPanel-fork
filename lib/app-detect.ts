@@ -39,17 +39,40 @@ export interface Detection {
   web: boolean;
   /** One line per thing that was recognised, for the "what we found" list. */
   evidence: string[];
+  /**
+   * The variables the repository's `.env.example` (or `.sample`, `.template`)
+   * lists, with the comment next to each: names only, never a value. Null
+   * without one. See lib/env-check.ts.
+   */
+  env: ExampleVars | null;
 }
+
+/** An example file's names, as the caller read them with `parseDotenv` (this file imports nothing). */
+export interface ExampleVars {
+  file: string;
+  keys: { key: string; comment: string | null }[];
+}
+
+/** The files `detectApp` may want to read, for a caller fetching them remotely. */
+export const DETECT_FILES = [
+  "package.json",
+  "Dockerfile",
+  "requirements.txt",
+  "pyproject.toml",
+  // «Variabili mancanti»: read for their names, which the caller hands back as `env`.
+  ".env.example",
+  ".env.sample",
+  ".env.template",
+] as const;
 
 export interface DetectInput {
   /** File and directory names at the root of the repository. */
   files: readonly string[];
   /** Contents of the files this module reads, when they exist. */
-  contents: Partial<Record<"package.json" | "Dockerfile" | "requirements.txt" | "pyproject.toml", string>>;
+  contents: Partial<Record<(typeof DETECT_FILES)[number], string>>;
+  /** The example file's names, already read: see `Detection.env`. */
+  env?: ExampleVars | null;
 }
-
-/** The files `detectApp` may want to read, for a caller fetching them remotely. */
-export const DETECT_FILES = ["package.json", "Dockerfile", "requirements.txt", "pyproject.toml"] as const;
 
 const COMPOSE_FILES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
 
@@ -151,6 +174,18 @@ function unique<T>(values: T[]): T[] {
 }
 
 export function detectApp(input: DetectInput): Detection {
+  const recognised = recognise(input);
+  const env = input.env && input.env.keys.length > 0 ? input.env : null;
+  if (!env) return recognised;
+  const n = env.keys.length;
+  return {
+    ...recognised,
+    env,
+    evidence: [...recognised.evidence, `${env.file}: ${n === 1 ? "1 variabile" : `${n} variabili`} da impostare`],
+  };
+}
+
+function recognise(input: DetectInput): Detection {
   const files = new Set(input.files);
   const evidence: string[] = [];
   const pkg = parsePackage(input.contents["package.json"]);
@@ -167,6 +202,7 @@ export function detectApp(input: DetectInput): Detection {
     scripts: { build: pkg?.scripts?.build ?? null, start: pkg?.scripts?.start ?? null },
     databases,
     evidence,
+    env: null,
   };
 
   // --- compose, then a Dockerfile: the repository says how to run itself ------
