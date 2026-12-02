@@ -1,8 +1,9 @@
 import fs from "fs";
+import type { Transaction } from "kysely";
 import { audit } from "@/lib/audit";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { getDb, nowIso } from "@/lib/db";
-import type { ProjectHostStatus, ProjectsTable, ServicesTable } from "@/lib/db/schema";
+import type { Database, ProjectHostStatus, ProjectsTable, ServicesTable } from "@/lib/db/schema";
 import { environmentKindOf } from "@/lib/environments";
 import { resolveInside } from "@/lib/fs-safe";
 import { serviceEnvKey } from "@/lib/service-env";
@@ -145,17 +146,28 @@ export async function trashProject(
     let servicesKept = 0;
     let hadHosts = false;
 
+    // One that fails half-way leaves the ones already in the trash in an
+    // entry all the same: a row marked with no entry would be a project
+    // nobody could see or bring back.
+    let failure: unknown = null;
     for (const row of going) {
-      const away = await putProjectAway(row, opts.deleteServices, at);
-      snapshot.projects.push(away.snapshot);
-      snapshot.services.push(...away.services);
-      memberServices.push(...away.services.map((s) => s.serviceId));
-      servicesKept += away.snapshot.detached.length;
-      hadHosts ||= away.snapshot.hosts.length > 0;
+      try {
+        const away = await putProjectAway(row, opts.deleteServices, at);
+        snapshot.projects.push(away.snapshot);
+        snapshot.services.push(...away.services);
+        memberServices.push(...away.services.map((s) => s.serviceId));
+        servicesKept += away.snapshot.detached.length;
+        hadHosts ||= away.snapshot.hosts.length > 0;
+      } catch (err) {
+        failure = err;
+        break;
+      }
     }
+    if (snapshot.projects.length === 0) throw failure ?? new Error("Niente da mettere nel cestino");
 
     // A staging already in the trash joins this entry: it comes back, and goes, with production.
-    const projects = going.map((row) => row.id);
+    const projects = snapshot.projects.map((p) => p.projectId);
+    const holder = projects.includes(project.id) ? project : going.find((row) => row.id === projects[0]) ?? project;
     const merged: TrashItem[] = [];
     for (const staging of alreadyIn) {
       const held = await store.itemHolding("project", staging.id);
@@ -172,8 +184,8 @@ export async function trashProject(
     const item: TrashItem = {
       id: generateId(),
       kind: "project",
-      ref_id: project.id,
-      name: project.name,
+      ref_id: holder.id,
+      name: holder.name,
       members: membersJson({ projects, services: memberServices }),
       reason: "deleted",
       moved_to: null,
@@ -196,6 +208,7 @@ export async function trashProject(
     invalidateBadges();
     if (hadHosts) void applyProxy().catch(() => undefined);
     void measureItem(item.id).catch(() => undefined);
+    if (failure) throw failure;
 
     return { ok: true, item, servicesKept, environmentsTrashed: going.length - 1 + alreadyIn.length, previewsDeleted };
   } finally {
@@ -238,7 +251,8 @@ async function putProjectAway(
   const [hosts, tasks, maintenance, groups, folder, linked] = await Promise.all([
     db
       .selectFrom("project_hosts")
-      .innerJoin("domains", "domains.id", "project_hosts.domain_id")
+      // Left: a name whose domain is somehow gone is still saved, and its restore says so.
+      .leftJoin("domains", "domains.id", "project_hosts.domain_id")
       .select([
         "project_hosts.id",
         "project_hosts.hostname",
@@ -272,7 +286,7 @@ async function putProjectAway(
   const services: ServiceSnapshot[] = [];
   const detached: SnapshotDetached[] = [];
   if (deleteServices) {
-    for (const service of live) services.push(await putServiceAway(service, at));
+    for (const service of live) services.push(await stopForTrash(service));
   } else {
     // «Staccali», as the delete always did: off the project's network,
     // injection off, filed where the project was. They live on.
@@ -285,13 +299,6 @@ async function putProjectAway(
         envKey: service.env_key,
         folderId: service.folder_id,
       });
-    }
-    if (live.length > 0) {
-      await db
-        .updateTable("services")
-        .set({ project_id: null, inject_env: 0, folder_id: row.folder_id, updated_at: at })
-        .where("id", "in", live.map((service) => service.id))
-        .execute();
     }
   }
 
@@ -311,7 +318,7 @@ async function putProjectAway(
         id: host.id,
         hostname: host.hostname,
         domainId: host.domain_id,
-        domainName: host.domain_name,
+        domainName: host.domain_name ?? "",
         subdomain: host.subdomain,
         publicAccess: host.public_access,
         checkToken: host.check_token,
@@ -329,59 +336,93 @@ async function putProjectAway(
     restartPolicies,
   };
 
-  await db.transaction().execute(async (trx) => {
-    await trx
-      .updateTable("projects")
-      .set({
-        ...projectSwitchesOff(),
-        status: "stopped",
-        crashed_at: null,
-        asleep_since: null,
-        trashed_at: at,
-        updated_at: at,
-      })
-      .where("id", "=", row.id)
-      .execute();
-    if (snapshot.tasks.length > 0) {
-      await trx
-        .updateTable("project_tasks")
-        .set({ enabled: 0, next_run_at: null, schedule_zone: null })
-        .where("project_id", "=", row.id)
-        .where("id", "in", snapshot.tasks)
-        .execute();
-    }
-    if (snapshot.maintenance) {
-      await trx.updateTable("project_maintenance").set({ planned: 0 }).where("project_id", "=", row.id).execute();
-    }
-    // Freed now: whoever makes the project again usually wants the same name.
-    await trx.deleteFrom("project_hosts").where("project_id", "=", row.id).execute();
-    // Not recovered, just no longer watched.
-    await trx
-      .updateTable("uptime_incidents")
-      .set({ ended_at: at, resolution: "paused" })
-      .where("project_id", "=", row.id)
-      .where("ended_at", "is", null)
-      .execute();
-  });
+  // Every row in one go: a failure leaves the project stopped and out of the
+  // trash, never half in it — and its restart policies as they were.
+  try {
+    await db.transaction().execute(async (trx) => {
+      await writeTrashed(trx, row, snapshot, services, at);
+    });
+  } catch (err) {
+    await releaseRestartPolicies(restartPolicies);
+    throw err;
+  }
 
   return { snapshot, services };
 }
 
-/** One database: stopped, its switches off, its row marked. */
-async function putServiceAway(service: ServicesTable, at: string): Promise<ServiceSnapshot> {
-  const db = await getDb();
+type Trx = Transaction<Database>;
+
+/** The rows of one project going into the trash, with its databases. */
+async function writeTrashed(trx: Trx, row: ProjectsTable, snapshot: ProjectSnapshot, services: readonly ServiceSnapshot[], at: string): Promise<void> {
+  await trx
+    .updateTable("projects")
+    .set({
+      ...projectSwitchesOff(),
+      status: "stopped",
+      crashed_at: null,
+      asleep_since: null,
+      trashed_at: at,
+      updated_at: at,
+    })
+    .where("id", "=", row.id)
+    .execute();
+  for (const service of services) {
+    await trx
+      .updateTable("services")
+      .set({ ...serviceSwitchesOff(), status: "stopped", crashed_at: null, trashed_at: at, updated_at: at })
+      .where("id", "=", service.serviceId)
+      .execute();
+  }
+  if (snapshot.detached.length > 0) {
+    await trx
+      .updateTable("services")
+      .set({ project_id: null, inject_env: 0, folder_id: row.folder_id, updated_at: at })
+      .where("id", "in", snapshot.detached.map((service) => service.id))
+      .execute();
+  }
+  if (snapshot.tasks.length > 0) {
+    await trx
+      .updateTable("project_tasks")
+      .set({ enabled: 0, next_run_at: null, schedule_zone: null })
+      .where("project_id", "=", row.id)
+      .where("id", "in", snapshot.tasks)
+      .execute();
+  }
+  if (snapshot.maintenance) {
+    await trx.updateTable("project_maintenance").set({ planned: 0 }).where("project_id", "=", row.id).execute();
+  }
+  // Freed now: whoever makes the project again usually wants the same name.
+  await trx.deleteFrom("project_hosts").where("project_id", "=", row.id).execute();
+  // Not recovered, just no longer watched.
+  await trx
+    .updateTable("uptime_incidents")
+    .set({ ended_at: at, resolution: "paused" })
+    .where("project_id", "=", row.id)
+    .where("ended_at", "is", null)
+    .execute();
+}
+
+/** One database stopped for the trash, and what it was: its row is written by the caller. */
+async function stopForTrash(service: ServicesTable): Promise<ServiceSnapshot> {
   await closeGate("service", service.id);
   try {
     await stopService(service.container_name);
   } catch {
     /* already stopped, or Docker away */
   }
+  return { v: 1, serviceId: service.id, wasUp: service.status === "running", autostart: service.autostart, restartCron: service.restart_cron };
+}
+
+/** One database: stopped, its switches off, its row marked. */
+async function putServiceAway(service: ServicesTable, at: string): Promise<ServiceSnapshot> {
+  const db = await getDb();
+  const snapshot = await stopForTrash(service);
   await db
     .updateTable("services")
     .set({ ...serviceSwitchesOff(), status: "stopped", crashed_at: null, trashed_at: at, updated_at: at })
     .where("id", "=", service.id)
     .execute();
-  return { v: 1, serviceId: service.id, wasUp: service.status === "running", autostart: service.autostart, restartCron: service.restart_cron };
+  return snapshot;
 }
 
 /** Put a database in the trash on its own. `deleteData` is what the sweep does with its volume. */
@@ -515,6 +556,13 @@ async function runRestore(itemId: string): Promise<void> {
   const lines: string[] = [];
   try {
     const snapshot = store.openSnapshot(item);
+    // A database whose settings cannot be read (the panel's key changed)
+    // still comes out of the trash, with the defaults: never left in it.
+    const members = store.membersOf(item);
+    const serviceIds = item.kind === "service" ? [item.ref_id] : members.services;
+    const unread = serviceIds.filter((id) => !snapshot.services.some((snap) => snap.serviceId === id));
+    if (unread.length > 0) lines.push("Le impostazioni di un database non si potevano leggere: torna con quelle predefinite, spento.");
+    snapshot.services.push(...unread.map((serviceId): ServiceSnapshot => ({ v: 1, serviceId, wasUp: false, autostart: null, restartCron: null })));
     if (item.kind === "service") await restoreServices(snapshot.services, lines);
     else await restoreProjects(item, snapshot, lines);
     await store.updateItem(item.id, { state: "restored", outcome: JSON.stringify(lines), error: null });

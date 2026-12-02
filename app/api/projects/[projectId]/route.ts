@@ -692,7 +692,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     }
 
     if (!permanent) {
-      const outcome = await trashProject(project, { deleteServices, userId: denied.session.user.id });
+      let outcome: Awaited<ReturnType<typeof trashProject>>;
+      try {
+        outcome = await trashProject(project, { deleteServices, userId: denied.session.user.id });
+      } catch (err) {
+        // Whatever did go in has its entry: the trash lists it.
+        const message = err instanceof Error ? err.message : String(err);
+        return NextResponse.json({ error: `Non sono riuscito a metterlo nel cestino: ${message}`.slice(0, 500) }, { status: 500 });
+      }
       // Previews are deleted for real, as before: each in the log under its own id.
       for (const gone of outcome.previewsDeleted) {
         await audit({
