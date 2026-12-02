@@ -825,6 +825,54 @@ export interface NotificationChannelsTable {
   last_error_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The bot of a channel with commands on (migration 061): the next update to read. */
+  bot_offset: NullableBigIntColumn;
+  /** When Telegram last answered the bot. */
+  bot_seen_at: string | null;
+  /** Why the bot is not listening, in words and without the token. */
+  bot_error: string | null;
+}
+
+/**
+ * A button on a notification that does something, or a code that links a
+ * Telegram account — see migration 061 and services/notify/actions.ts.
+ */
+export interface NotifyActionsTable {
+  /** 16 random characters, signed in the token; for a link code, the code's sha256. */
+  id: string;
+  /** `restart` | `rollback` | `deploy` | `ci-deploy` | `link` */
+  kind: string;
+  /** 0 | 1: on Telegram, pressing it first asks for a confirmation. */
+  asks: number;
+  /** The button a confirmation stands for, taken with it. */
+  parent_id: string | null;
+  /** Whose it is; NULL in a chat, where whoever presses decides. */
+  user_id: string | null;
+  project_id: string | null;
+  deployment_id: string | null;
+  commit_sha: string | null;
+  channel_id: string | null;
+  chat_id: string | null;
+  message_id: string | null;
+  notification_id: string | null;
+  expires_at: string;
+  used_at: string | null;
+  used_by: string | null;
+  /** `ok` | `failed`, once a restart is over. */
+  result: string | null;
+  created_at: string;
+}
+
+/** Who a Telegram account is on this panel, for one channel — migration 061. */
+export interface TelegramLinksTable {
+  id: string;
+  channel_id: string;
+  user_id: string;
+  /** Telegram's numeric id, as text: it can outgrow 32 bits. */
+  tg_user_id: string;
+  tg_username: string | null;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 /** The notification centre — see migration 032 and services/notify/center.ts. */
@@ -1451,6 +1499,8 @@ export interface Database {
   notification_reads: NotificationReadsTable;
   notification_read_marks: NotificationReadMarksTable;
   push_devices: PushDevicesTable;
+  notify_actions: NotifyActionsTable;
+  telegram_links: TelegramLinksTable;
   users: UsersTable;
   user_permissions: UserPermissionsTable;
   user_grants: UserGrantsTable;

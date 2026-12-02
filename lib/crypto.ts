@@ -33,6 +33,15 @@ function keyFor(purpose?: string): Buffer {
   return Buffer.from(crypto.hkdfSync("sha256", base, Buffer.alloc(0), `runpanel:${purpose}`, 32));
 }
 
+/**
+ * A key of its own for one use that is not a cipher — the signature of the
+ * buttons on a notification (services/notify/actions.ts). Derived like a
+ * sealing key, so what signs one thing can never open another.
+ */
+export function purposeKey(purpose: string): Buffer {
+  return keyFor(purpose);
+}
+
 export function encrypt(text: string, purpose?: string): string {
   const key = keyFor(purpose);
   const iv = crypto.randomBytes(IV_LENGTH);

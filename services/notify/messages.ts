@@ -326,6 +326,8 @@ export type NotifyEvent =
       slug: string;
       /** What the panel believed before it looked. */
       runtime: string;
+      /** Which project, for the buttons of a notification (lib/notify-actions.ts). */
+      projectId?: string;
     }
   | { key: "service.crashed"; name: string; container: string }
   /**
@@ -382,6 +384,16 @@ export type NotifyEvent =
        * GitHub gave one.
        */
       ci?: { outcome: "failed" | "timeout" | "unreadable"; failed: string[]; link?: string | null };
+      /** The project and its deploy, for the buttons of a notification (lib/notify-actions.ts). */
+      projectId?: string;
+      deploymentId?: string;
+      /**
+       * For a failure of a project from GitHub: the last commit that worked
+       * before it, which «Rollback» deploys again. Null when there is none.
+       */
+      previousGood?: { sha: string; message: string | null } | null;
+      /** The previous version came back online by itself, or never left: nothing to roll back. */
+      restored?: boolean;
     }
   | {
       key: "backup.finished";

@@ -210,6 +210,7 @@ async function announce(project: Project, deploymentId: string, mode: "deploy" |
 
     const started = Date.parse(row.started_at ?? "");
     const finished = Date.parse(row.finished_at ?? "");
+    const restored = !ok && Boolean(row.error_message && (row.error_message.includes(ROLLBACK_NOTE) || row.error_message.includes(KEPT_ONLINE_NOTE)));
 
     void notify({
       key: "deploy.finished",
@@ -221,10 +222,47 @@ async function announce(project: Project, deploymentId: string, mode: "deploy" |
       durationMs:
         Number.isFinite(started) && Number.isFinite(finished) ? finished - started : null,
       error: row.error_message,
+      projectId: project.id,
+      deploymentId,
+      previousGood: ok || restored ? null : await previousGoodCommit(project, deploymentId, row.commit_sha),
+      restored,
     });
   } catch (err) {
     console.error("[deploy] Notifica dell'esito non riuscita:", err);
   }
+}
+
+/**
+ * The last commit of a project from GitHub that deployed and worked, before
+ * this deploy: where «Rollback» on the notification goes back to. None for a
+ * preview, which follows its pull request, and none when it is the commit
+ * that just failed — deploying it again is not going back.
+ */
+async function previousGoodCommit(
+  project: Project,
+  deploymentId: string,
+  failedSha: string | null
+): Promise<{ sha: string; message: string | null } | null> {
+  if (project.source_type !== "github" || !project.source_url || project.environment === "preview") return null;
+  const db = await getDb();
+  const row = await db
+    .selectFrom("deployments")
+    .select(["commit_sha", "commit_message"])
+    .where("project_id", "=", project.id)
+    .where("id", "!=", deploymentId)
+    .where("status", "in", ["running", "superseded"])
+    .where("commit_sha", "is not", null)
+    .orderBy("started_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (!row?.commit_sha || row.commit_sha === failedSha) return null;
+  return { sha: row.commit_sha, message: row.commit_message ? firstLineOf(row.commit_message) : null };
+}
+
+/** A commit's subject: its first line, 120 characters at most. */
+function firstLineOf(message: string): string {
+  const line = message.split("\n").find((candidate) => candidate.trim().length > 0)?.trim() ?? "";
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
 
 async function runDeploy(

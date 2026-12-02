@@ -3,9 +3,11 @@
  * the API and the sender share.
  *
  * Zero imports, so the settings screen, `lib/validation.ts` (which the
- * browser loads too) and the unit suite can all read it. The cryptography is
- * `lib/web-push.ts`, on the server only.
+ * browser loads too) and the unit suite can all read it — the one below is a
+ * type, erased before anything runs. The cryptography is `lib/web-push.ts`,
+ * on the server only.
  */
+import type { PushAction } from "./notify-actions";
 
 /**
  * The push services browsers use, by host.
@@ -168,6 +170,11 @@ export interface PushPayload {
   icon: string;
   /** The small monochrome picture Android shows in the status bar. */
   badge: string;
+  /**
+   * Its buttons (lib/notify-actions.ts): only on a notification sent as it is,
+   * only those the account may use, two at most. Absent everywhere else.
+   */
+  actions?: PushAction[];
 }
 
 export const PUSH_ICON = "/icons/icon-192.png";

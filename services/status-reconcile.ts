@@ -174,6 +174,7 @@ async function runSweep(): Promise<ReconcileStatusResult> {
           key: "project.crashed",
           slug: project.slug,
           runtime: project.runtime_type,
+          projectId: project.id,
         });
       }
     }

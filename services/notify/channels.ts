@@ -1,3 +1,4 @@
+import type { Selectable } from "kysely";
 import { encrypt, tryDecrypt } from "@/lib/crypto";
 import { getDb, nowIso } from "@/lib/db";
 import type { NotificationChannelsTable } from "@/lib/db/schema";
@@ -69,7 +70,7 @@ function parseObject(raw: string | null): Record<string, unknown> {
   }
 }
 
-function fromRow(row: NotificationChannelsTable): ChannelRecord | null {
+function fromRow(row: Selectable<NotificationChannelsTable>): ChannelRecord | null {
   if (!isChannelKind(row.kind)) return null;
   const plain = row.secrets ? tryDecrypt(row.secrets) : "{}";
   return {

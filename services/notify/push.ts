@@ -1,8 +1,9 @@
-import type { Principal } from "@/lib/authz";
+import { PROJECT_ACTIONS, projectAccess, satisfies, type Principal } from "@/lib/authz";
 import { getDb } from "@/lib/db";
+import { ALERT_ACTION_TTL_MS, BUTTON_NEEDS, actionsFor, pushAction, pushButtons, type ActionButton, type PushAction } from "@/lib/notify-actions";
 import { channelWants } from "@/lib/notify-events";
 import { drainBurst, newBurst, offerBurst, type BurstState } from "@/lib/notify-throttle";
-import { loadPrincipal } from "@/lib/principal";
+import { loadPrincipal, projectRef } from "@/lib/principal";
 import {
   PUSH_BADGE,
   PUSH_BODY_MAX,
@@ -15,6 +16,7 @@ import {
   type PushPayload,
 } from "@/lib/push-rules";
 import { encryptPush, pushTopic, vapidAuthorization } from "@/lib/web-push";
+import { mintAction } from "./actions";
 import type { Subject } from "./center";
 import { canSee, unreadCount } from "./inbox";
 import type { NotifyEvent, NotifyLevel, NotifyMessage } from "./messages";
@@ -63,6 +65,8 @@ interface PushItem {
   level: NotifyLevel;
   at: number;
   subject: Pick<Subject, "scope" | "scopeId" | "permission">;
+  /** What can be done from it (lib/notify-actions.ts), before anyone's permissions are applied. */
+  buttons: ActionButton[];
 }
 
 export interface PushResult {
@@ -113,6 +117,7 @@ export async function pushToDevices(event: NotifyEvent, message: NotifyMessage, 
       level: message.level,
       at: Date.now(),
       subject: { scope: subject.scope, scopeId: subject.scopeId, permission: subject.permission },
+      buttons: actionsFor(fields),
     };
 
     const allowed = new Map<string, boolean>();
@@ -155,14 +160,22 @@ const LEVEL_RANK: Record<NotifyLevel, number> = { info: 0, ok: 1, warn: 2, dange
  * several about the same thing as the newest, saying how many there were;
  * several about different things as a digest that opens the notification centre.
  */
-function payloadFor(items: readonly PushItem[], dropped: number, unread: number | null): PushPayload {
+function payloadFor(items: readonly PushItem[], dropped: number, unread: number | null, actions: readonly PushAction[] = []): PushPayload {
   const latest = items[items.length - 1];
   const level = items.reduce<NotifyLevel>((worst, item) => (LEVEL_RANK[item.level] > LEVEL_RANK[worst] ? item.level : worst), "info");
   const ids = [...new Set(items.flatMap((item) => item.ids))].slice(0, 50);
   const base = { v: 1 as const, unread, ids, at: latest.at, icon: PUSH_ICON, badge: PUSH_BADGE, level };
 
   if (items.length === 1 && dropped === 0) {
-    return { ...base, title: latest.title, body: latest.body, url: latest.url, tag: latest.tag, level: latest.level };
+    return {
+      ...base,
+      title: latest.title,
+      body: latest.body,
+      url: latest.url,
+      tag: latest.tag,
+      level: latest.level,
+      ...(actions.length > 0 ? { actions: [...actions] } : {}),
+    };
   }
   if (dropped === 0 && items.every((item) => item.tag === latest.tag)) {
     return {
@@ -193,11 +206,58 @@ async function deliverItems(deviceId: string, items: readonly PushItem[], droppe
     for (const item of items) if (await canSee(reader, item.subject)) visible.push(item);
     if (visible.length === 0) return;
 
+    const left = visible.length === items.length ? dropped : 0;
+    const single = visible.length === 1 && left === 0;
+    const actions = single ? await actionsOf(visible[0], device.userId, reader) : [];
     const unread = await unreadCount(reader).catch(() => null);
-    await sendAndRecord(device, payloadFor(visible, visible.length === items.length ? dropped : 0, unread), { retry: true });
+    await sendAndRecord(device, payloadFor(visible, left, unread, actions), { retry: true });
   } catch (err) {
     console.error("[push] Invio non riuscito:", err instanceof Error ? err.message : err);
   }
+}
+
+/**
+ * The buttons of one notification for one account: those it may use on the
+ * project, two at most, each that acts with a token of its own, bound to the
+ * account — the route that takes it wants that account's session as well.
+ * A button that could not be made is left out; the notification goes anyway.
+ */
+async function actionsOf(item: PushItem, userId: string, reader: Principal): Promise<PushAction[]> {
+  if (item.buttons.length === 0) return [];
+  const access = new Map<string, ReturnType<typeof projectAccess> | null>();
+  for (const projectId of new Set(item.buttons.map((button) => button.projectId))) {
+    const ref = await projectRef(projectId);
+    access.set(projectId, ref ? projectAccess(reader, ref) : null);
+  }
+  const may = (button: ActionButton) => {
+    const granted = access.get(button.projectId);
+    return granted !== null && granted !== undefined && satisfies(granted, PROJECT_ACTIONS[BUTTON_NEEDS[button.kind]]);
+  };
+
+  const out: PushAction[] = [];
+  for (const button of pushButtons(item.buttons, { single: true, may })) {
+    try {
+      const token =
+        button.kind === "open"
+          ? null
+          : (
+              await mintAction({
+                kind: button.kind,
+                ttlMs: ALERT_ACTION_TTL_MS,
+                userId,
+                projectId: button.projectId,
+                deploymentId: button.deploymentId ?? null,
+                commitSha: button.commitSha ?? null,
+                notificationId: item.ids[0] ?? null,
+              })
+            ).token;
+      const action = pushAction(button, token);
+      if (action) out.push(action);
+    } catch (err) {
+      console.error("[push] Bottone della notifica non creato:", err instanceof Error ? err.message : err);
+    }
+  }
+  return out;
 }
 
 /**
