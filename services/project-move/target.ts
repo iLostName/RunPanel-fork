@@ -94,6 +94,8 @@ export interface InJournal {
   services: { id: string; port: number; containerName: string; started: boolean }[];
   hosts: { id: string; hostname: string; instant: boolean }[];
   domainsCreated: string[];
+  /** The cron checks that stayed on the server it left, by name: the page offers to tie them again there. */
+  heartbeats?: string[];
   archive?: { ref: string; sha256: string; bytes: number };
   import?: { state: "running" | "done" | "failed"; uploadId: string | null; error: string | null; at: string };
   deploy?: { state: "running" | "done" | "failed" | "skipped"; deploymentId: string | null; error: string | null; at: string };
@@ -339,6 +341,7 @@ export async function createIncoming(
     services: [],
     hosts: [],
     domainsCreated: [],
+    heartbeats: pkg.heartbeats,
     lines: [],
   };
   line(journal, "prepare", `Arriva da «${pkg.sourceName}»: ${slug}${port ? `, porta ${port}` : ""}`);

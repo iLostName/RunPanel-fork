@@ -203,6 +203,24 @@ export async function run({ base, dataDir, repoRoot }) {
     const auditA = JSON.stringify(res.body);
     r.check("A's activity says it started and was undone", auditA.includes("project.move.start") && auditA.includes("project.move.abort"), auditA.slice(0, 300));
 
+    // --- a move whose server of arrival gives up on its own ----------------------------------------------------
+    res = await a.call(`/api/projects/${projectId}/move`, json("POST", { target: memberB.id, confirm: "Negozio", accept }));
+    const lostMove = res.body?.moveId;
+    res = await until(() => a.call(`/api/projects/${projectId}/move`), (x) => x.body?.move?.state === "paused");
+    r.check("another move, held before the switch", res.body?.move?.id === lostMove && res.body.move.step === "switch", show(res));
+    res = await b.call(`/api/projects/${projectId}/move`);
+    r.check("B shows it arriving, with «Annulla l'arrivo»", res.body?.move?.direction === "in" && res.body.move.canAbort === true, show(res));
+    res = await b.call(`/api/projects/${projectId}/move/${lostMove}/abort`, { method: "POST" });
+    r.check("B gives up on the arrival by itself (the way out when A is gone)", res.status === 202, show(res));
+    res = await b.call(`/api/projects/${projectId}`);
+    r.check("and has nothing left of it", res.status === 404, show(res));
+    res = await a.call(`/api/projects/${projectId}/move/${lostMove}/abort`, { method: "POST" });
+    r.check("A undoes its side all the same", res.status === 202, show(res));
+    res = await until(() => a.call(`/api/projects/${projectId}/move`), (x) => x.body?.move?.state === "aborted");
+    r.check("A's move ends undone", res.body?.move?.state === "aborted", show(res));
+    res = await a.call(`/api/projects/${projectId}`);
+    r.check("and A has the project as it was", res.status === 200 && res.body?.move === null && res.body?.status === "stopped", show(res));
+
     // --- second move: resumed to the end ----------------------------------------------------------------------
     res = await a.call(`/api/projects/${projectId}/move`, json("POST", { target: memberB.id, confirm: "Negozio", accept }));
     const secondMove = res.body?.moveId;
@@ -242,6 +260,12 @@ export async function run({ base, dataDir, repoRoot }) {
     const site = join(serverB.dataDir, "repos", slug, "index.html");
     r.check("its files, byte for byte", existsSync(site) && readFileSync(site, "utf8").includes("Ciao dal negozio") && existsSync(join(serverB.dataDir, "repos", slug, "css", "site.css")));
     r.check("the archive's folder is gone on B", filesUnder(join(serverB.dataDir, "moves")).length === 0);
+    res = await b.call(`/api/projects/${projectId}/move`);
+    r.check(
+      "B's page says it arrived, and offers to tie again the cron check left on A",
+      res.body?.move?.direction === "in" && res.body.move.state === "done" && res.body.move.heartbeats?.includes("Backup notte"),
+      show(res)
+    );
 
     // The account's grant names the project by its id, the same on both servers.
     await a.call("/api/cluster/sync", { method: "POST" });
@@ -282,7 +306,7 @@ export async function run({ base, dataDir, repoRoot }) {
     const sqlite = new Database(join(dataDir, "runpanel.db"), { readonly: true });
     try {
       const rows = sqlite.prepare("SELECT journal FROM project_moves").all();
-      r.check("the journals are sealed: no variable, no password in clear", rows.length === 2 && rows.every((row) => !row.journal.includes(SECRET) && !row.journal.includes("password")));
+      r.check("the journals are sealed: no variable, no password in clear", rows.length === 3 && rows.every((row) => !row.journal.includes(SECRET) && !row.journal.includes("password")));
     } finally {
       sqlite.close();
     }

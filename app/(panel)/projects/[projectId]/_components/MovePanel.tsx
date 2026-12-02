@@ -43,6 +43,7 @@ interface MoveView {
   waitingForDns: boolean;
   dns: { hostname: string; lines: string[]; ready: boolean | null }[];
   cloudflare: string[];
+  heartbeats: string[];
   expert: {
     lines: { at: string; step: string; text: string }[];
     archive: { bytes: number; sha256: string; runId: string } | null;
@@ -124,7 +125,11 @@ export function MovePanel({ project, onChanged }: { project: Project; onChanged:
         title={title}
         description={description}
         actions={
-          !incoming && active ? (
+          incoming && active && move.canAbort ? (
+            <Button size="sm" variant="ghost" className="text-danger" isDisabled={busy} onPress={() => setAborting(true)}>
+              Annulla l&apos;arrivo
+            </Button>
+          ) : !incoming && active ? (
             <div className="flex flex-wrap items-center gap-2">
               {move.canResume && (
                 <Button size="sm" variant="primary" isPending={busy} onPress={() => void act("resume", "Trasloco ripreso")}>
@@ -210,6 +215,19 @@ export function MovePanel({ project, onChanged }: { project: Project; onChanged:
       {move.cloudflare.length > 0 && <p className="text-muted text-xs">Su Cloudflare il record l&apos;ha cambiato il pannello: {move.cloudflare.join(", ")}.</p>}
 
       {incoming && move.state === "done" && <p className="text-muted text-xs">Arrivato da «{move.memberName}».</p>}
+      {incoming && move.heartbeats.length > 0 && (
+        <Hint tone="info" title="Controlli dei cron rimasti indietro">
+          {`${
+            move.heartbeats.length === 1
+              ? `Il controllo «${move.heartbeats[0]}» è rimasto`
+              : `I controlli ${move.heartbeats.map((name) => `«${name}»`).join(", ")} sono rimasti`
+          } su «${move.memberName}», senza progetto, e ${move.heartbeats.length === 1 ? "continua" : "continuano"} ad avvisare. `}
+          <Link href={href("/heartbeats", move.memberId)} className="text-accent hover:underline">
+            Aprili su «{move.memberName}»
+          </Link>{" "}
+          per ricollegarli, o creane di nuovi qui.
+        </Hint>
+      )}
       {!incoming && move.state === "done" && (
         <Link href={href(`/projects/${project.id}`, move.memberId)} className="text-accent text-sm hover:underline">
           Apri il progetto su «{move.memberName}»
@@ -244,12 +262,16 @@ export function MovePanel({ project, onChanged }: { project: Project; onChanged:
       <ConfirmDialog
         isOpen={aborting}
         onOpenChange={setAborting}
-        title="Annullare il trasloco?"
-        description={`«${move.memberName}» toglie quello che ha preparato e il sito torna su questo server com'era. Se «${move.memberName}» serviva già i nomi, la sua copia si ferma e va nel suo cestino con i dati scritti lì nel frattempo.`}
-        confirmLabel="Annulla il trasloco"
+        title={incoming ? "Annullare l'arrivo?" : "Annullare il trasloco?"}
+        description={
+          incoming
+            ? `Serve solo se «${move.memberName}» non risponde più: il trasloco lo guida lui, e lì si annulla con «Annulla e riaccendi». Qui si toglie quello che è arrivato; se questo server serviva già i nomi, la copia si ferma e va nel cestino con i dati scritti qui nel frattempo.`
+            : `«${move.memberName}» toglie quello che ha preparato e il sito torna su questo server com'era. Se «${move.memberName}» serviva già i nomi, la sua copia si ferma e va nel suo cestino con i dati scritti lì nel frattempo.`
+        }
+        confirmLabel={incoming ? "Annulla l'arrivo" : "Annulla il trasloco"}
         destructive
         onConfirm={async () => {
-          await act("abort", "Il trasloco si sta annullando");
+          await act("abort", incoming ? "Arrivo annullato" : "Il trasloco si sta annullando");
         }}
       />
       <ConfirmDialog

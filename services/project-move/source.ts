@@ -76,6 +76,7 @@ import { restartScheduleColumns } from "../restart-scheduler";
 import { trashProject } from "../trash";
 import { folderBytes, helperImage, volumeBytes } from "../trash/size";
 import { buildPackage } from "./package";
+import { undoIncoming } from "./target";
 import { callTarget, retrying, targetMember, wait, type TargetMember } from "./remote";
 import * as store from "./store";
 import type { MoveRow } from "./store";
@@ -739,20 +740,40 @@ async function until(ctx: StepContext, done: (status: TargetStatus) => "ok" | "w
   }
 }
 
+/** How many times a job of the other server is asked again after it failed — a restart of that server, say. */
+const JOB_RETRIES = 2;
+
 async function stepImport(ctx: StepContext): Promise<StepOutcome> {
   const { journal, member, move } = ctx;
   if (!journal.export || !journal.transfer) throw new MoveError("Manca l'archivio del trasloco");
-  const status = await targetStatus(ctx);
-  if (status.import?.state === "done") return "next";
-  if (status.import?.state !== "running") {
-    const state = await clusterState();
-    if (!state) throw new MoveError("Questo server non fa parte di un cluster");
-    const sealed = sealMovePayload(state.secret, move.id, JSON.stringify({ ref: journal.transfer.ref, sha256: journal.export.sha256, password: journal.export.password }));
-    await retrying(() => callTarget(member, ctx.userId, `/api/cluster/moves/${move.id}/import`, { body: { sealed }, signal: ctx.signal }), ctx.signal);
-    line(journal, "import", `«${member.name}» ripristina i dati`);
-    await ctx.save();
+  for (let attempt = 0; ; attempt++) {
+    const status = await targetStatus(ctx);
+    if (status.import?.state === "done") break;
+    if (status.import?.state !== "running") {
+      const state = await clusterState();
+      if (!state) throw new MoveError("Questo server non fa parte di un cluster");
+      const sealed = sealMovePayload(state.secret, move.id, JSON.stringify({ ref: journal.transfer.ref, sha256: journal.export.sha256, password: journal.export.password }));
+      await retrying(() => callTarget(member, ctx.userId, `/api/cluster/moves/${move.id}/import`, { body: { sealed }, signal: ctx.signal }), ctx.signal);
+      line(journal, "import", attempt === 0 ? `«${member.name}» ripristina i dati` : `«${member.name}» ripristina di nuovo i dati`);
+      await ctx.save();
+    }
+    let failed: string | null = null;
+    await until(
+      ctx,
+      (s) => {
+        if (s.import?.state === "done") return "ok";
+        if (s.import?.state === "failed") {
+          failed = s.import.error ?? "motivo sconosciuto";
+          return "ok";
+        }
+        return "wait";
+      },
+      3 * 3_600_000
+    );
+    if (failed === null) break;
+    if (attempt >= JOB_RETRIES) throw new MoveError(`Ripristino su «${member.name}» non riuscito: ${failed}`);
+    line(journal, "import", `Ripristino non riuscito (${failed}): riprovo`);
   }
-  await until(ctx, (s) => (s.import?.state === "done" ? "ok" : s.import?.state === "failed" ? `Ripristino su «${member.name}» non riuscito: ${s.import.error ?? "motivo sconosciuto"}` : "wait"), 3 * 3_600_000);
   journal.imported = { at: nowIso() };
   line(journal, "import", "Dati ripristinati");
   return "next";
@@ -760,36 +781,45 @@ async function stepImport(ctx: StepContext): Promise<StepOutcome> {
 
 async function stepDeploy(ctx: StepContext): Promise<StepOutcome> {
   const { journal, member, move, project } = ctx;
-  const status = await targetStatus(ctx);
-  const doneAlready = status.deploy && (status.deploy.state === "done" || status.deploy.state === "skipped");
-  if (!doneAlready && status.deploy?.state !== "running") {
-    const db = await getDb();
-    const online = await db
-      .selectFrom("deployments")
-      .select(["commit_sha"])
-      .where("project_id", "=", project.id)
-      .where("status", "=", "running")
-      .orderBy("started_at", "desc")
-      .executeTakeFirst();
-    const start = journal.window?.wasUp === true;
-    await retrying(
-      () => callTarget(member, ctx.userId, `/api/cluster/moves/${move.id}/deploy`, { body: { commitSha: online?.commit_sha ?? null, start }, signal: ctx.signal }),
-      ctx.signal
+  const start = journal.window?.wasUp === true;
+  for (let attempt = 0; ; attempt++) {
+    const status = await targetStatus(ctx);
+    if (status.deploy?.state === "done" || status.deploy?.state === "skipped") break;
+    if (status.deploy?.state !== "running") {
+      const db = await getDb();
+      const online = await db
+        .selectFrom("deployments")
+        .select(["commit_sha"])
+        .where("project_id", "=", project.id)
+        .where("status", "=", "running")
+        .orderBy("started_at", "desc")
+        .executeTakeFirst();
+      await retrying(
+        () => callTarget(member, ctx.userId, `/api/cluster/moves/${move.id}/deploy`, { body: { commitSha: online?.commit_sha ?? null, start }, signal: ctx.signal }),
+        ctx.signal
+      );
+      line(journal, "deploy", start ? `Deploy su «${member.name}»${online?.commit_sha ? ` di ${online.commit_sha.slice(0, 7)}` : ""}` : "L'app era ferma: niente deploy");
+      await ctx.save();
+    }
+    let failed: string | null = null;
+    await until(
+      ctx,
+      (s) => {
+        if (s.deploy?.state === "done" || s.deploy?.state === "skipped") return "ok";
+        if (s.deploy?.state === "failed") {
+          failed = s.deploy.error ?? "motivo sconosciuto";
+          return "ok";
+        }
+        return "wait";
+      },
+      90 * 60_000
     );
-    line(journal, "deploy", start ? `Deploy su «${member.name}»${online?.commit_sha ? ` di ${online.commit_sha.slice(0, 7)}` : ""}` : "L'app era ferma: niente deploy");
-    await ctx.save();
+    if (failed === null) break;
+    // Once more only: a build that fails for its own reasons would fail again, with the site down meanwhile.
+    if (attempt >= 1) throw new MoveError(`Deploy su «${member.name}» non riuscito: ${failed}`);
+    line(journal, "deploy", `Deploy non riuscito (${failed}): riprovo una volta`);
   }
-  await until(
-    ctx,
-    (s) =>
-      s.deploy?.state === "done" || s.deploy?.state === "skipped"
-        ? "ok"
-        : s.deploy?.state === "failed"
-          ? `Deploy su «${member.name}» non riuscito: ${s.deploy.error ?? "motivo sconosciuto"}`
-          : "wait",
-    90 * 60_000
-  );
-  journal.deployed = { deploymentId: null, started: journal.window?.wasUp === true, at: nowIso() };
+  journal.deployed = { deploymentId: null, started: start, at: nowIso() };
   return "next";
 }
 
@@ -1245,8 +1275,15 @@ async function rollback(move: MoveRow, journal: OutJournal, driver: Driver): Pro
 
 // --- What a person may do ----------------------------------------------------------------------------------------------------
 
-export async function abortMove(move: MoveRow, userId: string): Promise<void> {
-  if (move.direction !== "out") throw new MoveError("Il trasloco si guida dal server di partenza", 409);
+export async function abortMove(move: MoveRow, userId: string, principal: Principal): Promise<void> {
+  if (move.direction === "in") {
+    // The way out on the server it arrives at, when the one it leaves is gone
+    // for good: what arrived goes — into this server's trash if it already
+    // served the names — and the project there stays as it was.
+    if (!isActiveState(move.state)) throw new MoveError("L'arrivo non è più in corso", 409);
+    await undoIncoming(move, { memberId: move.member_id, userId, principal });
+    return;
+  }
   if (!isMoveStep(move.step) || !canAbort({ state: move.state, step: move.step })) throw new MoveError("Il trasloco non si può più annullare", 409);
   drive(move.id, (driver) => {
     if (driver.abortRequested) return;
@@ -1304,6 +1341,8 @@ export interface MoveView {
   waitingForDns: boolean;
   dns: { hostname: string; lines: string[]; ready: boolean | null }[];
   cloudflare: string[];
+  /** Arriving: the cron checks that stayed on the server it left, to tie them again there. */
+  heartbeats: string[];
   /** For expert mode: what happened, the archive, the records before and after. Never a password. */
   expert: {
     lines: { at: string; step: string; text: string }[];
@@ -1334,7 +1373,7 @@ export function viewOf(move: MoveRow, expert: boolean): MoveView {
       label: phaseLabel(phase.id, move.member_name, phase.id === "copy" && step === "transfer" ? percent : null),
       status: phase.status,
     })),
-    canAbort: move.direction === "out" && canAbort({ state: move.state, step }),
+    canAbort: move.direction === "out" ? canAbort({ state: move.state, step }) : isActiveState(move.state),
     canResume: move.direction === "out" && canResume({ state: move.state }),
     waitingForDns: move.direction === "out" && step === "dns" && move.state === "waiting",
     dns: (journal?.switched?.manual ?? []).map((entry) => ({
@@ -1343,6 +1382,7 @@ export function viewOf(move: MoveRow, expert: boolean): MoveView {
       ready: driver?.dns.find((state) => state.hostname === entry.hostname)?.ready ?? null,
     })),
     cloudflare: (journal?.switched?.cloudflare ?? []).map((entry) => entry.hostname),
+    heartbeats: move.direction === "in" ? (store.openJournal<{ heartbeats?: string[] }>(move)?.heartbeats ?? []) : [],
     expert: expert && journal
       ? {
           lines: journal.lines.slice(-100),

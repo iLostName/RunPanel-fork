@@ -78,6 +78,8 @@ export interface MovePackage {
   errors: { settings: ErrorSettings; dsnId: number; publicKey: string } | null;
   sleep: { enabled: boolean; idleMinutes: number } | null;
   oneTime: OneTimeCommandsTable[];
+  /** The cron checks tied to it, by name: they stay over there, and the page here offers to tie them again. */
+  heartbeats: string[];
 }
 
 function openCredentials(value: string): MovedService["row"]["credentials"] {
@@ -101,7 +103,7 @@ export async function buildPackage(
   input: { moveId: string; sourceName: string; options: MovePackage["options"] }
 ): Promise<MovePackage> {
   const db = await getDb();
-  const [groups, services, hosts, tasks, maintenance, oneTime] = await Promise.all([
+  const [groups, services, hosts, tasks, maintenance, oneTime, heartbeats] = await Promise.all([
     db
       .selectFrom("project_env_groups")
       .innerJoin("env_groups", "env_groups.id", "project_env_groups.group_id")
@@ -129,6 +131,7 @@ export async function buildPackage(
     db.selectFrom("project_tasks").selectAll().where("project_id", "=", project.id).execute(),
     db.selectFrom("project_maintenance").selectAll().where("project_id", "=", project.id).executeTakeFirst(),
     db.selectFrom("one_time_commands").selectAll().where("project_id", "=", project.id).where("status", "=", "queued").execute(),
+    db.selectFrom("heartbeat_checks").select("name").where("project_id", "=", project.id).execute(),
   ]);
 
   const movedServices: MovedService[] = [];
@@ -182,6 +185,7 @@ export async function buildPackage(
     errors: await exportedErrorSource(project.id),
     sleep: sleepRow ? parseSleepSettings(sleepRow) : null,
     oneTime,
+    heartbeats: heartbeats.map((check) => check.name),
   };
 }
 
@@ -231,6 +235,7 @@ export function readPackage(raw: unknown): MovePackage {
         : null,
     sleep: pkg.sleep && typeof pkg.sleep === "object" ? { enabled: pkg.sleep.enabled === true, idleMinutes: Number(pkg.sleep.idleMinutes) } : null,
     oneTime: list<OneTimeCommandsTable>(pkg.oneTime),
+    heartbeats: list<string>(pkg.heartbeats).filter((name) => typeof name === "string").map((name) => name.slice(0, 100)).slice(0, 50),
   };
 }
 
