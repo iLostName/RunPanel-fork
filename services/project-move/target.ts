@@ -298,7 +298,13 @@ export async function createIncoming(
   } catch {
     throw new MoveRefusal(400, "Pacchetto del trasloco non valido");
   }
-  const pkg = readPackage(JSON.parse(text));
+  let pkg: MovePackage;
+  try {
+    pkg = readPackage(JSON.parse(text));
+  } catch (err) {
+    // What the package breaks, in words: nothing of it is made here.
+    throw new MoveRefusal(400, err instanceof Error && !(err instanceof SyntaxError) ? err.message : "Pacchetto del trasloco non valido", "invalid_package");
+  }
   if (pkg.moveId !== moveId) throw new MoveRefusal(400, "Il pacchetto è di un altro trasloco");
   refuseBeyondPermissions(caller.principal, pkg);
 
@@ -573,7 +579,8 @@ async function makeProject(
         volume.origin === "compose"
           ? ["--label", `${LABEL_COMPOSE_PROJECT}=${composeProjectName(ctx.slug)}`, ...(volume.composeVolume ? ["--label", `com.docker.compose.volume=${volume.composeVolume}`] : [])]
           : labelArgs({ project: ctx.slug });
-      const made = await dockerTry(["volume", "create", ...labels, volume.name], { timeout: 30_000 });
+      // `--`: a name is never read as an option, whatever the package said (lib/move-package.ts checked it too).
+      const made = await dockerTry(["volume", "create", ...labels, "--", volume.name], { timeout: 30_000 });
       if (!made) throw new Error(`Il volume ${volume.name} non si è potuto creare`);
       journal.volumes = [...(journal.volumes ?? []), volume.name];
     }
@@ -644,27 +651,59 @@ async function makeProject(
     await syncCloudflare().catch(() => undefined);
   }
 
-  // Tasks, off until the end.
+  // Tasks, off until the end, column by column: nothing the package adds goes in. Approved
+  // for the host by whoever wrote them over there, they stay so only for someone who may here.
+  const mayHost = hasPermission(ctx.caller.principal, "host");
   for (const task of pkg.tasks) {
     await db
       .insertInto("project_tasks")
       .values({
-        ...task,
+        id: task.id,
         project_id: row.id,
+        name: task.name,
+        command: task.command,
+        cron: task.cron,
+        timezone: task.timezone,
         enabled: 0,
+        timeout_sec: task.timeout_sec,
+        service: task.service,
+        runs_in: task.runs_in,
+        host_approved: mayHost && task.host_approved === 1 ? 1 : 0,
         next_run_at: null,
         schedule_zone: null,
         last_run_id: null,
         consecutive_failures: 0,
         failure_notified_at: null,
+        watch_missed: task.watch_missed === 1 ? 1 : 0,
         missed_notified_at: null,
+        created_by: task.created_by,
+        created_at: task.created_at,
         updated_at: now,
       })
       .execute();
   }
-  // One-time commands still waiting for a deploy.
+  // One-time commands still waiting for a deploy, column by column as well.
   for (const command of pkg.oneTime) {
-    await db.insertInto("one_time_commands").values({ ...command, project_id: row.id, deployment_id: null, status: "queued" }).execute();
+    await db
+      .insertInto("one_time_commands")
+      .values({
+        id: command.id,
+        project_id: row.id,
+        phase: command.phase,
+        command: command.command,
+        label: command.label,
+        continue_on_error: command.continue_on_error === 1 ? 1 : 0,
+        status: "queued",
+        position: command.position,
+        attempts: command.attempts,
+        deployment_id: null,
+        commit_sha: command.commit_sha,
+        error_message: command.error_message,
+        started_at: command.started_at,
+        finished_at: command.finished_at,
+        created_at: command.created_at,
+      })
+      .execute();
   }
 
   // The page, the notes, the badges, the errors, the sleep: never fatal, as in a restore.
@@ -1033,7 +1072,7 @@ async function removeIncoming(move: MoveRow, journal: InJournal, mode: "delete" 
   }
   // The volumes it made, Compose's too: copies, before anything was served from them.
   if (mode === "delete" && (journal.volumes?.length ?? 0) > 0) {
-    for (const name of journal.volumes ?? []) await dockerTry(["volume", "rm", name], { timeout: 30_000 });
+    for (const name of journal.volumes ?? []) await dockerTry(["volume", "rm", "--", name], { timeout: 30_000 });
   }
   // Domains this move made, unless a name uses them since.
   for (const id of journal.domainsCreated) {

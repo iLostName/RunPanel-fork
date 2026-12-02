@@ -6,6 +6,7 @@ import type { OneTimeCommandsTable, ProjectNotesTable, ProjectTasksTable, Projec
 import { normalizeOrigin } from "@/lib/error-envelope";
 import { readErrorSettings, type ErrorSettings } from "@/lib/error-rules";
 import type { HistoryEntry } from "@/lib/env-history";
+import { movePackageProblem } from "@/lib/move-package";
 import type { MaintenanceBefore } from "@/lib/project-move";
 import { isInstantHostname } from "@/lib/proxy-names";
 import { parseSleepSettings } from "@/lib/sleep";
@@ -189,7 +190,12 @@ export async function buildPackage(
   };
 }
 
-/** What a package says, read again on the other side: nothing in it is trusted as it came. */
+/**
+ * What a package says, read again on the other side: nothing in it is trusted
+ * as it came. Its slug, its volumes, its names, its tasks and its commands are
+ * held to this panel's own rules (lib/move-package.ts), and a package that
+ * breaks one is refused whole.
+ */
 export function readPackage(raw: unknown): MovePackage {
   const pkg = raw as Partial<MovePackage> | null;
   if (!pkg || pkg.v !== 1 || typeof pkg.moveId !== "string" || !pkg.project || typeof pkg.project.id !== "string") {
@@ -200,7 +206,7 @@ export function readPackage(raw: unknown): MovePackage {
     const v = (value ?? {}) as { vars?: unknown; versions?: unknown };
     return { vars: list<HistoryEntry>(v.vars), versions: list<MovedVersion>(v.versions) };
   };
-  return {
+  const read: MovePackage = {
     v: 1,
     moveId: pkg.moveId,
     sourceName: typeof pkg.sourceName === "string" ? pkg.sourceName.slice(0, 100) : "un altro server",
@@ -237,6 +243,9 @@ export function readPackage(raw: unknown): MovePackage {
     oneTime: list<OneTimeCommandsTable>(pkg.oneTime),
     heartbeats: list<string>(pkg.heartbeats).filter((name) => typeof name === "string").map((name) => name.slice(0, 100)).slice(0, 50),
   };
+  const problem = movePackageProblem(read);
+  if (problem) throw new Error(`Pacchetto del trasloco rifiutato: ${problem}`);
+  return read;
 }
 
 /** The container a database gets over there, under the project's slug there. */

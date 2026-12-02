@@ -1,4 +1,5 @@
 import { createReporter } from "../harness.mjs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -424,6 +425,139 @@ export async function run({ repoRoot }) {
     r.check("arriving", m.incomingLabel("pa") === "In arrivo da «pa»");
     r.check("the trash's detail and notice", m.movedDetail("or") === "spostato su «or»" && m.movedNotice("or", "2 dicembre") === "Spostato su «or» il 2 dicembre");
     r.check("the extra confirmation of a restore", m.restoreTwiceWarning("Negozio", "or") === "«Negozio» gira già su «or»: ripristinarlo qui lo fa girare in due posti.");
+  }
+
+  // --- the package, held to this panel's rules where it arrives -----------------------------------------------------------------
+  {
+    const rules = await loadTs(repoRoot, "lib", "move-package.ts");
+    const at = "2026-12-01T10:00:00.000Z";
+    const task = (overrides = {}) => ({
+      id: "t1",
+      name: "Pulizia",
+      command: "npm run clean",
+      cron: "0 3 * * *",
+      timezone: null,
+      enabled: 1,
+      timeout_sec: 900,
+      service: null,
+      runs_in: "container",
+      host_approved: 0,
+      watch_missed: 0,
+      created_at: at,
+      ...overrides,
+    });
+    const command = (overrides = {}) => ({
+      id: "o1",
+      phase: "post-build",
+      command: "npm run migrate",
+      label: "Migrazione",
+      continue_on_error: 0,
+      position: 0,
+      attempts: 0,
+      commit_sha: null,
+      created_at: at,
+      ...overrides,
+    });
+    const pkg = (overrides = {}) => ({
+      options: { slug: "negozio" },
+      project: { id: "p1AbCdEfGh12", name: "Negozio", slug: "negozio", source_url: "https://github.com/me/negozio.git", source_branch: "main", pinned_sha: null, runtime_type: "docker" },
+      volumes: [
+        { name: "runpanel-negozio-data", origin: "runpanel", composeVolume: null },
+        { name: "negozio_db-data", origin: "compose", composeVolume: "db-data" },
+      ],
+      hosts: [
+        { id: "h1", hostname: "shop.esempio.it", domain: "esempio.it", subdomain: "shop", redirectTo: null },
+        { id: "h2", hostname: "esempio.it", domain: "esempio.it", subdomain: "", redirectTo: null },
+        { id: "h3", hostname: "www.esempio.it", domain: "esempio.it", subdomain: "www", redirectTo: "h2" },
+        { id: "h4", hostname: "app.203-0-113-7.sslip.io", domain: "203-0-113-7.sslip.io", subdomain: "app", redirectTo: null, instant: true },
+      ],
+      tasks: [task()],
+      oneTime: [command()],
+      ...overrides,
+    });
+    const project = (overrides) => pkg({ project: { ...pkg().project, ...overrides } });
+    const problem = (p) => rules.movePackageProblem(p);
+    const refused = (label, p, words) => {
+      const said = problem(p);
+      r.check(`refused: ${label}`, typeof said === "string" && (words === undefined || words.test(said)), String(said));
+    };
+
+    r.check("a package as a panel builds it is taken whole", problem(pkg()) === null, String(problem(pkg())));
+    r.check("an upload with no repository, nothing pinned, a native runtime", problem(project({ source_url: null, runtime_type: "node", pinned_sha: "a".repeat(40) })) === null);
+
+    // The slug: folders, container names, the repository's checkout here.
+    refused("a slug that climbs out of the folders", pkg({ options: { slug: "../../etc" } }), /il nome interno «\.\.\/\.\.\/etc» non è valido/);
+    refused("one with a slash", pkg({ options: { slug: "negozio/../x" } }));
+    refused("an absolute path", pkg({ options: { slug: "/root" } }));
+    refused("a dash first, which a command line reads as an option", pkg({ options: { slug: "-rf" } }));
+    refused("capitals, which no slug of the panel has", pkg({ options: { slug: "Negozio" } }));
+    refused("empty", pkg({ options: { slug: "" } }));
+    refused("past 100 characters", pkg({ options: { slug: "a".repeat(101) } }));
+    refused("the namespace of the panel's own containers", pkg({ options: { slug: "svc-postgres" } }), /riservato ai container del pannello/);
+    refused("the slug it had over there, as well", project({ slug: "../negozio" }));
+
+    // The volumes: `docker volume create` gets the name as an argument.
+    refused(
+      "a volume named like an option",
+      pkg({ volumes: [{ name: "--driver=local", origin: "runpanel", composeVolume: null }] }),
+      /il nome del volume «--driver=local» non è valido/
+    );
+    refused("a volume starting with a dash", pkg({ volumes: [{ name: "-v", origin: "runpanel", composeVolume: null }] }));
+    refused("a volume with a slash", pkg({ volumes: [{ name: "data/../../x", origin: "runpanel", composeVolume: null }] }));
+    refused("a volume that is not a name at all", pkg({ volumes: [{ name: 42, origin: "runpanel", composeVolume: null }] }));
+    refused("a volume from nowhere", pkg({ volumes: [{ name: "data", origin: "host", composeVolume: null }] }));
+    refused("a Compose name that is not one", pkg({ volumes: [{ name: "data", origin: "compose", composeVolume: "a b" }] }));
+    r.check("a volume's name, as Docker makes them", rules.isVolumeName("negozio_db-data.1") && !rules.isVolumeName("-x") && !rules.isVolumeName(".x") && !rules.isVolumeName("a/b"));
+
+    // The names: nginx's files, certificates, the DNS.
+    const withHost = (host) => pkg({ hosts: [{ id: "h9", domain: "esempio.it", subdomain: "x", redirectTo: null, ...host }] });
+    refused("a name with a path in it", withHost({ hostname: "x.esempio.it/../../etc" }), /il nome «x\.esempio\.it\/\.\.\/\.\.\/etc» non è valido/);
+    refused("a name with a space and a directive after it", withHost({ hostname: "x.esempio.it; include /etc/passwd" }));
+    refused("a wildcard", withHost({ hostname: "*.esempio.it" }));
+    refused("capitals", withHost({ hostname: "X.Esempio.it" }));
+    refused("a name with a newline", withHost({ hostname: "x.esempio.it\nserver_name evil" }));
+    refused("a subdomain of two labels", withHost({ hostname: "a.b.esempio.it", subdomain: "a.b" }), /il sottodominio «a\.b» non è valido/);
+    refused("a domain that is not one", withHost({ hostname: "x.esempio.it", domain: "esempio" }));
+    refused("an id that is not one", withHost({ id: "../h", hostname: "x.esempio.it" }));
+    refused("a redirect to an id that is not one", withHost({ hostname: "x.esempio.it", redirectTo: "h 1" }));
+
+    // The tasks and the commands run once: the schemas of their own pages.
+    refused("a task with only comments", pkg({ tasks: [task({ command: "# niente" })] }), /l'attività «Pulizia» non è valida: Il comando contiene solo commenti/);
+    refused("a task with an empty command", pkg({ tasks: [task({ command: "" })] }));
+    refused("a task with a schedule that is not one", pkg({ tasks: [task({ cron: "every day" })] }));
+    refused("a task in a zone nobody knows", pkg({ tasks: [task({ timezone: "Europe/Atlantide" })] }));
+    refused("a task that may run for a week", pkg({ tasks: [task({ timeout_sec: 7 * 86_400 })] }));
+    refused("a task whose name is not text", pkg({ tasks: [task({ name: { evil: 1 } })] }), /un campo ha un valore che non può avere|non è valida/);
+    refused("a task that does not say where it runs", pkg({ tasks: [task({ runs_in: "somewhere" })] }));
+    refused("a task with an id that is not one", pkg({ tasks: [task({ id: "t 1" })] }));
+    refused("more tasks than a project may have", pkg({ tasks: Array.from({ length: 51 }, (_, i) => task({ id: `t${i}` })) }), /più di 50 attività/);
+    refused("a command run once at a moment no deploy has", pkg({ oneTime: [command({ phase: "whenever" })] }), /il comando da eseguire una volta «Migrazione» non è valido/);
+    refused("an empty command run once", pkg({ oneTime: [command({ command: "   " })] }));
+    refused("one with no place in the queue", pkg({ oneTime: [command({ position: -1 })] }));
+    refused("one tied to a commit that is not one", pkg({ oneTime: [command({ commit_sha: "HEAD; rm -rf /" })] }));
+    refused("more commands than the queue holds", pkg({ oneTime: Array.from({ length: 51 }, (_, i) => command({ id: `o${i}` })) }));
+
+    // The project's row: what reaches git and the runtime.
+    refused("a repository that is an option of git", project({ source_url: "--upload-pack=touch /tmp/x" }), /l'indirizzo del repository/);
+    refused("one on the disk of this server", project({ source_url: "file:///root/.ssh" }));
+    refused("a branch that is an option", project({ source_branch: "-x" }), /il ramo «-x» non è valido/);
+    refused("a pin that is not a commit", project({ pinned_sha: "HEAD; rm -rf /" }));
+    refused("a runtime the panel does not have", project({ runtime_type: "php" }));
+    refused("an id that is not one", project({ id: "../p1" }));
+    refused("a name too long", project({ name: "n".repeat(101) }));
+    r.check(
+      "and what it quotes is short and on one line",
+      (problem(withHost({ hostname: `${"a".repeat(200)}\n.esempio.it` })) ?? "").length < 120 && !(problem(withHost({ hostname: "a\nb" })) ?? "\n").includes("\n")
+    );
+
+    const read = (...parts) => readFileSync(join(repoRoot, ...parts), "utf8");
+    const packageTs = read("services", "project-move", "package.ts");
+    const targetTs = read("services", "project-move", "target.ts");
+    r.check("the package is held to them as it is read, and refused whole", /const problem = movePackageProblem\(read\);\s*if \(problem\) throw new Error\(`Pacchetto del trasloco rifiutato: \$\{problem\}`\);/.test(packageTs));
+    r.check("a refusal is a 400 in words, before anything is made", targetTs.indexOf('"invalid_package"') > 0 && targetTs.indexOf('"invalid_package"') < targetTs.indexOf("await store.insertMove(move)"));
+    r.check("docker reads a volume's name after --, never as an option", targetTs.includes('"volume", "create", ...labels, "--", volume.name') && targetTs.includes('"volume", "rm", "--", name'));
+    r.check("tasks and commands go in column by column, nothing the package adds", !/\.\.\.task,|\.\.\.command,/.test(targetTs));
+    r.check("a task stays approved for the host only for whoever may here", targetTs.includes("host_approved: mayHost && task.host_approved === 1 ? 1 : 0"));
   }
 
   // --- migration 074 -----------------------------------------------------------------------------------------------------------
