@@ -528,13 +528,17 @@ async function stepPrepare(ctx: StepContext): Promise<StepOutcome> {
   if (sealed.length > 9 * 1024 * 1024) throw new MoveError("La configurazione del progetto, con la cronologia delle variabili, è troppo grande per un trasloco");
   const created = await retrying(
     () =>
-      callTarget<{ slug: string; port: number | null }>(member, ctx.userId, "/api/cluster/moves", {
+      callTarget<{ slug: string; port: number | null; preparing?: boolean }>(member, ctx.userId, "/api/cluster/moves", {
         body: { moveId: ctx.move.id, protocol: MOVE_PROTOCOL, encoding: "gzip", sealed },
         timeoutMs: 600_000,
         signal: ctx.signal,
       }),
     ctx.signal
   );
+  // A first answer that got lost while the other server was still preparing: wait for it to finish.
+  if (created.preparing) {
+    await until(ctx, (s) => (s.state === "aborted" ? `«${member.name}» non ha potuto preparare il progetto${s.error ? `: ${s.error}` : ""}` : s.state === "running" ? "wait" : "ok"), 30 * 60_000);
+  }
   journal.created = { slug: created.slug, port: created.port, at: nowIso() };
   line(journal, "prepare", `«${member.name}» ha preparato il progetto: ${created.slug}${created.port ? `, porta ${created.port}` : ""}`);
   return "next";

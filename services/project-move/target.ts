@@ -94,6 +94,8 @@ export interface InJournal {
   services: { id: string; port: number; containerName: string; started: boolean }[];
   hosts: { id: string; hostname: string; instant: boolean }[];
   domainsCreated: string[];
+  /** Volumes this move created, by name: a Compose one carries no label of the panel's, so it is named here to go with an undoing. */
+  volumes?: string[];
   /** The cron checks that stayed on the server it left, by name: the page offers to tie them again there. */
   heartbeats?: string[];
   archive?: { ref: string; sha256: string; bytes: number };
@@ -264,19 +266,20 @@ function refuseBeyondPermissions(principal: Principal, pkg: MovePackage): void {
 export async function createIncoming(
   caller: MoveCaller,
   input: { moveId: unknown; protocol: unknown; sealed: unknown; encoding?: unknown; memberName: string }
-): Promise<{ slug: string; port: number | null; created: boolean }> {
+): Promise<{ slug: string; port: number | null; created: boolean; preparing?: boolean }> {
   const moveId = typeof input.moveId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(input.moveId) ? input.moveId : null;
   if (!moveId) throw new MoveRefusal(400, "Trasloco non valido");
   if (typeof input.protocol !== "number" || input.protocol > MOVE_PROTOCOL) {
     throw new MoveRefusal(409, "Questo server ha una versione di RunPanel più vecchia: aggiornalo prima di spostarci un progetto", "old_version");
   }
 
-  // Asked again after a lost answer: what was made, as it was made.
+  // Asked again after a lost answer: what was made, as it was made — or that it is still being made.
   const again = await store.getMove(moveId);
   if (again) {
     if (again.direction !== "in" || again.member_id !== caller.memberId || again.started_by !== caller.userId) throw new MoveRefusal(409, "Trasloco già esistente");
+    if (again.state === "aborted") throw new MoveRefusal(409, again.error ? `La preparazione non è riuscita: ${again.error}` : "Il trasloco è stato annullato qui", "aborted");
     const journal = journalOf(again);
-    return { slug: journal.slug, port: journal.port, created: false };
+    return { slug: journal.slug, port: journal.port, created: false, preparing: again.step === "prepare" && again.state === "running" };
   }
 
   const opened = await openSealed(moveId, input.sealed);
@@ -563,6 +566,7 @@ async function makeProject(
           : labelArgs({ project: ctx.slug });
       const made = await dockerTry(["volume", "create", ...labels, volume.name], { timeout: 30_000 });
       if (!made) throw new Error(`Il volume ${volume.name} non si è potuto creare`);
+      journal.volumes = [...(journal.volumes ?? []), volume.name];
     }
     line(journal, "prepare", `${pkg.volumes.length} ${pkg.volumes.length === 1 ? "volume creato" : "volumi creati"}, vuoti`);
   }
@@ -1017,6 +1021,10 @@ async function removeIncoming(move: MoveRow, journal: InJournal, mode: "delete" 
       if (!deleted.ok) throw new Error(deleted.error);
       outcome = "deleted";
     }
+  }
+  // The volumes it made, Compose's too: copies, before anything was served from them.
+  if (mode === "delete" && (journal.volumes?.length ?? 0) > 0) {
+    for (const name of journal.volumes ?? []) await dockerTry(["volume", "rm", name], { timeout: 30_000 });
   }
   // Domains this move made, unless a name uses them since.
   for (const id of journal.domainsCreated) {

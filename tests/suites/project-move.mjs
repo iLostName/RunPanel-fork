@@ -84,8 +84,9 @@ export async function run({ base, dataDir, repoRoot }) {
 
   res = await a.call("/api/cluster/link-tokens", json("POST", { name: "pannello-a" }));
   const token = res.body?.token;
-  const serverB = await startServer();
-  const b = client(serverB.base);
+  const holdEnv = { RUNPANEL_TEST_MOVE_PAUSE: "switch", RUNPANEL_ALLOW_TEST_OVERRIDES: "1" };
+  let serverB = await startServer({ env: holdEnv });
+  let b = client(serverB.base);
   try {
     res = await b.call("/api/auth/login", json("POST", { setup: true, setupToken: SETUP_TOKEN, link: { panelUrl: base, token, name: "nodo-b", url: serverB.base, role: "panel" } }));
     r.check("B joins A's cluster", res.status === 200 && res.body?.linked === true, show(res));
@@ -310,6 +311,58 @@ export async function run({ base, dataDir, repoRoot }) {
     } finally {
       sqlite.close();
     }
+
+    // --- the copy left on A, deleted for good: the permissions stay -----------------------------------------
+    res = await a.call(`/api/trash/${trashId}?confirm=${encodeURIComponent("Negozio")}`, { method: "DELETE" });
+    r.check("the copy left on A is deleted for good, from the browser", res.status === 202, show(res));
+    res = await until(() => a.call(`/api/trash/${trashId}`), (x) => x.status === 404, 60_000);
+    r.check("and goes", res.status === 404, show(res));
+    res = await a.call(`/api/users/${devId}`);
+    r.check(
+      "its purge leaves the account's grant alone: it holds for the project on B",
+      (res.body?.access?.grants ?? []).some((grant) => grant.scope === "project" && grant.scopeId === projectId),
+      show(res)
+    );
+
+    // --- back from B, and a restart of B in the middle ----------------------------------------------------------------
+    res = await b.call(`/api/projects/${projectId}/move/check?target=${selfA.id}`);
+    r.check("B can send it back now that A has no copy", res.status === 200 && res.body?.plan?.blocked === false, show(res));
+    res = await b.call(`/api/projects/${projectId}/move`, json("POST", { target: selfA.id, confirm: "Negozio", accept: res.body?.plan?.confirms ?? [] }));
+    const backMove = res.body?.moveId;
+    r.check("B starts the move back", res.status === 202 && typeof backMove === "string", show(res));
+    res = await until(() => b.call(`/api/projects/${projectId}/move`), (x) => x.body?.move?.state === "paused");
+    r.check("held before its switch", res.body?.move?.step === "switch", show(res));
+    res = await a.call(`/api/projects/${projectId}`);
+    r.check("A has it arriving", res.status === 200 && res.body?.move?.direction === "in", show(res));
+
+    // B stops in the middle of a step, as a crash would leave it, and starts again over its own store.
+    await serverB.stop({ keepData: true });
+    {
+      const store = new Database(join(serverB.dataDir, "runpanel.db"));
+      try {
+        store.prepare("UPDATE project_moves SET state = 'running' WHERE id = ?").run(backMove);
+      } finally {
+        store.close();
+      }
+    }
+    serverB = await startServer({ dataDir: serverB.dataDir, env: holdEnv });
+    b = client(serverB.base);
+    res = await b.call("/api/auth/login", json("POST", { email: OWNER, password: PASSWORD }));
+    r.check("B is back", res.status === 200, show(res));
+    res = await b.call(`/api/projects/${projectId}/move`);
+    r.check(
+      "a restart pauses the move it was driving, and says so",
+      res.body?.move?.state === "paused" && /riavvio/.test(res.body?.move?.error ?? ""),
+      show(res)
+    );
+    res = await b.call(`/api/projects/${projectId}/move/${backMove}/abort`, { method: "POST" });
+    r.check("«Annulla e riaccendi» after the restart", res.status === 202, show(res));
+    res = await until(() => b.call(`/api/projects/${projectId}/move`), (x) => x.body?.move?.state === "aborted");
+    r.check("the move back is undone", res.body?.move?.state === "aborted", show(res));
+    res = await a.call(`/api/projects/${projectId}`);
+    r.check("A has nothing left of it", res.status === 404, show(res));
+    res = await b.call(`/api/projects/${projectId}`);
+    r.check("B has it as it was", res.status === 200 && res.body?.move === null && res.body?.name === "Negozio", show(res));
   } finally {
     await serverB.stop();
   }
