@@ -51,6 +51,16 @@ export async function run({ repoRoot }) {
   r.check("a rule that leaves the repository is refused and said", compiled.errors.length === 1 && /esce dal repository/.test(compiled.errors[0]), JSON.stringify(compiled.errors));
   r.check("the errors for the route", w.watchRuleError("!") !== null && w.watchRuleError("a\\b") !== null && w.watchRuleError("x".repeat(201)) !== null && w.watchRuleError("apps/web/**") === null);
   r.check("at most fifty rules are compiled", w.compileWatch(Array.from({ length: 80 }, (_, i) => `d${i}/**`)).rules.length === 50);
+  r.check("** inside a name is one more *, as in a .gitignore", watched(["apps/**.ts"], "apps/x.ts") && !watched(["apps/**.ts"], "apps/a/x.ts"));
+
+  // A rule is typed by a person and the paths arrive with a push: a glob that
+  // a regular expression would backtrack on for ever has to stay quick.
+  const started = Date.now();
+  const nasty = [`${"*a".repeat(40)}*b`, `${"**/".repeat(60)}x`, `${"a*".repeat(60)}`];
+  const longName = "a".repeat(250);
+  const deep = Array.from({ length: 200 }, () => "a").join("/");
+  const answers = nasty.flatMap((rule) => [watched([rule], longName), watched([rule], `${deep}/y`)]);
+  r.check("a glob made of stars against long paths answers at once", answers.length === 6 && Date.now() - started < 2000, `${Date.now() - started} ms`);
 
   // --- «Prova un percorso» ---------------------------------------------------------------------
   const tried = w.testPath("apps/web/**\n!**/*.md", "apps/web/README.md");

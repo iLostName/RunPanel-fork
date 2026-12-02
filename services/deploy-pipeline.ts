@@ -690,9 +690,10 @@ async function runDeploy(
       // stop is all it would do — and without downtime nothing stops.
       if (mode === "rebuild" && !zeroDowntime) await cleanForRebuild();
     }
-    // The app's folder in the version this deploy builds: checked against the
+    // The app's folder in the version this deploy builds: checked again in the
     // folder it is in now, which a version folder copied from the checkout.
-    {
+    appDir = deployDir;
+    if (appRoot) {
       const inside = appFolderIn(deployDir);
       if (!inside || !fs.existsSync(inside)) {
         throw new Error(`La cartella dell'app «${appRoot}» non c'è nella cartella della versione: controllala in Impostazioni › Build e avvio.`);

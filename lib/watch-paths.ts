@@ -60,7 +60,8 @@ export interface WatchRule {
   /** As written, without the `!`. */
   pattern: string;
   negate: boolean;
-  regex: RegExp;
+  /** Whether a path from the root of the repository matches. */
+  test: (path: string) => boolean;
 }
 
 /** The rules as lines: trimmed, without repeats and comments, bounded. */
@@ -88,40 +89,83 @@ export function watchRuleError(line: string): string | null {
   return null;
 }
 
-function escapeRegex(text: string): string {
-  return text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-}
-
-/** A glob as a regular expression over a path from the root of the repository. */
-function globToRegExp(glob: string): RegExp {
-  const hasGlob = /[*?]/.test(glob);
-  const folder = glob.endsWith("/");
-  const body = glob.replace(/\/+$/, "");
-  if (!hasGlob) return new RegExp(`^${escapeRegex(body)}(?:/.*)?$`);
-  let re = "";
-  let i = 0;
-  while (i < body.length) {
-    if (body.startsWith("**/", i)) {
-      re += "(?:.*/)?";
-      i += 3;
-    } else if (body.startsWith("/**", i) && i + 3 === body.length) {
-      re += "(?:/.*)?";
-      i += 3;
-    } else if (body.startsWith("**", i)) {
-      re += ".*";
-      i += 2;
-    } else if (body[i] === "*") {
-      re += "[^/]*";
-      i += 1;
-    } else if (body[i] === "?") {
-      re += "[^/]";
-      i += 1;
+/**
+ * One part of a path against one part of a glob: `*` any run of characters,
+ * `?` one. The iterative wildcard match with a single point to go back to,
+ * so a pattern made of stars costs at most the product of the two lengths —
+ * never the exponential backtracking a regular expression built from a glob
+ * can fall into. The rules are typed by people and the paths come with pushes.
+ */
+function matchPart(pattern: string, text: string): boolean {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && (pattern[p] === "?" || pattern[p] === text[t])) {
+      p++;
+      t++;
+    } else if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      mark = t;
+    } else if (star !== -1) {
+      p = star + 1;
+      t = ++mark;
     } else {
-      re += escapeRegex(body[i]);
-      i += 1;
+      return false;
     }
   }
-  return new RegExp(`^${re}${folder ? "(?:/.*)?" : ""}$`);
+  while (p < pattern.length && pattern[p] === "*") p++;
+  return p === pattern.length;
+}
+
+/**
+ * The parts of a path against the parts of a glob, where a part that is `**`
+ * stands for any number of folders, none included. Memoised over the two
+ * positions, so it stays polynomial whatever the rule.
+ */
+function matchParts(pattern: readonly string[], path: readonly string[]): boolean {
+  const memo = new Map<number, boolean>();
+  const go = (i: number, j: number): boolean => {
+    const key = i * (path.length + 1) + j;
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    let result: boolean;
+    if (i === pattern.length) result = j === path.length;
+    else if (pattern[i] === "**") {
+      result = false;
+      for (let k = j; k <= path.length && !result; k++) result = go(i + 1, k);
+    } else result = j < path.length && matchPart(pattern[i], path[j]) && go(i + 1, j + 1);
+    memo.set(key, result);
+    return result;
+  };
+  return go(0, 0);
+}
+
+/** Paths longer than this are not judged by the rules: in doubt, they deploy. */
+const PATH_MAX = 4096;
+
+/**
+ * A glob as a test of a path from the root of the repository.
+ *
+ * `**` is special as a whole part (`apps/**`, `**\/x`), as in a .gitignore;
+ * inside a name it is one more `*`. A trailing `/` means a folder: the folder
+ * and everything in it. A rule with no glob at all is that path and, when it
+ * is a folder, everything in it.
+ */
+function compileGlob(glob: string): (path: string) => boolean {
+  const folder = glob.endsWith("/");
+  const body = glob.replace(/\/+$/, "");
+  if (!/[*?]/.test(body)) return (path) => path === body || path.startsWith(`${body}/`);
+  const parts: string[] = [];
+  for (const part of body.split("/").filter((p) => p !== "")) {
+    const squeezed = part === "**" ? "**" : part.replace(/\*+/g, "*");
+    // Two `**` in a row are one.
+    if (squeezed === "**" && parts[parts.length - 1] === "**") continue;
+    parts.push(squeezed);
+  }
+  if (folder && parts[parts.length - 1] !== "**") parts.push("**");
+  return (path) => path.length > PATH_MAX || matchParts(parts, path.split("/").filter((p) => p !== ""));
 }
 
 /** The rules, compiled; the ones that cannot be are left out and said. */
@@ -136,7 +180,7 @@ export function compileWatch(raw: unknown): { rules: WatchRule[]; errors: string
     }
     const negate = line.startsWith("!");
     const pattern = (negate ? line.slice(1) : line).trim().replace(/^(?:\.\/|\/)+/, "");
-    rules.push({ pattern, negate, regex: globToRegExp(pattern) });
+    rules.push({ pattern, negate, test: compileGlob(pattern) });
   }
   return { rules, errors };
 }
@@ -144,7 +188,7 @@ export function compileWatch(raw: unknown): { rules: WatchRule[]; errors: string
 /** The rule that decides a path, or null when none matches. */
 function decidingRule(rules: readonly WatchRule[], file: string): WatchRule | null {
   let found: WatchRule | null = null;
-  for (const rule of rules) if (rule.regex.test(file)) found = rule;
+  for (const rule of rules) if (rule.test(file)) found = rule;
   return found;
 }
 
