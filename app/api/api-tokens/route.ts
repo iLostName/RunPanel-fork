@@ -10,6 +10,7 @@ import {
   listApiTokens,
   revokeApiToken,
 } from "@/lib/api-tokens";
+import { isBrowserSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { setSetting } from "@/lib/settings";
 import { isNodeOnly } from "@/services/cluster/state";
@@ -33,9 +34,10 @@ const createSchema = z
 
 const switchSchema = z.object({ enabled: z.boolean() }).strict();
 
+/** A person at a browser, here or on the panel that forwarded the call (lib/auth.ts): never a token. */
 function refuseToken(ctx: AuthContext): NextResponse | null {
-  if (!ctx.session.apiToken) return null;
-  return NextResponse.json({ error: "I token si gestiscono dal pannello, non con un token" }, { status: 403 });
+  if (isBrowserSession(ctx.session)) return null;
+  return NextResponse.json({ error: "I token si gestiscono dal pannello, non con un token", code: "browser_only" }, { status: 403 });
 }
 
 async function listing(userId: string) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isBrowserSession } from "@/lib/auth";
 import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { canEditUser } from "@/lib/authz";
@@ -33,9 +34,10 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   const denied = await requirePermission("users.manage");
   if (isDenied(denied)) return denied;
   // From a browser only, like minting tokens: a leaked token of whoever manages
-  // users must not be a way to strip the second factor off the accounts it can reach.
-  if (denied.session.apiToken) {
-    return NextResponse.json({ error: "Si fa dal pannello, non con un token" }, { status: 403 });
+  // users must not be a way to strip the second factor off the accounts it can
+  // reach — here, or on another server through this one (lib/auth.ts).
+  if (!isBrowserSession(denied.session)) {
+    return NextResponse.json({ error: "Si fa dal pannello, non con un token", code: "browser_only" }, { status: 403 });
   }
   const { userId } = await params;
 
