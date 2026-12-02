@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 
 import { HDR_API_TOKEN_MARK, TOKEN_SESSION_PREFIX, isApiTokenMark, lookupApiToken, readBearer } from "./api-tokens";
 import { verifySignedHeaders } from "./cluster-auth";
-import { HDR_MEMBER } from "./cluster-sign";
+import { HDR_BROWSER, HDR_MEMBER, HDR_SIGNATURE, isBrowserMark } from "./cluster-sign";
 import { sessionCookieSecure } from "./cookie-security";
 import { getDb, rowCount } from "./db";
 import { getSetting } from "./settings";
@@ -55,6 +55,24 @@ export interface SessionInfo {
   user: SessionUser;
   /** Set when the request signed in with an API token rather than a cookie. */
   apiToken?: { id: string; access: "read" | "full" };
+  /**
+   * A request another panel forwarded for someone signed in there with the
+   * browser, which it marked so (`HDR_BROWSER` in lib/cluster-sign.ts).
+   */
+  forwardedFromBrowser?: true;
+}
+
+/**
+ * Whether a person is behind this session with a browser: a session cookie
+ * of this panel, or a request another panel forwarded for one and marked so.
+ * Never an API token, never MCP (which acts with one), never a call a panel
+ * makes for itself. What only a browser may do — deleting for good from the
+ * trash — asks this.
+ */
+export function isBrowserSession(session: SessionInfo): boolean {
+  if (session.apiToken) return false;
+  if (isClusterSession(session.sessionId)) return session.forwardedFromBrowser === true;
+  return true;
 }
 
 function generateToken(): string {
@@ -220,9 +238,12 @@ async function clusterSession(requestHeaders: { get(name: string): string | null
     .where("id", "=", caller.userId)
     .executeTakeFirst();
   if (!user || user.disabled === 1) return null;
+  const signature = requestHeaders.get(HDR_SIGNATURE) ?? "";
+  const fromBrowser = isBrowserMark(caller.secret, signature, requestHeaders.get(HDR_BROWSER));
   return {
     sessionId: `cluster:${caller.member.id}`,
     user: { id: user.id, email: user.email, isOwner: user.is_owner === 1 },
+    ...(fromBrowser ? { forwardedFromBrowser: true as const } : {}),
   };
 }
 

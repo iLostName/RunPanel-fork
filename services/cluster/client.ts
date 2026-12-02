@@ -1,12 +1,14 @@
 import {
   EMPTY_BODY_SHA256,
   HDR_BODY,
+  HDR_BROWSER,
   HDR_MEMBER,
   HDR_METHOD,
   HDR_PATH,
   HDR_SIGNATURE,
   HDR_TIMESTAMP,
   HDR_USER,
+  browserMark,
   sha256Hex,
   signedHeaders,
 } from "@/lib/cluster-sign";
@@ -50,10 +52,16 @@ export interface SignedFetchInit {
    * never replace a signed one, which are set after them.
    */
   headers?: Record<string, string>;
+  /**
+   * The person behind it is signed in with the browser, not a token: the
+   * request carries the mark (`browserMark`) that lets the member do what it
+   * allows a browser alone — deleting for good from the trash.
+   */
+  browser?: boolean;
 }
 
 /** What only the signature may say: never taken from `init.headers`. */
-const SIGNED_HEADERS = new Set([HDR_MEMBER, HDR_TIMESTAMP, HDR_SIGNATURE, HDR_USER, HDR_BODY, HDR_METHOD, HDR_PATH]);
+const SIGNED_HEADERS = new Set([HDR_MEMBER, HDR_TIMESTAMP, HDR_SIGNATURE, HDR_USER, HDR_BODY, HDR_METHOD, HDR_PATH, HDR_BROWSER]);
 
 export async function signedFetch(member: { id: string; url: string }, path: string, init: SignedFetchInit = {}): Promise<Response> {
   const state = await clusterState();
@@ -67,9 +75,10 @@ export async function signedFetch(member: { id: string; url: string }, path: str
   const query = q === -1 ? "" : path.slice(q);
 
   const extra = Object.fromEntries(Object.entries(init.headers ?? {}).filter(([name]) => !SIGNED_HEADERS.has(name.toLowerCase())));
+  const secret = init.secret ?? state.secret;
   const headers: Record<string, string> = {
     ...extra,
-    ...signedHeaders(init.secret ?? state.secret, {
+    ...signedHeaders(secret, {
       method,
       path: pathname,
       query,
@@ -78,6 +87,7 @@ export async function signedFetch(member: { id: string; url: string }, path: str
       bodySha256: bodyBytes ? sha256Hex(bodyBytes) : EMPTY_BODY_SHA256,
     }),
   };
+  if (init.browser && init.userId) headers[HDR_BROWSER] = browserMark(secret, headers[HDR_SIGNATURE]);
   if (init.contentType) headers["content-type"] = init.contentType;
   if (init.accept) headers.accept = init.accept;
 

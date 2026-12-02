@@ -134,17 +134,22 @@ function checkDisk(
   const changed = previous === undefined ? level !== "ok" : previous !== level;
   if (!changed) return;
 
-  void notify({
-    key: "disk.low",
-    up: level === "ok",
-    level,
-    from: previous,
-    scope,
-    freeBytes: reading.free,
-    totalBytes: reading.total,
-    path,
-    inodes: inodesShort(reading),
-  });
+  void (async () => {
+    // What the trash holds is room that comes back at once when it is emptied.
+    const trashed = level === "ok" ? 0 : await import("../trash/store").then((m) => m.trashBytes()).catch(() => 0);
+    await notify({
+      key: "disk.low",
+      up: level === "ok",
+      level,
+      from: previous,
+      scope,
+      freeBytes: reading.free,
+      totalBytes: reading.total,
+      path,
+      inodes: inodesShort(reading),
+      trashBytes: trashed > 0 ? trashed : null,
+    });
+  })();
 }
 
 /**

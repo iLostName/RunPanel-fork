@@ -166,6 +166,11 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
     case "security.issue":
       // A lock screen is no place to say which door is open: the details are behind the tap.
       return text("Problema di sicurezza sul server", "Il controllo di sicurezza ha trovato qualcosa di grave. Il dettaglio è in Salute › Sicurezza.");
+
+    case "trash.expiring":
+      return event.error
+        ? text(message.title, "Non sono riuscito a eliminarlo dal cestino: riprovo al prossimo giro.")
+        : text(message.title, `«${event.name}» è nel cestino: domani si elimina per sempre. Se ti serve, ripristinalo.`);
   }
 }
 

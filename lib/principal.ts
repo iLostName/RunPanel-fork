@@ -27,40 +27,70 @@ export async function loadPrincipal(user: SessionUser): Promise<Principal> {
  * production is gone answers for itself, like the ordinary project it now is.
  */
 function refOf(
-  row: { id: string; folder_id: string | null; environment_of: string | null },
+  row: { id: string; folder_id: string | null; environment_of: string | null; trashed_at?: string | null },
   parent: { id: string; folder_id: string | null } | null | undefined
 ): ProjectRef {
+  const trashed = row.trashed_at ? { trashed: true } : {};
   return row.environment_of && parent
-    ? { id: row.id, folderId: parent.folder_id, parentId: parent.id }
-    : { id: row.id, folderId: row.folder_id };
+    ? { id: row.id, folderId: parent.folder_id, parentId: parent.id, ...trashed }
+    : { id: row.id, folderId: row.folder_id, ...trashed };
+}
+
+/**
+ * Whether the lists see the trash. They do not, so every list that filters
+ * by access loses what is in it by itself (lib/trash.ts); the trash's own
+ * pages pass `true` and see it, marked.
+ */
+export interface RefsOptions {
+  trash?: boolean;
 }
 
 /** Only what decides access — the folder a project is filed in, or its production's. */
-export async function projectRefs(): Promise<Map<string, ProjectRef>> {
+export async function projectRefs(opts: RefsOptions = {}): Promise<Map<string, ProjectRef>> {
   const db = await getDb();
-  const rows = await db.selectFrom("projects").select(["id", "folder_id", "environment_of"]).execute();
+  // Every row, the trash included: an environment's parent may be in it.
+  const rows = await db.selectFrom("projects").select(["id", "folder_id", "environment_of", "trashed_at"]).execute();
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return new Map(rows.map((r) => [r.id, refOf(r, r.environment_of ? byId.get(r.environment_of) : null)]));
-}
-
-export async function serviceRefs(projects?: Map<string, ProjectRef>): Promise<Map<string, ServiceRef>> {
-  const db = await getDb();
-  const byProject = projects ?? (await projectRefs());
-  const rows = await db.selectFrom("services").select(["id", "folder_id", "project_id"]).execute();
   return new Map(
-    rows.map((r) => [
-      r.id,
-      { id: r.id, folderId: r.folder_id, project: r.project_id ? byProject.get(r.project_id) ?? null : null },
-    ])
+    rows
+      .filter((r) => opts.trash || r.trashed_at === null)
+      .map((r) => [r.id, refOf(r, r.environment_of ? byId.get(r.environment_of) : null)])
   );
 }
 
+export async function serviceRefs(projects?: Map<string, ProjectRef>, opts: RefsOptions = {}): Promise<Map<string, ServiceRef>> {
+  const db = await getDb();
+  const byProject = projects ?? (await projectRefs(opts));
+  const rows = await db.selectFrom("services").select(["id", "folder_id", "project_id", "trashed_at"]).execute();
+  return new Map(
+    rows
+      .filter((r) => opts.trash || r.trashed_at === null)
+      .map((r) => [
+        r.id,
+        {
+          id: r.id,
+          folderId: r.folder_id,
+          project: r.project_id ? byProject.get(r.project_id) ?? null : null,
+          ...(r.trashed_at ? { trashed: true } : {}),
+        },
+      ])
+  );
+}
+
+/** One project's ref, the trash included: the guards answer 410 for it, the trash's routes use it. */
 export async function projectRef(projectId: string): Promise<ProjectRef | null> {
   const db = await getDb();
   const row = await db
     .selectFrom("projects")
     .leftJoin("projects as parent", "parent.id", "projects.environment_of")
-    .select(["projects.id", "projects.folder_id", "projects.environment_of", "parent.id as parent_id", "parent.folder_id as parent_folder_id"])
+    .select([
+      "projects.id",
+      "projects.folder_id",
+      "projects.environment_of",
+      "projects.trashed_at",
+      "parent.id as parent_id",
+      "parent.folder_id as parent_folder_id",
+    ])
     .where("projects.id", "=", projectId)
     .executeTakeFirst();
   if (!row) return null;
@@ -78,8 +108,10 @@ export async function serviceRef(serviceId: string): Promise<ServiceRef | null> 
       "services.id",
       "services.folder_id",
       "services.project_id",
+      "services.trashed_at",
       "projects.folder_id as project_folder_id",
       "projects.environment_of as project_environment_of",
+      "projects.trashed_at as project_trashed_at",
       "parent.id as parent_id",
       "parent.folder_id as parent_folder_id",
     ])
@@ -91,23 +123,30 @@ export async function serviceRef(serviceId: string): Promise<ServiceRef | null> 
     folderId: row.folder_id,
     project: row.project_id
       ? refOf(
-          { id: row.project_id, folder_id: row.project_folder_id ?? null, environment_of: row.project_environment_of ?? null },
+          {
+            id: row.project_id,
+            folder_id: row.project_folder_id ?? null,
+            environment_of: row.project_environment_of ?? null,
+            trashed_at: row.project_trashed_at ?? null,
+          },
           row.parent_id ? { id: row.parent_id, folder_id: row.parent_folder_id ?? null } : null
         )
       : null,
+    // A database whose project is in the trash is in it too, whichever entry holds it.
+    ...(row.trashed_at || row.project_trashed_at ? { trashed: true } : {}),
   };
 }
 
-/** Projects this principal can at least read. `"all"` for the owner. */
-export async function visibleProjectIds(principal: Principal): Promise<Set<string> | "all"> {
+/** Projects this principal can at least read. `"all"` for the owner, whose lists then skip the trash themselves. */
+export async function visibleProjectIds(principal: Principal, opts: RefsOptions = {}): Promise<Set<string> | "all"> {
   if (principal.isOwner) return "all";
-  const refs = await projectRefs();
+  const refs = await projectRefs(opts);
   return new Set([...refs.values()].filter((ref) => projectAccess(principal, ref).level !== null).map((ref) => ref.id));
 }
 
-export async function visibleServiceIds(principal: Principal): Promise<Set<string> | "all"> {
+export async function visibleServiceIds(principal: Principal, opts: RefsOptions = {}): Promise<Set<string> | "all"> {
   if (principal.isOwner) return "all";
-  const refs = await serviceRefs();
+  const refs = await serviceRefs(undefined, opts);
   return new Set([...refs.values()].filter((ref) => serviceAccess(principal, ref).level !== null).map((ref) => ref.id));
 }
 

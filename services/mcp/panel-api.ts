@@ -1,3 +1,4 @@
+import { BROWSER_ONLY_MESSAGE, isPermanentDeleteCall } from "@/lib/trash";
 import { MemberUnreachableError, signedFetch } from "@/services/cluster/client";
 import { clusterState, getMember } from "@/services/cluster/state";
 
@@ -98,6 +99,10 @@ function queryString(query: PanelCall["query"]): string {
 export async function callPanel(caller: PanelCaller, call: PanelCall): Promise<PanelReply> {
   const problem = checkPath(call.path);
   if (problem) throw new PanelCallError(problem);
+  // An assistant puts things in the trash and takes them out; it never
+  // deletes for good. The routes refuse a token anyway, and another server a
+  // request forwarded without a browser behind it: this says so up front.
+  if (isPermanentDeleteCall(call.method, call.path, queryString(call.query))) throw new PanelCallError(BROWSER_ONLY_MESSAGE);
 
   const target = `${call.path}${queryString(call.query)}`;
   const body = call.body === undefined || call.method === "GET" ? null : JSON.stringify(call.body);

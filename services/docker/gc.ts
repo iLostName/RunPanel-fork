@@ -91,7 +91,11 @@ async function dockerFootprint(): Promise<number | null> {
 /** The set of project slugs that currently exist. Anything else is an orphan. */
 async function knownSlugs(): Promise<Set<string>> {
   const db = await getDb();
-  const rows = await db.selectFrom("projects").select("slug").execute();
+  const rows = await db
+    .selectFrom("projects")
+    // The trash too: its images and volumes are what «Ripristina» brings back.
+    .select("slug")
+    .execute();
   return new Set(rows.map((r) => r.slug));
 }
 
@@ -109,6 +113,7 @@ async function knownServiceResources(): Promise<{ containers: Set<string>; volum
   const db = await getDb();
   const services = await db
     .selectFrom("services")
+    // The trash too: a database in it keeps its container and its data until the purge.
     .leftJoin("projects", "projects.id", "services.project_id")
     .select(["services.name", "services.type", "services.container_name", "projects.slug"])
     .execute();
@@ -411,6 +416,16 @@ export function startGcScheduler(): void {
   if (globalRef.__runpanelGcTimer) return;
 
   const tick = async () => {
+    // The trash before anything else (lib/trash.ts): what is past its seven
+    // days goes for good, what goes tomorrow is said. Its images and volumes
+    // are known to the sweep below until then (`knownSlugs` reads every row).
+    try {
+      const { sweepTrash } = await import("../trash/sweep");
+      await sweepTrash();
+    } catch (err) {
+      console.error("[gc] Trash sweep failed:", err);
+    }
+
     // Store housekeeping rides along on this timer rather than starting a
     // second one, and goes first: it has nothing to do with Docker, so a host
     // where the daemon is down must not be a host where it never runs.

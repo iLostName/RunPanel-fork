@@ -358,6 +358,8 @@ export type NotifyEvent =
       scope?: "data" | "docker" | "both";
       /** Set when it is the files, not the bytes, that ran out. */
       inodes?: { free: number; total: number } | null;
+      /** What the trash takes (lib/trash.ts): room that comes back as soon as it is emptied. */
+      trashBytes?: number | null;
     }
   /** A scheduled backup that will most likely not have room when it runs. */
   | {
@@ -536,6 +538,23 @@ export type NotifyEvent =
       title: string;
       /** The verdicts, a sentence each, five at most. */
       items: string[];
+    }
+  /**
+   * Something in the trash (lib/trash.ts) that goes for good tomorrow, said
+   * once; or, with `error`, a purge that did not finish, said the first time.
+   */
+  | {
+      key: "trash.expiring";
+      kind: "project" | "service";
+      /** What it was called. */
+      name: string;
+      /** When the sweep deletes it. */
+      purgeAfter: string;
+      /** Why the purge did not finish, in the panel's words; null for «domani». */
+      error: string | null;
+      /** For the notification centre, which shows it to whoever can see it. */
+      projectId?: string;
+      serviceId?: string;
     };
 
 /**
@@ -772,6 +791,10 @@ export function describe(event: NotifyEvent): NotifyMessage {
       const inodes = event.inodes
         ? html`Sono finiti soprattutto gli inode, cioè i file: ${escapeHtml(event.inodes.free.toLocaleString("it-IT"))} liberi su ${escapeHtml(event.inodes.total.toLocaleString("it-IT"))}. Ogni scrittura fallisce anche con dei GB liberi.`
         : null;
+      const trash =
+        event.trashBytes && event.trashBytes > 0
+          ? html`Il cestino ne occupa ${bold(String(bytes(event.trashBytes)))}: svuotalo, o elimina per sempre quello che non ti serve, e lo spazio torna subito.`
+          : null;
 
       if (level === "ok") {
         return {
@@ -790,6 +813,7 @@ export function describe(event: NotifyEvent): NotifyMessage {
             where,
             inodes,
             html`I backup non partono più, le build delle immagini falliscono, e un database che non riesce a scrivere si ferma o lascia file a metà. Libera spazio adesso: Storage → Pulisci ora, o i log e gli archivi vecchi.`,
+            trash,
           ]),
         };
       }
@@ -805,6 +829,7 @@ export function describe(event: NotifyEvent): NotifyMessage {
           where,
           inodes,
           html`Sotto i 2 GB i backup vengono rifiutati; già adesso una build che scarica un'immagine, o la copia di un volume grande, può riempire il resto.`,
+          trash,
         ]),
       };
     }
@@ -1091,5 +1116,25 @@ export function describe(event: NotifyEvent): NotifyMessage {
           html`In Salute › Sicurezza c'è come sistemarlo. Se è voluto, accetta il rischio con una nota: non te lo ricordo più.`,
         ]),
       };
+
+    case "trash.expiring":
+      return event.error
+        ? {
+            level: "danger",
+            title: `Pulizia del cestino non riuscita — ${event.name}`,
+            body: join([
+              html`${bold(event.name)} doveva essere eliminato per sempre dal cestino, ma non ci sono riuscito.`,
+              textLine("Motivo", event.error),
+              html`Riprovo da solo al prossimo giro. Intanto resta nel cestino: puoi ancora ripristinarlo.`,
+            ]),
+          }
+        : {
+            level: "warn",
+            title: `Domani si elimina per sempre — ${event.name}`,
+            body: join([
+              html`${bold(event.name)} è nel cestino e verrà eliminato per sempre domani.`,
+              html`Se ti serve ancora, ripristinalo dal Cestino.`,
+            ]),
+          };
   }
 }

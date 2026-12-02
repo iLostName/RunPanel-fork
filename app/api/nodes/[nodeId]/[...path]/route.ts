@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isBrowserSession } from "@/lib/auth";
 import { isDenied, requireUser, type AuthContext } from "@/lib/auth-guard";
 import { refuseCrossOrigin } from "@/lib/request-origin";
 import { MemberUnreachableError, signedFetch } from "@/services/cluster/client";
@@ -99,6 +100,9 @@ async function forward(ctx: AuthContext, request: NextRequest, { nodeId, path }:
       method: request.method,
       body,
       userId: ctx.session.user.id,
+      // A person at a browser, not a token: the member may then do what only
+      // a browser may (deleting for good from the trash), and nothing else changes.
+      browser: isBrowserSession(ctx.session),
       contentType: request.headers.get("content-type"),
       accept: request.headers.get("accept"),
       headersTimeoutMs: 30_000,

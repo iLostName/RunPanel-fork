@@ -109,6 +109,9 @@ function cooldownKey(event: NotifyEvent): string {
     case "security.issue":
       // Its sender says it once a day per check at most (lib/host-security.ts).
       return "";
+    case "trash.expiring":
+      // Said once per entry by its sender (services/trash/sweep.ts).
+      return "";
   }
 }
 

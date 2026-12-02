@@ -31,7 +31,9 @@ export type ProjectOperation =
   /** An app that sleeps, being stopped by its sleep (lib/sleep.ts)… */
   | "sleep"
   /** …and started again by the first request after it. */
-  | "wake";
+  | "wake"
+  /** Going into the trash, or coming back out of it (services/trash). */
+  | "trash";
 
 export type ReleaseLock = () => void;
 
@@ -65,6 +67,7 @@ const BUSY_MESSAGES: Record<ProjectOperation, string> = {
   settle: "Il pannello sta rimettendo in ordine i container di questo progetto: aspetta che finisca.",
   sleep: "Il progetto si sta addormentando: aspetta che finisca.",
   wake: "Il progetto si sta svegliando: aspetta che finisca.",
+  trash: "Il progetto sta entrando nel cestino o ne sta uscendo: aspetta che finisca.",
 };
 
 export const PANEL_CLOSING_MESSAGE =
