@@ -22,6 +22,7 @@ import { busyMessage, isPanelClosing, lockHolder } from "../project-lock";
 import { BACKSTOP_SEC, execInContainer, execOnHost, type ExecOutcome } from "./exec";
 import { insertRunningRow, newestRun, pruneRuns, recordSkip } from "./store";
 import { resolveTarget, type ExecTarget } from "./target";
+import { taskSkipped, taskStarted } from "../heartbeats/tasks";
 
 /**
  * Running a task: one at a time per task, never against a project that is
@@ -170,6 +171,8 @@ export async function startRun(
         keepLast: code === "running",
       });
       console.log(`[tasks] "${project.name}" › "${task.name}": saltata, ${reason}`);
+      // «Avvisami anche se non parte», for an occurrence of the schedule only.
+      if (opts.trigger === "schedule") await taskSkipped(task.id, reason);
     }
     return { status: "skipped", code, reason };
   };
@@ -243,6 +246,8 @@ export async function startRun(
   }
 
   console.log(`[tasks] "${project.name}" › "${task.name}": parte ${target.where}`);
+  // A skip announced earlier has its way back: this occurrence started.
+  if (opts.trigger === "schedule") void taskStarted(task.id);
   void execute(handle, task, project, target)
     .catch((err) => {
       console.error(`[tasks] "${project.name}" › "${task.name}": esito non registrato:`, err);

@@ -530,6 +530,8 @@ export interface TaskView {
   reviewReason: string | null;
   nextRunAt: string | null;
   consecutiveFailures: number;
+  /** «Avvisami anche se non parte»: a skipped or missed occurrence is announced too. */
+  watchMissed: boolean;
   lastRun: TaskRunSummary | null;
   createdAt: string;
   updatedAt: string;

@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, Spinner } from "@heroui/react";
 import { Icon } from "@iconify/react";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -17,6 +18,7 @@ import { ciProgressText } from "@/lib/ci-gate";
 import { cn } from "@/lib/utils";
 import { type Deployment, type Project } from "./types";
 import { useNodeApi } from "@/lib/hooks/useNode";
+import { useResource } from "@/lib/hooks/useResource";
 
 /**
  * What started this deploy, when the commit message cannot say.
@@ -128,6 +130,7 @@ const DeploymentCard = memo(function DeploymentCard({
   canOperate,
   isNewest,
   onCiAction,
+  focused = false,
 }: {
   deployment: Deployment;
   /** A GitHub project, an operator, and a commit to go back to. */
@@ -136,6 +139,8 @@ const DeploymentCard = memo(function DeploymentCard({
   canOperate: boolean;
   isNewest: boolean;
   onCiAction: (deploymentId: string, action: "deploy-now" | "cancel") => Promise<void>;
+  /** The one a chart's mark opened (`?deployment=`): outlined and scrolled to. */
+  focused?: boolean;
 }) {
   const api = useNodeApi();
   const [buildLog, setBuildLog] = useState<string | null>(null);
@@ -172,7 +177,13 @@ const DeploymentCard = memo(function DeploymentCard({
   }
 
   return (
-    <Panel padding="compact">
+    <Panel
+      padding="compact"
+      id={`deployment-${deployment.id}`}
+      tabIndex={focused ? -1 : undefined}
+      aria-current={focused ? "true" : undefined}
+      className={cn("scroll-mt-24 outline-none", focused && "ring-accent ring-2")}
+    >
       <div className="flex items-start justify-between gap-3">
         {/* On a phone the state goes above the message instead of beside it,
             where it took a third of the width and cut the message to a few
@@ -367,7 +378,7 @@ export const DeploymentsTab = memo(function DeploymentsTab({
   const canOperate = project.permission?.level !== "read";
   const canRestore = canOperate && project.source_type === "github" && Boolean(project.source_url);
   const current = project.last_deployment && deploymentActive(project.last_deployment.status) ? project.last_deployment : null;
-  const history = current ? deployments.filter((d) => d.id !== current.id) : deployments;
+  const listed = current ? deployments.filter((d) => d.id !== current.id) : deployments;
   const anySucceeded = deployments.some((d) => deploymentSucceeded(d.status));
   const newestId = deployments[0]?.id ?? null;
   const card = (d: Deployment) => (
@@ -379,13 +390,39 @@ export const DeploymentsTab = memo(function DeploymentsTab({
       canOperate={canOperate}
       isNewest={d.id === newestId}
       onCiAction={onCiAction}
+      focused={d.id === focusId}
     />
   );
+
+  // `?deployment=<id>`, from a mark on a chart: that row, outlined and
+  // scrolled to. One older than the fifty the list holds is read on its own
+  // and shown first, so the link never lands on nothing.
+  const api = useNodeApi();
+  const focusId = useSearchParams().get("deployment");
+  const inList = focusId !== null && (current?.id === focusId || listed.some((d) => d.id === focusId));
+  const older = useResource<Deployment & { project_id: string }>(
+    focusId && !loading && !inList ? api(`/api/deployments/${encodeURIComponent(focusId)}?tail=1`) : null
+  );
+  const extra = older.data && older.data.project_id === project.id && !inList ? older.data : null;
+  const history = extra ? [extra, ...listed] : listed;
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusId || loading || scrolledTo.current === focusId) return;
+    const row = document.getElementById(`deployment-${focusId}`);
+    if (!row) return;
+    scrolledTo.current = focusId;
+    row.scrollIntoView({ block: "center" });
+    row.focus({ preventScroll: true });
+  }, [focusId, loading, history.length]);
 
   return (
     <div className="space-y-3">
       {current && (
-        <Panel className="space-y-3">
+        <Panel
+          className={cn("scroll-mt-24 space-y-3 outline-none", current.id === focusId && "ring-accent ring-2")}
+          id={`deployment-${current.id}`}
+          tabIndex={current.id === focusId ? -1 : undefined}
+        >
           <PanelHeader
             title="Deploy in corso"
             actions={

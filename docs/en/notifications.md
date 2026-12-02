@@ -149,6 +149,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Un'app non risponde** | Two missed health checks in a row (one a minute, for every app with a port), and again once it has answered for a few minutes |
 | **CPU o memoria sopra il 90%** | The server or a project, for at least 5 minutes; again when it is back under 80% for 5 more |
 | **Un'attività pianificata non riesce** | A scheduled task that fails or hits its time limit, at most every 12 hours while it keeps failing, and again when it works ([scheduled tasks](automation.md#scheduled-tasks)) |
+| **Un cron non si fa sentire** | A cron check whose call does not arrive within its tolerance, arrives with a failure, or never follows a `/start` with its end, and a task with **Avvisami anche se non parte** that skips an occurrence: once per outage, and again when it is back to normal ([cron checks](automation.md#cron-checks)) |
 
 What is notified is the moment a threshold is crossed, not the state.
 

@@ -294,5 +294,186 @@ export async function run({ repoRoot }) {
     r.check("points sit on the scale", runs[0][0].y === 90 && runs[1][0].x === 60);
   }
 
+  await chartMarks(r, repoRoot);
+
   return r.result();
+}
+
+/**
+ * The deploys, crashes and restarts drawn over a chart (`lib/chart-marks.ts`):
+ * which statuses are drawn and in which colour, where a line stands, which
+ * marks become one, and what the tooltip and the summary say.
+ */
+async function chartMarks(r, repoRoot) {
+  const c = await import(pathToFileURL(join(repoRoot, "lib", "chart-marks.ts")).href);
+  const T0 = Date.UTC(2026, 11, 1, 9, 0);
+  const iso = (ms) => new Date(ms).toISOString();
+  const row = (extra = {}) => ({
+    id: "d1",
+    projectId: "p1",
+    projectName: "shop",
+    status: "running",
+    triggerType: "webhook",
+    commitSha: "abcdef1234567890",
+    startedAt: iso(T0),
+    finishedAt: iso(T0 + 3 * MIN),
+    rolledBack: false,
+    keptOnline: false,
+    ...extra,
+  });
+  const time = (ms) => new Date(ms).toISOString().slice(11, 16);
+
+  // --- outcomes ---------------------------------------------------------------------------
+  r.check("live and replaced deploys worked", c.deployOutcome("running") === "ok" && c.deployOutcome("superseded") === "ok");
+  r.check("a failed deploy is red", c.deployOutcome("failed") === "failed");
+  r.check(
+    "a failed deploy that put the previous version back is told apart",
+    c.deployOutcome("failed", { rolledBack: true }) === "rolled-back",
+    String(c.deployOutcome("failed", { rolledBack: true }))
+  );
+  r.check("so is one that never stopped it", c.deployOutcome("failed", { keptOnline: true }) === "kept-online");
+  r.check("the note says nothing about a deploy that worked", c.deployOutcome("running", { rolledBack: true }) === "ok");
+  r.check("pending and building are in progress", c.deployOutcome("pending") === "running" && c.deployOutcome("building") === "running");
+  r.check(
+    "any other status is not drawn",
+    c.deployOutcome("waiting") === null && c.deployOutcome("skipped") === null && c.deployOutcome("") === null
+  );
+  r.check(
+    "the colours: green, red, amber, grey",
+    c.outcomeTone("ok") === "success" &&
+      c.outcomeTone("failed") === "danger" &&
+      c.outcomeTone("rolled-back") === "warning" &&
+      c.outcomeTone("kept-online") === "warning" &&
+      c.outcomeTone("running") === "muted"
+  );
+
+  // --- one deploy -------------------------------------------------------------------------
+  {
+    const mark = c.deployMark(row());
+    r.check("a deploy's line stands at its end", mark?.at === T0 + 3 * MIN && mark?.start === T0, JSON.stringify(mark));
+    r.check("with the short commit and what started it", mark?.commit === "abcdef1" && mark?.trigger === "webhook" && mark?.deploymentId === "d1");
+    const running = c.deployMark(row({ status: "building", finishedAt: null }));
+    r.check("one in progress stands where it began", running?.at === T0 && running?.outcome === "running", JSON.stringify(running));
+    r.check("a status nobody drew yet is no mark", c.deployMark(row({ status: "skipped" })) === null);
+    r.check("nor is a row whose date does not parse", c.deployMark(row({ startedAt: "yesterday" })) === null);
+    const failed = c.deployMark(row({ status: "failed", rolledBack: true }));
+    r.check("the note reaches the mark", failed?.outcome === "rolled-back");
+    r.check("an unknown trigger is left out", c.deployMark(row({ triggerType: "cron" }))?.trigger === undefined);
+  }
+  {
+    const event = (extra) => ({ event: "project.crashed", level: "danger", projectId: "p1", projectName: "shop", createdAt: iso(T0), repeats: 0, ...extra });
+    r.check("a crash is a red mark", c.eventMark(event())?.kind === "crash" && c.eventMark(event())?.outcome === "failed");
+    r.check("a scheduled restart that worked is grey", c.eventMark(event({ event: "restart.scheduled", level: "info" }))?.outcome === "ok");
+    r.check("one that failed is red", c.eventMark(event({ event: "restart.scheduled", level: "danger" }))?.outcome === "failed");
+    r.check("any other notification is no mark", c.eventMark(event({ event: "disk.low" })) === null);
+    r.check("repeats are carried", c.eventMark(event({ repeats: 2 }))?.repeats === 2 && c.eventMark(event())?.repeats === undefined);
+  }
+
+  // --- the period ---------------------------------------------------------------------------
+  {
+    const at = (ms, id = String(ms)) => ({ at: ms, start: ms, kind: "deploy", outcome: "ok", projectId: "p1", projectName: "shop", deploymentId: id });
+    const { marks, omitted } = c.selectMarks([at(T0 - MIN), at(T0 + MIN), at(T0 + HOUR + MIN)], T0, T0 + HOUR);
+    r.check("marks outside the period are dropped", marks.length === 1 && marks[0].at === T0 + MIN && omitted === 0, JSON.stringify(marks));
+
+    const many = Array.from({ length: 250 }, (_, i) => at(T0 + i * 1000, `d${i}`));
+    const capped = c.selectMarks(many, T0, T0 + HOUR);
+    r.check("at most 200, the newest", capped.marks.length === 200 && capped.omitted === 50, `${capped.marks.length} ${capped.omitted}`);
+    r.check(
+      "kept oldest first",
+      capped.marks[0].deploymentId === "d50" && capped.marks[199].deploymentId === "d249",
+      `${capped.marks[0].deploymentId} ${capped.marks[199].deploymentId}`
+    );
+    r.check("the cap is the module's", c.MAX_CHART_MARKS === 200);
+  }
+
+  // --- groups ---------------------------------------------------------------------------------
+  {
+    const week = 7 * 24 * HOUR;
+    const deploy = (ms, outcome = "ok", id = String(ms)) => ({ at: ms, start: ms - MIN, kind: "deploy", outcome, projectId: "p1", projectName: "shop", deploymentId: id });
+    const three = [deploy(T0), deploy(T0 + MIN, "failed"), deploy(T0 + 2 * MIN)];
+    const groups = c.groupMarks(three, T0 - week / 2, T0 + week / 2);
+    r.check("three deploys in two minutes on a week are one mark", groups.length === 1 && groups[0].marks.length === 3, JSON.stringify(groups));
+    r.check("called «3 deploy»", c.groupTitle(groups[0]) === "3 deploy", String(c.groupTitle(groups[0])));
+    r.check("drawn between its first and last", groups[0].at === T0 + MIN);
+    r.check("the failure is not hidden by the successes", c.groupLine(groups[0])?.tone === "danger" && c.groupLine(groups[0])?.dashed === false);
+
+    const apart = c.groupMarks([deploy(T0), deploy(T0 + 4 * HOUR)], T0, T0 + 24 * HOUR);
+    r.check("marks further apart than a fiftieth stay apart", apart.length === 2, String(apart.length));
+    const chain = Array.from({ length: 6 }, (_, i) => deploy(T0 + i * 15 * MIN, "ok", `c${i}`));
+    const chained = c.groupMarks(chain, T0, T0 + 24 * HOUR);
+    r.check(
+      "a long run of close deploys is not one mark that swallows the afternoon",
+      chained.length >= 3 && chained.every((g) => g.marks.at(-1).at - g.marks[0].at < 0.02 * 24 * HOUR),
+      JSON.stringify(chained.map((g) => g.marks.length))
+    );
+    r.check("a single mark has no heading", c.groupTitle(apart[0]) === null);
+
+    const running = c.groupMarks([deploy(T0, "running")], T0 - HOUR, T0 + HOUR);
+    r.check("a deploy in progress is a dashed grey line", c.groupLine(running[0])?.tone === "muted" && c.groupLine(running[0])?.dashed === true);
+    const back = c.groupMarks([deploy(T0, "ok"), deploy(T0 + MIN, "rolled-back")], T0 - HOUR, T0 + HOUR);
+    r.check("amber outranks green", c.groupLine(back[0])?.tone === "warning");
+
+    const crash = { at: T0, start: T0, kind: "crash", outcome: "failed", projectId: "p1", projectName: "shop" };
+    const restart = { at: T0 + MIN, start: T0 + MIN, kind: "restart", outcome: "ok", projectId: "p1", projectName: "shop" };
+    const mixed = c.groupMarks([crash, restart, deploy(T0 + 2 * MIN)], T0 - 12 * HOUR, T0 + 12 * HOUR);
+    r.check("crashes, restarts and deploys share a mark", mixed.length === 1 && c.groupTitle(mixed[0]) === "1 deploy · 1 crash · 1 riavvio programmato", String(c.groupTitle(mixed[0])));
+    r.check("a crash is a red dot", c.groupDot(mixed[0]) === "danger");
+    r.check("a restart alone a grey one", c.groupDot(c.groupMarks([restart], T0, T0 + HOUR)[0]) === "muted");
+    r.check("a group of events has no line", c.groupLine(c.groupMarks([crash], T0 - HOUR, T0 + HOUR)[0]) === null);
+
+    r.check("a reading next to a mark finds it", c.nearGroup(apart, T0 + 5 * MIN, 10 * MIN) === 0);
+    r.check("one far from every mark does not", c.nearGroup(apart, T0 + 2 * HOUR, 10 * MIN) === null);
+    r.check("the nearest wins", c.nearGroup(apart, T0 + 4 * HOUR - MIN, 3 * HOUR) === 1);
+    r.check("a group keeps its name across refreshes", c.groupKey(groups[0]) === String(T0));
+  }
+
+  // --- words ------------------------------------------------------------------------------------
+  {
+    const mark = c.deployMark(row());
+    r.check("a deploy in words", c.markLabel(mark, { time }) === "Deploy riuscito · 09:03", c.markLabel(mark, { time }));
+    r.check(
+      "with the project on a chart of many",
+      c.markLabel(mark, { time, showProject: true }) === "shop: Deploy riuscito · 09:03",
+      c.markLabel(mark, { time, showProject: true })
+    );
+    r.check(
+      "the commit, the trigger and the build's length for an expert",
+      c.markLabel(mark, { time, expert: true }) === "Deploy riuscito · 09:03 · abcdef1 · da webhook · 3 min",
+      c.markLabel(mark, { time, expert: true })
+    );
+    const running = c.deployMark(row({ status: "pending", finishedAt: null }));
+    r.check("one in progress says since when", c.markLabel(running, { time }) === "Deploy in corso · dalle 09:00", c.markLabel(running, { time }));
+    const back = c.deployMark(row({ status: "failed", rolledBack: true }));
+    r.check("a failure that went back says so", /tornata online la versione precedente/.test(c.markLabel(back, { time })));
+    r.check("a short build in seconds", c.buildDuration(40_000) === "40 s" && c.buildDuration(65 * MIN) === "1 h 5 min");
+
+    r.check(
+      "a deploy leads to its row of the Deploy tab",
+      c.markLink(mark)?.href === "/projects/p1?tab=deployments&deployment=d1" && c.markLink(mark)?.label === "Apri il deploy",
+      JSON.stringify(c.markLink(mark))
+    );
+    const crash = { at: T0, start: T0, kind: "crash", outcome: "failed", projectId: "p1", projectName: "shop" };
+    r.check("a crash to the log", c.markLink(crash)?.href === "/projects/p1?tab=logs");
+    const restart = { ...crash, kind: "restart", outcome: "ok" };
+    r.check("a restart nowhere on its own page, to the project on the Monitor", c.markLink(restart) === null && c.markLink(restart, true)?.href === "/projects/p1");
+
+    const failed = c.deployMark(row({ id: "d2", status: "failed" }));
+    r.check(
+      "the summary names the deploys of the period",
+      c.marksSummary([mark, failed]) === "2 deploy nel periodo, 1 fallito.",
+      String(c.marksSummary([mark, failed]))
+    );
+    r.check(
+      "and the crashes",
+      c.marksSummary([mark, crash, crash]) === "1 deploy nel periodo. 2 crash.",
+      String(c.marksSummary([mark, crash, crash]))
+    );
+    r.check("crashes alone are «nel periodo»", c.marksSummary([crash]) === "1 crash nel periodo.", String(c.marksSummary([crash])));
+    r.check(
+      "and how many more were left out",
+      /E altri 7 più vecchi/.test(c.marksSummary([mark], 7) ?? ""),
+      String(c.marksSummary([mark], 7))
+    );
+    r.check("nothing to say, nothing said", c.marksSummary([]) === null);
+  }
 }

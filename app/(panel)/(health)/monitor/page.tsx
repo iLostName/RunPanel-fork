@@ -10,7 +10,8 @@ import { refusalNote } from "@/lib/error-text";
 import { Segmented } from "@/components/ui/Segmented";
 import { Technical } from "@/components/ui/Technical";
 import { HostCharts } from "@/components/metrics/HostCharts";
-import { RangePicker, useMetricRange } from "@/components/metrics/RangePicker";
+import { RangePicker, useChartMarksSwitch, useMetricRange } from "@/components/metrics/RangePicker";
+import { SettingToggle } from "@/components/ui/SettingToggle";
 import { formatMetric } from "@/components/charts/MetricChart";
 import { MonitorSkeleton } from "./_components/MonitorSkeleton";
 import { monitorDescription } from "./_components/copy";
@@ -77,6 +78,7 @@ function HostMonitor({
   data,
   memberId,
   range,
+  marks,
   sort,
   link,
   collapsed,
@@ -87,6 +89,8 @@ function HostMonitor({
   /** The server for the charts; undefined is the one the page is about. */
   memberId?: string | null;
   range: ReturnType<typeof useMetricRange>[0];
+  /** Deploys on the charts. */
+  marks: boolean;
   sort: UsageSort;
   link: (href: string) => string;
   collapsed: Set<string>;
@@ -96,7 +100,7 @@ function HostMonitor({
   const host: HostScale = { cores: Math.max(1, data.server.cores ?? 1), memTotal: data.server.memory.total };
   return (
     <div className="space-y-4">
-      <HostCharts range={range} memberId={memberId} />
+      <HostCharts range={range} memberId={memberId} marks={marks} />
       <HostSummary server={data.server} />
 
       <div>
@@ -123,6 +127,7 @@ export default function MonitorPage() {
   const poll3000 = usePollInterval(3000);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [range, setRange] = useMetricRange();
+  const [marks, setMarks] = useChartMarksSwitch();
   const [sort, setSort] = useState<UsageSort>("name");
 
   // Polls, but stops while the tab is hidden — this endpoint inspects
@@ -150,7 +155,10 @@ export default function MonitorPage() {
   // chart, the order of every list, on every server of the page.
   const controls = (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <RangePicker value={range} onChange={setRange} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <RangePicker value={range} onChange={setRange} />
+        <SettingToggle label="Deploy sui grafici" isSelected={marks} onChange={setMarks} className="w-auto" />
+      </div>
       <div className="flex items-center gap-2">
         <span className="text-muted text-xs">Ordina per</span>
         <Segmented value={sort} onChange={setSort} options={SORTS} label="Ordina i processi per" />
@@ -174,6 +182,7 @@ export default function MonitorPage() {
         <HostMonitor
           data={solo.data}
           range={range}
+          marks={marks}
           sort={sort}
           link={(h) => h}
           collapsed={collapsed}
@@ -205,6 +214,7 @@ export default function MonitorPage() {
                   data={server.data}
                   memberId={server.memberId}
                   range={range}
+                  marks={marks}
                   sort={sort}
                   link={(h) => href(h, server.memberId)}
                   collapsed={collapsed}

@@ -27,3 +27,27 @@ export async function readBodyCapped(request: Request, maxBytes: number): Promis
     chunks.push(value);
   }
 }
+
+/**
+ * The first `maxBytes` of a body, and nothing past them: for a body worth
+ * keeping in part — the tail of a log a cron sends with its ping — where
+ * refusing the whole request would lose the ping itself. The same counting as
+ * above, and the stream dropped at the cap: the rest is never read.
+ */
+export async function readBodyHead(request: Request, maxBytes: number): Promise<{ bytes: Buffer; truncated: boolean }> {
+  if (!request.body) return { bytes: Buffer.alloc(0), truncated: false };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { bytes: Buffer.concat(chunks), truncated: false };
+    if (total + value.byteLength > maxBytes) {
+      chunks.push(value.subarray(0, maxBytes - total));
+      await reader.cancel().catch(() => {});
+      return { bytes: Buffer.concat(chunks), truncated: true };
+    }
+    total += value.byteLength;
+    chunks.push(value);
+  }
+}

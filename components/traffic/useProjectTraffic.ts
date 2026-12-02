@@ -3,6 +3,7 @@
 import { useResource } from "@/lib/hooks/useResource";
 import { useNodeApi } from "@/lib/hooks/useNode";
 import type { TrafficRange } from "@/lib/traffic";
+import type { ChartMark } from "@/lib/chart-marks";
 
 /** What `/api/projects/{id}/traffic` answers. */
 export interface ProjectTraffic {
@@ -42,6 +43,9 @@ export interface ProjectTraffic {
   topReferrers: { value: string; hits: number }[];
   reader: { lastReadAt: number | null; lagBytes: number; errors: { hostname: string; error: string }[] };
   cloudflare: boolean;
+  /** Only when asked for with `marks`: the deploys, crashes and scheduled restarts of the period. */
+  marks?: ChartMark[];
+  marksOmitted?: number;
 }
 
 /**
@@ -53,9 +57,10 @@ const TZ = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
 /** About as often as there is something new: the reader looks every fifteen seconds. */
 const REFRESH_MS: Record<TrafficRange, number> = { "24h": 30_000, "7d": 120_000, "30d": 600_000 };
 
-export function useProjectTraffic(projectId: string, range: TrafficRange, opts: { enabled?: boolean } = {}) {
+export function useProjectTraffic(projectId: string, range: TrafficRange, opts: { enabled?: boolean; marks?: boolean } = {}) {
   const api = useNodeApi();
-  const url = opts.enabled === false ? null : api(`/api/projects/${projectId}/traffic?range=${range}&tz=${TZ}`);
+  const url =
+    opts.enabled === false ? null : api(`/api/projects/${projectId}/traffic?range=${range}&tz=${TZ}${opts.marks ? "&marks=1" : ""}`);
   const result = useResource<ProjectTraffic>(url, { intervalMs: REFRESH_MS[range] });
   // The previous period stays on screen, dimmed, until the new one lands.
   const stale = result.data !== null && result.data.range !== range;

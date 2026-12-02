@@ -3,6 +3,7 @@
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { formatBytes, formatCount } from "@/lib/format";
+import { useExpertMode } from "@/components/Providers";
 import {
   chartRuns,
   niceBytesScale,
@@ -12,6 +13,18 @@ import {
   type MetricRange,
   type Scale,
 } from "@/lib/metrics-math";
+import {
+  MARK_GROUP_FRACTION,
+  groupKey,
+  groupMarks,
+  groupTitle,
+  markLabel,
+  marksSummary,
+  nearGroup,
+  outcomeTone,
+  type ChartMark,
+} from "@/lib/chart-marks";
+import { ChartMarksLayer, MARK_TONE_TEXT, type ChartMarks } from "./ChartMarks";
 
 /**
  * A line over time, drawn in SVG with nothing but the arithmetic in
@@ -34,6 +47,11 @@ import {
  *    the same readout is reachable from the keyboard (arrows, Home, End) and
  *    announced. The summary under the chart — average and peak — is text, so
  *    nothing is only in the picture.
+ *  - `marks`, when given, draws the deploys, crashes and scheduled restarts of
+ *    the period (`lib/chart-marks.ts`): a line each, a light band over a
+ *    build, named in the tooltip of the points next to them and in the
+ *    summary; a press, or Enter on a point next to one, lists them with their
+ *    links. Without it the chart is exactly what it was.
  */
 
 export type ChartUnit = "percent" | "bytes" | "rate" | "ms" | "count";
@@ -60,6 +78,8 @@ const HOUR = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digi
 const WEEKDAY = new Intl.DateTimeFormat("it-IT", { weekday: "short" });
 const DAY_MONTH = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short" });
 const COUNT = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
+const WEEKDAY_HOUR = new Intl.DateTimeFormat("it-IT", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const DAY_HOUR = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const FULL = new Intl.DateTimeFormat("it-IT", {
   weekday: "short",
   day: "numeric",
@@ -120,6 +140,7 @@ export function MetricChart({
   height = 112,
   stale = false,
   emptyText = "Ancora nessun dato per questo periodo: il primo punto arriva entro un minuto.",
+  marks,
   className,
 }: {
   title: string;
@@ -141,12 +162,16 @@ export function MetricChart({
   /** The data on screen belongs to another range and a new one is on its way. */
   stale?: boolean;
   emptyText?: string;
+  /** Deploys, crashes and scheduled restarts to draw over the period. */
+  marks?: ChartMarks | null;
   className?: string;
 }) {
   const titleId = useId();
   const descId = useId();
   const plotRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const { expert } = useExpertMode();
 
   const all = useMemo(() => series.flatMap((s) => s.values), [series]);
   const scale: Scale = useMemo(() => {
@@ -177,10 +202,39 @@ export function MetricChart({
   const yPx = (value: number) => height - (Math.max(0, Math.min(scale.max, value)) / (scale.max || 1)) * height;
   const tickLabel = (ts: number) => (range === "30d" ? DAY_MONTH.format(ts) : range === "7d" ? WEEKDAY.format(ts) : HOUR.format(ts));
 
+  // What happened over the period: deploys, crashes, scheduled restarts.
+  const markItems = marks?.items;
+  const showProject = marks?.showProject ?? false;
+  const inView = useMemo(() => (markItems ?? []).filter((mark) => mark.at >= from && mark.at <= to), [markItems, from, to]);
+  const groups = useMemo(() => groupMarks(inView, from, to), [inView, from, to]);
+  const label = useCallback(
+    (mark: ChartMark) =>
+      markLabel(mark, {
+        time: (ms) => (range === "30d" ? DAY_HOUR.format(ms) : range === "7d" ? WEEKDAY_HOUR.format(ms) : HOUR.format(ms)),
+        expert,
+        showProject,
+      }),
+    [range, expert, showProject]
+  );
+  // A build is a light band from its start to its end, or to now while it runs.
+  const bands = inView.flatMap((mark) => {
+    if (mark.kind !== "deploy") return [];
+    const end = mark.outcome === "running" ? to : mark.at;
+    const x1 = Math.max(0, ((mark.start - from) / (to - from || 1)) * W);
+    const x2 = Math.min(W, ((end - from) / (to - from || 1)) * W);
+    return x2 > x1 ? [{ key: mark.deploymentId ?? `${mark.start}`, x: x1, width: x2 - x1 }] : [];
+  });
+  // The marks a reading is next to: within half the grouping distance, or
+  // half a step where the points are further apart than that.
+  const activeGroup =
+    active !== null && t[active] !== undefined && groups.length > 0
+      ? nearGroup(groups, t[active], Math.max(((to - from) * MARK_GROUP_FRACTION) / 2, step / 2))
+      : null;
+
   const lastValue = summaries[0]?.last ?? null;
   const shownCurrent = current ?? formatMetric(lastValue, unit);
 
-  const summaryText = !hasData
+  const valuesText = !hasData
     ? emptyText
     : series
         .map((s, i) => {
@@ -192,6 +246,9 @@ export function MetricChart({
         .filter(Boolean)
         .join(" — ") +
       (thresholds.length > 0 ? `. Fascia colorata: ${thresholds.map((th) => `${th.label} (${formatMetric(th.value, unit)})`).join(", ")}` : "");
+  // The deploys of the period in words too: "2 deploy nel periodo, 1 fallito."
+  const marksText = marks ? marksSummary(inView, marks.omitted ?? 0) : null;
+  const summaryText = marksText ? `${valuesText}${/[.!?]$/.test(valuesText) ? " " : ". "}${marksText}` : valuesText;
 
   const pick = useCallback(
     (clientX: number) => {
@@ -205,6 +262,12 @@ export function MetricChart({
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (t.length === 0) return;
+    // Enter on a point next to a deploy opens its list, with the links.
+    if (event.key === "Enter" && activeGroup !== null) {
+      event.preventDefault();
+      setPinned(groupKey(groups[activeGroup]));
+      return;
+    }
     const last = t.length - 1;
     const at = active ?? last;
     let next: number | null = null;
@@ -227,11 +290,17 @@ export function MetricChart({
           when: FULL.format(t[active]),
           rows: series.map((s, i) => ({ label: s.label, tone: s.tone ?? (i === 0 ? "accent" : "muted"), value: s.values[active] })),
           extra: detail?.(active) ?? null,
+          marks: activeGroup !== null ? groups[activeGroup] : null,
         }
       : null;
+  // A long list in a tooltip covers the chart it explains: the first few, and how many more.
+  const markRows = readout?.marks ? readout.marks.marks.slice(0, 4) : [];
+  const moreMarks = readout?.marks ? readout.marks.marks.length - markRows.length : 0;
 
   const spoken = readout
-    ? `${readout.when}: ${readout.rows.map((row) => `${series.length > 1 ? `${row.label} ` : ""}${formatMetric(row.value, unit)}`).join(", ")}`
+    ? `${readout.when}: ${readout.rows.map((row) => `${series.length > 1 ? `${row.label} ` : ""}${formatMetric(row.value, unit)}`).join(", ")}${
+        readout.marks ? `. ${readout.marks.marks.map(label).join(", ")}. Invio per aprire.` : ""
+      }`
     : "";
 
   return (
@@ -311,6 +380,10 @@ export function MetricChart({
               />
             ))}
 
+            {bands.map((band) => (
+              <rect key={band.key} x={band.x} y={0} width={band.width} height={height} className="text-muted" fill="currentColor" fillOpacity={0.12} />
+            ))}
+
             {thresholds
               .filter((th) => th.value < scale.max)
               .map((th) => (
@@ -380,7 +453,20 @@ export function MetricChart({
             <p className="text-muted absolute inset-0 flex items-center justify-center px-4 text-center text-xs">{emptyText}</p>
           )}
 
-          {readout && (
+          {groups.length > 0 && (
+            <ChartMarksLayer
+              groups={groups}
+              from={from}
+              to={to}
+              pinned={pinned}
+              onPin={setPinned}
+              label={label}
+              showProject={showProject}
+              memberId={marks?.memberId}
+            />
+          )}
+
+          {readout && pinned === null && (
             <>
               <div className="bg-border pointer-events-none absolute top-0 bottom-0 w-px" style={{ left: `${readout.x}%` }} aria-hidden />
               {readout.rows.map((row) =>
@@ -413,6 +499,18 @@ export function MetricChart({
                   </p>
                 ))}
                 {readout.extra && <p className="text-muted">{readout.extra}</p>}
+                {readout.marks && (
+                  <div className="border-border mt-1 w-max max-w-[16rem] space-y-0.5 border-t pt-1 whitespace-normal">
+                    {groupTitle(readout.marks) && <p className="text-muted">{groupTitle(readout.marks)}</p>}
+                    {markRows.map((mark, i) => (
+                      <p key={`${mark.deploymentId ?? mark.at}-${i}`} className="text-foreground flex items-start gap-1.5">
+                        <span className={cn("mt-1 size-1.5 shrink-0 rounded-full bg-current", MARK_TONE_TEXT[outcomeTone(mark.outcome)])} />
+                        <span className="min-w-0">{label(mark)}</span>
+                      </p>
+                    ))}
+                    {moreMarks > 0 && <p className="text-muted">e altri {moreMarks}</p>}
+                  </div>
+                )}
               </div>
             </>
           )}

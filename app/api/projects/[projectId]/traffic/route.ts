@@ -3,6 +3,7 @@ import { isDenied, requireProject } from "@/lib/auth-guard";
 import { hasPermission } from "@/lib/authz";
 import { isTrafficRange } from "@/lib/traffic";
 import { projectTrafficView } from "@/services/traffic";
+import { chartMarks } from "@/services/metrics/marks";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -14,7 +15,9 @@ type Params = { params: Promise<{ projectId: string }> };
  *
  * `tz` is the browser's `getTimezoneOffset()`, so the month's points are the
  * reader's days. `canEnable` is whether this account may turn the statistics
- * on, from the Domains page, when they are off.
+ * on, from the Domains page, when they are off. `marks=1` adds the deploys,
+ * crashes and scheduled restarts of the period, as the metrics history does:
+ * a jump in errors is read next to the version that brought it.
  */
 export async function GET(request: NextRequest, { params }: Params) {
   const { projectId } = await params;
@@ -29,5 +32,16 @@ export async function GET(request: NextRequest, { params }: Params) {
   const tz = Number.isFinite(rawTz) && Math.abs(rawTz) <= 14 * 60 ? rawTz : 0;
 
   const view = await projectTrafficView(projectId, range, tz);
-  return NextResponse.json({ ...view, canEnable: hasPermission(denied.principal, "host") }, { headers: { "Cache-Control": "no-store" } });
+  const marks =
+    request.nextUrl.searchParams.get("marks") === "1"
+      ? await chartMarks("project", projectId, view.from, view.to, denied.principal)
+      : null;
+  return NextResponse.json(
+    {
+      ...view,
+      canEnable: hasPermission(denied.principal, "host"),
+      ...(marks ? { marks: marks.marks, marksOmitted: marks.omitted } : {}),
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }

@@ -68,3 +68,34 @@ export function useMetricRange(): [MetricRange, (next: MetricRange) => void] {
   }, []);
   return [range, setRange];
 }
+
+/**
+ * The Monitor's «Deploy sui grafici», per browser like the period and kept the
+ * same way. On by default: switched off, the charts ask for no marks at all.
+ */
+const MARKS_KEY = "runpanel.metrics.marks";
+let marksMemory = true;
+
+function marksSnapshot(): boolean {
+  try {
+    const saved = localStorage.getItem(MARKS_KEY);
+    if (saved === "0" || saved === "1") return saved === "1";
+  } catch {
+    /* fall back to memory */
+  }
+  return marksMemory;
+}
+
+export function useChartMarksSwitch(): [boolean, (next: boolean) => void] {
+  const on = useSyncExternalStore(subscribe, marksSnapshot, () => true);
+  const setOn = useCallback((next: boolean) => {
+    marksMemory = next;
+    try {
+      localStorage.setItem(MARKS_KEY, next ? "1" : "0");
+    } catch {
+      /* remembered for this page only */
+    }
+    for (const listener of listeners) listener();
+  }, []);
+  return [on, setOn];
+}

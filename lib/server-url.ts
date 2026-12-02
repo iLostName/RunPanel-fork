@@ -13,7 +13,7 @@
 export const SERVER_PARAM = "server";
 
 /** Pages that list every server at once when no server is named. */
-const AGGREGATE_PATHS = ["/home", "/projects", "/services", "/backups", "/monitor", "/diagnostics", "/updates"];
+const AGGREGATE_PATHS = ["/home", "/projects", "/services", "/backups", "/monitor", "/heartbeats", "/diagnostics", "/updates"];
 
 export function isAggregatePath(pathname: string): boolean {
   return AGGREGATE_PATHS.includes(pathname.replace(/\/+$/, "") || "/");

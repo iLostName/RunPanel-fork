@@ -117,6 +117,13 @@ const PAGE = {
     icon: "solar:health-linear",
     iconActive: "solar:health-bold-duotone",
   },
+  heartbeats: {
+    label: "Cron",
+    href: "/heartbeats",
+    permission: "monitor",
+    icon: "solar:heart-pulse-linear",
+    iconActive: "solar:heart-pulse-bold-duotone",
+  },
   autostart: {
     label: "Avvio automatico",
     href: "/autostart",
@@ -205,7 +212,7 @@ export const NAV_SECTIONS: Record<NavSectionId, { label: string; href: string; t
   health: {
     label: "Salute",
     href: "/health",
-    tabs: [PAGE.monitor, PAGE.diagnostics, PAGE.autostart, PAGE.storage],
+    tabs: [PAGE.monitor, PAGE.heartbeats, PAGE.diagnostics, PAGE.autostart, PAGE.storage],
   },
   team: { label: "Team", href: "/team", tabs: [PAGE.users, PAGE.audit] },
   // "Generale" first: the owner opening Impostazioni means the panel's settings;

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@heroui/react";
 import { MetricChart, formatMetric } from "@/components/charts/MetricChart";
+import type { ChartMarks } from "@/components/charts/ChartMarks";
 import { useExpertMode } from "@/components/Providers";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Hint } from "@/components/ui/Hint";
@@ -42,7 +43,8 @@ const iso = (ms: number) => new Date(ms).toISOString();
  */
 export function TrafficTab({ project, onGoTo }: { project: Project; onGoTo: (tab: TabId, section?: SettingsSectionId) => void }) {
   const [range, setRange] = useState<TrafficRange>("24h");
-  const { data, error, loading, stale, refresh } = useProjectTraffic(project.id, range);
+  // With the deploys of the period: a jump in errors reads next to the version that brought it.
+  const { data, error, loading, stale, refresh } = useProjectTraffic(project.id, range, { marks: true });
   const { expert } = useExpertMode();
   const canManage = (project.permission?.level ?? "manage") === "manage";
 
@@ -62,7 +64,8 @@ export function TrafficTab({ project, onGoTo }: { project: Project; onGoTo: (tab
   }
 
   const { totals, series } = data;
-  const common = { t: series.t, from: data.from, to: data.to, step: data.step, range: data.range, stale, height: 112 };
+  const marks = data.marks ? { items: data.marks, omitted: data.marksOmitted } : null;
+  const common = { t: series.t, from: data.from, to: data.to, step: data.step, range: data.range, stale, height: 112, marks };
 
   return (
     <div className="space-y-4">
@@ -250,7 +253,7 @@ function ExpertDetails({
   common,
 }: {
   data: ProjectTraffic;
-  common: { t: number[]; from: number; to: number; step: number; range: TrafficRange; stale: boolean; height: number };
+  common: { t: number[]; from: number; to: number; step: number; range: TrafficRange; stale: boolean; height: number; marks: ChartMarks | null };
 }) {
   const { totals, series } = data;
   const share = (part: number) => (totals.requests > 0 ? ` (${formatMetric((part / totals.requests) * 100, "percent")})` : "");

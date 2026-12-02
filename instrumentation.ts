@@ -204,6 +204,13 @@ export async function register() {
   const { startTaskScheduler } = await import("./services/tasks/scheduler");
   startTaskScheduler();
 
+  // The cron jobs watched from outside: every thirty seconds, a check whose
+  // ping is overdue past its grace goes down, once. The pings themselves are
+  // a route and need no timer; a deadline that fell while the panel was off
+  // gets a whole grace from the first tick (services/heartbeats/watch.ts).
+  const { startHeartbeatWatch } = await import("./services/heartbeats/watch");
+  startHeartbeatWatch();
+
   // Auto-deploy for the projects that ask GitHub instead of waiting to be told.
   // Nothing to reconcile at boot: the poller reads the branch on its first tick
   // and compares, so a push made while the panel was down is picked up then.

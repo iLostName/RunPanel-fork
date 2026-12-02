@@ -24,6 +24,13 @@ import {
   TASK_TIMEOUT_MIN_SEC,
 } from "./tasks-rules";
 import { hasRunnableLine } from "./tasks-shell";
+import {
+  GRACE_MAX_SEC as HEARTBEAT_GRACE_MAX_SEC,
+  GRACE_MIN_SEC as HEARTBEAT_GRACE_MIN_SEC,
+  HEARTBEAT_NAME_MAX,
+  PERIOD_MAX_SEC as HEARTBEAT_PERIOD_MAX_SEC,
+  PERIOD_MIN_SEC as HEARTBEAT_PERIOD_MIN_SEC,
+} from "./heartbeat-rules";
 import { MAX_BACKUP_PASSWORD, backupPasswordProblem } from "./backup-password";
 import { MAX_COPIES } from "./backup-copies";
 import {
@@ -1296,9 +1303,75 @@ export const taskSchema = z.object({
     .regex(COMPOSE_SERVICE_PATTERN, "Il servizio dello stack: lettere, numeri, punti, trattini e underscore")
     .nullable()
     .optional(),
+  /** «Avvisami anche se non parte»: a skipped or missed occurrence is announced too. Off by default. */
+  watchMissed: z.boolean().optional(),
 });
 
 export const taskUpdateSchema = taskSchema.partial();
+
+/**
+ * A check of the cron jobs — see `lib/heartbeat-rules.ts`. Either a period
+ * or a cron line in a zone; the tolerance has the same bounds whatever the
+ * schedule. `projectId` null is a check of its own, only the owner's.
+ */
+const PERIOD_RANGE = `La frequenza va da ${HEARTBEAT_PERIOD_MIN_SEC / 60} minuto a 31 giorni`;
+const GRACE_RANGE = `La tolleranza va da ${HEARTBEAT_GRACE_MIN_SEC / 60} minuto a 7 giorni`;
+
+const heartbeatFields = {
+  name: z
+    .string()
+    .trim()
+    .min(1, "Dai un nome al controllo")
+    .max(HEARTBEAT_NAME_MAX, `Il nome può avere al massimo ${HEARTBEAT_NAME_MAX} caratteri`)
+    .refine(NO_NUL, "Il nome contiene un carattere non valido"),
+  projectId: z.string().min(1).max(64).nullable(),
+  scheduleKind: z.enum(["period", "cron"], { message: "Scegli una frequenza o un'espressione cron" }),
+  periodSec: z
+    .number(PERIOD_RANGE)
+    .int(PERIOD_RANGE)
+    .min(HEARTBEAT_PERIOD_MIN_SEC, PERIOD_RANGE)
+    .max(HEARTBEAT_PERIOD_MAX_SEC, PERIOD_RANGE)
+    .nullable(),
+  cron: cronExpressionSchema.nullable(),
+  timezone: timeZoneSchema.nullable(),
+  graceSec: z
+    .number(GRACE_RANGE)
+    .int(GRACE_RANGE)
+    .min(HEARTBEAT_GRACE_MIN_SEC, GRACE_RANGE)
+    .max(HEARTBEAT_GRACE_MAX_SEC, GRACE_RANGE),
+};
+
+export const heartbeatCreateSchema = z
+  .object({
+    ...heartbeatFields,
+    projectId: heartbeatFields.projectId.optional(),
+    periodSec: heartbeatFields.periodSec.optional(),
+    cron: heartbeatFields.cron.optional(),
+    timezone: heartbeatFields.timezone.optional(),
+    graceSec: heartbeatFields.graceSec.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.scheduleKind === "period" && !value.periodSec) {
+      ctx.addIssue({ code: "custom", path: ["periodSec"], message: "Scegli ogni quanto deve chiamare" });
+    }
+    if (value.scheduleKind === "cron" && !value.cron) {
+      ctx.addIssue({ code: "custom", path: ["cron"], message: "Scrivi quando gira, come una riga di crontab" });
+    }
+  });
+
+/** Every field optional; `paused` pauses or resumes. The schedule is checked whole by the route. */
+export const heartbeatUpdateSchema = z
+  .object({
+    name: heartbeatFields.name,
+    projectId: heartbeatFields.projectId,
+    scheduleKind: heartbeatFields.scheduleKind,
+    periodSec: heartbeatFields.periodSec,
+    cron: heartbeatFields.cron,
+    timezone: heartbeatFields.timezone,
+    graceSec: heartbeatFields.graceSec,
+    paused: z.boolean(),
+  })
+  .partial();
 
 /** Every transport; adding one means adding it here too, and its schemas below. */
 export const destinationTypes = ["local", "s3", "telegram", "sftp", "webdav", "rclone", "peer"] as const;
