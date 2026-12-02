@@ -1,0 +1,3 @@
+# Envelopes recorded from the Sentry SDKs, byte for byte: the lengths inside
+# count these bytes, so no checkout may turn their newlines into CRLF.
+tests/fixtures/sentry/*.envelope -text
