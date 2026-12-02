@@ -56,19 +56,42 @@ export function ChartsSkeleton({ count = 4 }: { count?: number }) {
  *
  * Memoised: the Monitor around it polls every three seconds, and the charts
  * change only when their own history does.
+ *
+ * `marks` draws the deploys of every project this account can see on that
+ * server, with their names: the Monitor's switch «Deploy sui grafici».
  */
-export const HostCharts = memo(function HostCharts({ range, memberId }: { range: MetricRange; memberId?: string | null }) {
-  const { data, error, loading, stale, refresh } = useMetricHistory("host", null, range, { memberId });
+export const HostCharts = memo(function HostCharts({
+  range,
+  memberId,
+  marks = false,
+}: {
+  range: MetricRange;
+  memberId?: string | null;
+  marks?: boolean;
+}) {
+  const { data, error, loading, stale, refresh } = useMetricHistory("host", null, range, { memberId, marks });
 
   if (!data && loading) return <ChartsSkeleton />;
   if (!data) return <LoadError what="lo storico del server" error={error ?? "Nessuna risposta"} onRetry={() => void refresh()} />;
-  return <HostChartsView data={data} stale={stale} />;
+  return <HostChartsView data={data} stale={stale} marks={marks} memberId={memberId} />;
 });
 
 /** The charts themselves, from an answer already in hand. */
-export function HostChartsView({ data, stale = false }: { data: MetricHistory; stale?: boolean }) {
+export function HostChartsView({
+  data,
+  stale = false,
+  marks: withMarks = false,
+  memberId,
+}: {
+  data: MetricHistory;
+  stale?: boolean;
+  marks?: boolean;
+  memberId?: string | null;
+}) {
   const s = data.series;
-  const common = { t: data.t, from: data.from, to: data.to, step: data.step, range: data.range, stale };
+  // Switched off, the answer still on screen may carry marks: not drawn.
+  const marks = withMarks && data.marks ? { items: data.marks, omitted: data.marksOmitted, showProject: true, memberId } : null;
+  const common = { t: data.t, from: data.from, to: data.to, step: data.step, range: data.range, stale, marks };
   const memLast = summarize(s.mem ?? [])?.last ?? null;
   const diskLast = summarize(s.disk ?? [])?.last ?? null;
   const hasNetwork = Boolean(s.net_rx || s.net_tx);

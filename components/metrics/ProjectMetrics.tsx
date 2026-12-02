@@ -36,7 +36,8 @@ export function ResourceCharts({
   className?: string;
 }) {
   const [range, setRange] = useMetricRange();
-  const { data, error, loading, stale, refresh } = useMetricHistory(scope, id, range);
+  // A project's charts show its deploys: a spike reads next to the version that brought it.
+  const { data, error, loading, stale, refresh } = useMetricHistory(scope, id, range, { marks: scope === "project" });
 
   const picker = <RangePicker value={range} onChange={setRange} />;
   const header = bare ? (
@@ -71,7 +72,8 @@ export function ResourceChartsView({
   scope: "project" | "service";
 }) {
   const s = data.series;
-  const common = { t: data.t, from: data.from, to: data.to, step: data.step, range: data.range, stale, height: 88 };
+  const marks = data.marks ? { items: data.marks, omitted: data.marksOmitted } : null;
+  const common = { t: data.t, from: data.from, to: data.to, step: data.step, range: data.range, stale, height: 88, marks };
   const memLast = summarize(s.mem ?? [])?.last ?? null;
   const memPctLast = summarize(s.mem_pct ?? [])?.last ?? null;
   // A limit of its own shows as a percentage that is not the share of the server.

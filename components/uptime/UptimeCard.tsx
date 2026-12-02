@@ -15,6 +15,7 @@ import { useMe } from "@/lib/hooks/useMe";
 import { useNode, useNodeApi } from "@/lib/hooks/useNode";
 import { cn } from "@/lib/utils";
 import type { SeriesPayload } from "@/lib/metrics-math";
+import type { ChartMark } from "@/lib/chart-marks";
 import {
   UPTIME_INTERVAL_MS,
   causeLabel,
@@ -59,6 +60,9 @@ export interface UptimeData {
   series: SeriesPayload;
   open: Incident | null;
   incidents: Incident[];
+  /** The deploys of the response-time chart's day, asked for with `marks=1`. */
+  marks?: ChartMark[];
+  marksOmitted?: number;
 }
 
 /**
@@ -140,7 +144,7 @@ function IncidentRow({ incident, now, timeoutMs }: { incident: Incident; now: nu
  */
 export function UptimeCard({ projectId, className }: { projectId: string; className?: string }) {
   const api = useNodeApi();
-  const { data, error, loading, refresh } = useResource<UptimeData>(api(`/api/projects/${projectId}/uptime?tz=${TZ}`), {
+  const { data, error, loading, refresh } = useResource<UptimeData>(api(`/api/projects/${projectId}/uptime?tz=${TZ}&marks=1`), {
     intervalMs: UPTIME_INTERVAL_MS,
   });
 
@@ -282,6 +286,7 @@ export function UptimeView({ data, className }: { data: UptimeData; className?: 
               }
               series={[{ label: "Risposta", values: data.series.series.latency ?? [] }]}
               emptyText="Ancora nessuna risposta registrata nelle ultime 24 ore."
+              marks={data.marks ? { items: data.marks, omitted: data.marksOmitted } : null}
             />
             <p className="text-muted text-xs leading-relaxed">
               Ogni {Math.round(data.watch.intervalMs / 1000)} secondi il pannello chiede{" "}
