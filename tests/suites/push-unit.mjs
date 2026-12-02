@@ -170,6 +170,8 @@ export async function run({ repoRoot }) {
     "task.failed": { key: "task.failed", up: false, project: "Shop", task: "Pulizia", outcome: `spawn ${SECRET}`, exitCode: 1, detail: `Error: ${SECRET}`, failures: 3, durationMs: 1200, projectId: "p1", taskId: "t1" },
     "heartbeat.down": { key: "heartbeat.down", up: false, name: "Backup notte", project: "Shop", cause: "skipped", reason: `errore: ${SECRET}`, expected: "03:00", grace: "15 min", lastPingAt: null, durationMs: null, projectId: "p1", taskId: "t1" },
     "project.wake_failed": { key: "project.wake_failed", up: false, name: "Shop", error: `docker: ${SECRET}`, failures: 1, nextTryAt: "2026-12-02T10:01:00.000Z", projectId: "p1" },
+    // Which door is open stays off the lock screen, the port included.
+    "security.issue": { key: "security.issue", check: "ports", title: `Porta ${SECRET}`, items: [`Il database «shop-db» risponde sulla porta ${SECRET} da Internet.`] },
   };
   r.check("every event of the catalogue has a sample here", NOTIFY_EVENTS.every((key) => key in samples), NOTIFY_EVENTS.filter((key) => !(key in samples)).join(", "));
   for (const event of Object.values(samples)) {
