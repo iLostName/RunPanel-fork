@@ -208,14 +208,27 @@ export async function expectedForProject(projectId: string): Promise<ExpectedRep
   const root = projectWorkDir(project.slug);
   const onDisk = fs.existsSync(root);
   const example = onDisk ? readExampleFile(root, appRoot || null) : null;
-  const app = await appEnvOf(projectId);
   // `variables` as the next deploy will resolve them: the panel's over the
   // runpanel.json of the version on disk, as the example file is read there.
   const appDir = onDisk ? (appRoot ? resolveInside(root, appRoot) : root) : null;
   const repoRaw = appDir && fs.existsSync(appDir) ? readRepoContract(appDir) : null;
   const variables = resolveContractJson(project.builder_config, repoRaw === null ? {} : stripPanelOnlyFields(repoRaw).contract).variables;
   const expected = expectedVars({ exampleKeys: example?.keys ?? [], contract: variables, ignore: settings.ignore });
+  // Most projects say nothing: answered without opening a single variable.
+  if (expected.length === 0) {
+    return {
+      file: null,
+      dir: null,
+      commit: null,
+      truncated: false,
+      block: settings.block,
+      ignore: settings.ignore,
+      keys: [],
+      counts: { missing: 0, empty: 0, ignored: 0, ok: 0, optional: 0 },
+    };
+  }
 
+  const app = await appEnvOf(projectId);
   const provided = new Map<string, { empty: boolean; source: ProvidedSource }>();
   for (const [key, value] of Object.entries(serverEnv(project.runtime_type))) provided.set(key, { empty: !value, source: { kind: "server" } });
   for (const [key, value] of Object.entries(app.contract.buildEnv)) provided.set(key, { empty: !value, source: { kind: "build" } });
