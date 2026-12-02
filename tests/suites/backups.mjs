@@ -1118,5 +1118,34 @@ export async function run({ base, dataDir, repoRoot }) {
   const anonymous = await client(base).call(settingsUrl);
   r.check("and they are behind the session", anonymous.status === 401, String(anonymous.status));
 
+  // --- the trash: skipped in one line of the log, never «Parziale» ----------------------
+  // Putting a project in the trash is deliberate; a project that really
+  // disappeared stays an item skipped, as before.
+  if (canDumpStore) {
+    const shop = await api.call("/api/projects", { method: "POST", body: JSON.stringify({ name: "Bottega" }) });
+    const trashed = await api.call(`/api/projects/${shop.body?.id}`, { method: "DELETE" });
+    r.check("a project goes into the trash", trashed.status === 200 && trashed.body?.trashed === true, JSON.stringify(trashed.body));
+    const started = await api.call("/api/backups/runs", {
+      method: "POST",
+      body: JSON.stringify({
+        targets: [
+          { kind: "panel" },
+          { kind: "project", id: shop.body?.id, include: ["config"] },
+          { kind: "project", id: "sparitodavvero", include: ["config"] },
+        ],
+      }),
+    });
+    r.check("a backup that names it starts", started.status === 202, JSON.stringify(started.body));
+    const done = started.body?.runId ? await waitForRun(api, started.body.runId) : null;
+    r.check("the project in the trash does not make it «Parziale»", done?.status === "success", `${done?.status} ${done?.errorMessage}`);
+    r.check("one line of its log says so", (done?.log ?? "").includes("«Bottega» nel cestino: saltato"), (done?.log ?? "").slice(-400));
+    r.check("and it has no item of its own", !(done?.artifacts ?? []).some((artifact) => artifact.refId === shop.body?.id), JSON.stringify(done?.artifacts));
+    r.check(
+      "while a project that is really gone is still an item skipped, as before",
+      (done?.artifacts ?? []).some((artifact) => artifact.refId === "sparitodavvero" && artifact.status === "skipped"),
+      JSON.stringify(done?.artifacts)
+    );
+  }
+
   return r.result();
 }

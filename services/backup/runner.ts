@@ -285,7 +285,8 @@ async function execute({ runId, request, startedAt, emit, log, missing }: Execut
       emit("Docker non è raggiungibile: i dump dei container non sono possibili");
     }
 
-    const jobs = await resolveJobs(request.targets, request.includeSecretKey ?? false, emit);
+    const trashed: string[] = [];
+    const jobs = await resolveJobs(request.targets, request.includeSecretKey ?? false, emit, trashed);
     emit(`${jobs.length} elementi da salvare`);
 
     const outcomes: JobOutcome[] = [];
@@ -311,7 +312,9 @@ async function execute({ runId, request, startedAt, emit, log, missing }: Execut
       throw new Error(
         failed.length > 0
           ? `Nessun elemento salvato: ${failed[0].error ?? "errore sconosciuto"}`
-          : "Nessun elemento da salvare"
+          : trashed.length > 0
+            ? "Nessun elemento da salvare: quello che restava è nel cestino"
+            : "Nessun elemento da salvare"
       );
     }
 
@@ -515,7 +518,9 @@ async function hasCodeToCopy(project: ProjectsTable): Promise<boolean> {
 async function resolveJobs(
   targets: BackupTarget[],
   includeSecret: boolean,
-  log: (line: string) => void
+  log: (line: string) => void,
+  /** Filled with the names of what was left out for being in the trash. */
+  trashed: string[] = []
 ): Promise<BackupJob[]> {
   const db = await getDb();
   const jobs: BackupJob[] = [];
@@ -526,6 +531,14 @@ async function resolveJobs(
     if (seen.has(key)) return;
     seen.add(key);
     jobs.push(job);
+  };
+
+  /** Something in the trash (lib/trash.ts): said once, and nothing else. */
+  const skipTrashed = (name: string, key: string) => {
+    if (seen.has(`trashed:${key}`)) return;
+    seen.add(`trashed:${key}`);
+    trashed.push(name);
+    log(`— «${name}» nel cestino: saltato`);
   };
 
   const addService = async (id: string, databases?: string[]) => {
@@ -548,19 +561,11 @@ async function resolveJobs(
       );
       return;
     }
-    // In the trash: skipped like one that is gone, and the run says why. Its
-    // last backups stay where they are.
+    // In the trash: put there on purpose, so not an item that went missing —
+    // one line in the log, no artifact, and the run is not «Parziale» for it.
+    // Its last backups stay where they are.
     if (service.trashed_at) {
-      push(
-        {
-          kind: "missing",
-          targetKind: "service-db",
-          refId: id,
-          refName: service.display_name || service.name,
-          reason: "Il database è nel cestino",
-        },
-        `missing:service:${id}`
-      );
+      skipTrashed(service.display_name || service.name, `service:${id}`);
       return;
     }
 
@@ -650,16 +655,7 @@ async function resolveJobs(
           break;
         }
         if (project.trashed_at) {
-          push(
-            {
-              kind: "missing",
-              targetKind: "project-config",
-              refId: target.id,
-              refName: project.name,
-              reason: "Il progetto è nel cestino",
-            },
-            `missing:project:${target.id}`
-          );
+          skipTrashed(project.name, `project:${project.id}`);
           break;
         }
         await addProject(project, target.include);
