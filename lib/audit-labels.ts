@@ -77,6 +77,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "project.terminal": "Terminale aperto",
   "project.update": "Impostazioni progetto",
   "project.env": "Variabili d'ambiente",
+  "project.env.reveal": "Valori delle variabili letti con un token",
   "project.env.restore": "Variabili ripristinate da una versione precedente",
   "project.env.history.clear": "Cronologia delle variabili svuotata",
   "project.env-groups": "Gruppi di variabili condivise del progetto",

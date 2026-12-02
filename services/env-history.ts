@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb, rowCount } from "@/lib/db";
 import { changeViews, isVersionReason, type VersionChanges, type VersionDetail, type VersionSummary } from "@/lib/env-history";
-import { loadEntries, openSnapshot, ownerFilter, type EnvOwner } from "./env-writes";
+import { latestVersionIn, loadEntries, openSnapshot, ownerFilter, type EnvOwner } from "./env-writes";
 
 /**
  * Reading the history of a list of variables: the versions, one version
@@ -121,9 +121,7 @@ export async function clearHistory(owner: EnvOwner): Promise<number> {
  * Not `seq` alone: emptying the history starts the numbers again.
  */
 export async function latestVersion(owner: EnvOwner): Promise<{ id: string; seq: number } | null> {
-  const db = await getDb();
-  const row = await db.selectFrom("env_versions").select(["id", "seq"]).where(ownerFilter(owner)).orderBy("seq", "desc").limit(1).executeTakeFirst();
-  return row ? { id: row.id, seq: Number(row.seq) } : null;
+  return latestVersionIn(await getDb(), owner);
 }
 
 /** A group's name, or null when there is no such group. */
