@@ -190,6 +190,14 @@ export async function run({ repoRoot }) {
       taskId: p,
     },
     { key: "task.failed", up: true, project: p, task: p, outcome: p, exitCode: 0, detail: null, failures: 2, durationMs: 1_000, projectId: p, taskId: p },
+    // A check's name is the operator's, a task's reason the scheduler's: every
+    // cause, a check of a project and one of its own, a task, and the way back.
+    { key: "heartbeat.down", up: false, name: p, cause: "missing", expected: p, grace: p, lastPingAt: null, durationMs: null, checkId: p },
+    { key: "heartbeat.down", up: false, name: p, cause: "stuck", grace: p, lastPingAt: p, durationMs: null, projectId: p, checkId: p },
+    { key: "heartbeat.down", up: false, name: p, cause: "failed", exitCode: 3, lastPingAt: p, durationMs: null, checkId: p },
+    { key: "heartbeat.down", up: false, name: p, project: p, cause: "skipped", reason: p, lastPingAt: null, durationMs: null, projectId: p, taskId: p },
+    { key: "heartbeat.down", up: true, name: p, cause: null, lastPingAt: p, durationMs: 7_200_000, checkId: p },
+    { key: "heartbeat.down", up: true, name: p, project: p, cause: null, lastPingAt: null, durationMs: null, projectId: p, taskId: p },
   ];
 
   const balanced = (s) => {
