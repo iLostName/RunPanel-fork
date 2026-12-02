@@ -219,6 +219,65 @@ export async function run({ base, dataDir, repoRoot }) {
   res = await owner.call(`/api/audit?action=project.badges.rotate`);
   r.check("and so is a new address", (res.body?.entries ?? []).length === 1, JSON.stringify(res.body).slice(0, 200));
 
+  // --- through a backup of the configuration ---------------------------------------------------------
+  {
+    const settle = async (route) => {
+      for (const deadline = Date.now() + 120_000; Date.now() < deadline; ) {
+        const { body } = await owner.call(route);
+        if (body?.status && body.status !== "running") return body;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      return null;
+    };
+    const restore = async (runId, artifact) => {
+      const started = await owner.call(
+        "/api/backups/restore",
+        json("POST", { runId, confirm: artifact.refName, skipSafetyBackup: true, targets: [{ artifactId: artifact.id, action: "restore", targetId: projectId }] })
+      );
+      return started.body?.restoreId ? settle(`/api/backups/restore/${started.body.restoreId}`) : null;
+    };
+    await owner.call(`/api/projects/${projectId}/badges`, json("PUT", { lang: "en", uptimePeriod: "24h" }));
+    res = await owner.call("/api/backups/runs", json("POST", { targets: [{ kind: "project", id: projectId, include: ["config"] }] }));
+    const runId = res.body?.runId;
+    const run = runId ? await settle(`/api/backups/runs/${runId}`) : null;
+    // The configuration is what matters here: a project made from nothing has
+    // no copy of a repository to save beside it.
+    const artifact = run?.artifacts?.find((a) => a.kind === "project-config" && a.status === "ok");
+    r.check(
+      "a backup of the configuration",
+      Boolean(artifact),
+      `${run?.errorMessage ?? run?.status} ${JSON.stringify((run?.artifacts ?? []).map((a) => [a.kind, a.status, a.errorMessage]))}`
+    );
+    if (artifact) {
+      res = await owner.call(`/api/projects/${projectId}/badges`, json("PUT", { deploy: false, uptime: false, lang: "it", uptimePeriod: "30d" }));
+      const retiredPath = res.body?.paths?.["deploy.svg"] ?? "";
+      let restored = await restore(runId, artifact);
+      r.check("is restored", restored?.status === "success", JSON.stringify(restored?.errorMessage ?? restored?.status));
+      res = await owner.call(`/api/projects/${projectId}/badges`);
+      r.check(
+        "with the badges' switches and words",
+        res.body?.deploy === true && res.body?.uptime === true && res.body?.lang === "en" && res.body?.uptimePeriod === "24h",
+        JSON.stringify(res.body).slice(0, 200)
+      );
+      const freshPath = res.body?.paths?.["deploy.svg"] ?? "";
+      r.check("switched on from all off: a fresh address", Boolean(freshPath) && freshPath !== retiredPath && freshPath !== renewed, freshPath);
+      const old = await fetchBadge(base, retiredPath);
+      r.check("the address retired before the restore stays the 404", old.status === 404 && old.text === unknown.text, String(old.status));
+      badge = await fetchBadge(base, freshPath);
+      r.check("the fresh one works, in the archive's words", badge.status === 200 && />(passing|failing|running|none)</.test(badge.text), badge.text);
+      badge = await fetchBadge(base, res.body?.paths?.["uptime.svg"] ?? "");
+      r.check("over the archive's period", badge.status === 200 && badge.text.includes(">uptime 24h<") && badge.text.includes(">n/a<"), badge.text);
+
+      restored = await restore(runId, artifact);
+      res = await owner.call(`/api/projects/${projectId}/badges`);
+      r.check(
+        "restored again while they are on: the address stays",
+        restored?.status === "success" && res.body?.paths?.["deploy.svg"] === freshPath,
+        `${restored?.status} ${res.body?.paths?.["deploy.svg"]}`
+      );
+    }
+  }
+
   // --- a deleted project ------------------------------------------------------------------------------
   res = await owner.call("/api/projects", json("POST", { name: "Usa e getta" }));
   const goneId = res.body?.id;

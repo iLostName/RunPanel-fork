@@ -123,3 +123,5 @@ Due badge da mettere nel README di un repository: come è andato l'**ultimo depl
 Nella stessa sezione, sotto **Link «Deploy su RunPanel»**, c'è un pulsante per il README che apre il nuovo progetto di questo pannello con repository, branch e runtime già scritti (si parte da quelli del progetto e si possono cambiare). Chi lo apre deve avere un account sul pannello, e il link non crea niente: apre il wizard da controllare, vedi [Creare un progetto](deploy.md#creare-un-progetto). In un README pubblico rende noto l'indirizzo del pannello.
 
 Accendere o spegnere i badge e rigenerarne l'indirizzo finisce nel registro attività; le richieste dei badge no, e non scrivono niente.
+
+Il backup della configurazione del progetto porta con sé le impostazioni dei badge, mai il loro indirizzo. Un ripristino che li riaccende, su un progetto che li aveva tutti spenti, crea un indirizzo nuovo; se un badge è già acceso, l'indirizzo resta quello.

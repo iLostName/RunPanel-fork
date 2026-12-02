@@ -140,6 +140,40 @@ export async function run({ repoRoot }) {
     r.check("nor is nothing at all", readBadgeValue(null, "deploy.svg") === null && readBadgeValue("x", "uptime.svg") === null);
   }
 
+  // --- in a configuration backup ------------------------------------------------------------------
+  // The settings travel, the secret never: an archive must not hand out an
+  // address that works, and a restore that switches the badges on makes one.
+  {
+    const { badgeSettingsOf, readBadgeSettings, restoreNeedsFreshToken, DEFAULT_BADGE_SETTINGS } = badge;
+    const row = { project_id: "p1", token_hash: "ab".repeat(32), token_sealed: "sealed-secret", deploy: 1, uptime: 0, uptime_period: "24h", lang: "en", created_at: "x", updated_at: "x" };
+    const exported = badgeSettingsOf(row);
+    r.check(
+      "a row's settings are its four fields and nothing else",
+      JSON.stringify(exported) === JSON.stringify({ deploy: true, uptime: false, uptimePeriod: "24h", lang: "en" }),
+      JSON.stringify(exported)
+    );
+    r.check("never the secret or its hash", !JSON.stringify(exported).includes("sealed-secret") && !JSON.stringify(exported).includes("abab"));
+    r.check("no row is every badge off", JSON.stringify(badgeSettingsOf(null)) === JSON.stringify(DEFAULT_BADGE_SETTINGS) && !DEFAULT_BADGE_SETTINGS.deploy && !DEFAULT_BADGE_SETTINGS.uptime);
+    r.check("an archive's settings read back as they were written", JSON.stringify(readBadgeSettings(JSON.parse(JSON.stringify(exported)))) === JSON.stringify(exported));
+    r.check(
+      "rebuilt field by field: a secret in the archive goes nowhere",
+      JSON.stringify(readBadgeSettings({ ...exported, token: "x".repeat(22), token_hash: "y" })) === JSON.stringify(exported)
+    );
+    r.check("anything else is no settings", readBadgeSettings({ deploy: 1, uptime: false, uptimePeriod: "30d", lang: "it" }) === null && readBadgeSettings({ ...exported, lang: "fr" }) === null && readBadgeSettings(null) === null);
+
+    const off = { deploy: false, uptime: false };
+    const on = { deploy: true, uptime: false };
+    r.check("switched on where there were none: a fresh address", restoreNeedsFreshToken(null, on));
+    r.check("switched on from all off: a fresh address, the retired one stays retired", restoreNeedsFreshToken(off, on));
+    r.check("a badge already on keeps the address its README has", !restoreNeedsFreshToken(on, { deploy: true, uptime: true }) && !restoreNeedsFreshToken({ deploy: false, uptime: true }, on));
+    r.check("all off needs no address", !restoreNeedsFreshToken(null, off) && !restoreNeedsFreshToken(on, off));
+
+    const exporter = read("services", "backup", "project-export.ts");
+    r.check("the configuration's export carries the settings", exporter.includes("badges: await exportedBadges(project.id)"));
+    r.check("built from the row's four fields", /exportedBadges[\s\S]{0,300}return row \? badgeSettingsOf\(row\) : null/.test(read("services", "badges", "store.ts")));
+    r.check("and a restore reads them back field by field", read("services", "backup", "restore.ts").includes("readBadgeSettings(payload.badges)"));
+  }
+
   // --- the address -----------------------------------------------------------------------------
   {
     const { isBadgeTokenShape, isBadgeFile, badgePath, readmeSnippets, badgeUrls } = badge;

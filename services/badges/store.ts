@@ -2,7 +2,9 @@ import crypto from "crypto";
 import { getDb, nowIso } from "@/lib/db";
 import { encrypt, tryDecrypt } from "@/lib/crypto";
 import type { ProjectBadgesTable } from "@/lib/db/schema";
-import { isBadgeLang, isUptimePeriod, type BadgeLang, type UptimePeriod } from "@/lib/badge";
+import { DEFAULT_BADGE_SETTINGS, badgeSettingsOf, restoreNeedsFreshToken, type BadgeSettings } from "@/lib/badge";
+
+export { DEFAULT_BADGE_SETTINGS, badgeSettingsOf, type BadgeSettings };
 
 /**
  * A project's badges in the store: whether each is on, in which words, and
@@ -13,16 +15,6 @@ import { isBadgeLang, isUptimePeriod, type BadgeLang, type UptimePeriod } from "
  * purpose "badge", so the settings can show the address again. What the
  * database's comparison could reveal about a guess is a hash, never the secret.
  */
-
-export interface BadgeSettings {
-  deploy: boolean;
-  uptime: boolean;
-  uptimePeriod: UptimePeriod;
-  lang: BadgeLang;
-}
-
-/** No row: every badge off, in Italian, over 30 days. */
-export const DEFAULT_BADGE_SETTINGS: BadgeSettings = { deploy: false, uptime: false, uptimePeriod: "30d", lang: "it" };
 
 /** The address's secret: 16 random bytes, 22 characters of base64url. */
 export function newBadgeToken(): string {
@@ -35,16 +27,6 @@ export function hashBadgeToken(token: string): string {
 
 export function openBadgeToken(sealed: string): string | null {
   return tryDecrypt(sealed, "badge");
-}
-
-export function badgeSettingsOf(row: ProjectBadgesTable | null | undefined): BadgeSettings {
-  if (!row) return { ...DEFAULT_BADGE_SETTINGS };
-  return {
-    deploy: row.deploy === 1,
-    uptime: row.uptime === 1,
-    uptimePeriod: isUptimePeriod(row.uptime_period) ? row.uptime_period : DEFAULT_BADGE_SETTINGS.uptimePeriod,
-    lang: isBadgeLang(row.lang) ? row.lang : DEFAULT_BADGE_SETTINGS.lang,
-  };
 }
 
 export async function readBadges(projectId: string): Promise<ProjectBadgesTable | null> {
@@ -128,4 +110,31 @@ export async function rotateBadgeToken(projectId: string): Promise<ProjectBadges
     await trx.insertInto("project_badges").values(row).execute();
     return row;
   });
+}
+
+/**
+ * What a project's configuration backup carries of its badges: the settings
+ * (`badgeSettingsOf`), never the secret or its hash. Null when the project has
+ * no row.
+ */
+export async function exportedBadges(projectId: string): Promise<BadgeSettings | null> {
+  const row = await readBadges(projectId);
+  return row ? badgeSettingsOf(row) : null;
+}
+
+/**
+ * An archive's settings put back. Null — the project had no row — is every
+ * badge off. A restore that switches the badges on gets a fresh address
+ * (`restoreNeedsFreshToken`); one that finds a badge already on keeps the
+ * address it serves. Says whether the address is new.
+ */
+export async function restoreBadges(projectId: string, settings: BadgeSettings | null): Promise<{ freshAddress: boolean }> {
+  const current = await readBadges(projectId);
+  const next = settings ?? DEFAULT_BADGE_SETTINGS;
+  if (!current && settings === null) return { freshAddress: false };
+  const fresh = restoreNeedsFreshToken(current ? badgeSettingsOf(current) : null, next);
+  if (fresh && current) await rotateBadgeToken(projectId);
+  // A project with no row gets one here, with a secret of its own.
+  await saveBadges(projectId, next);
+  return { freshAddress: fresh };
 }

@@ -123,3 +123,5 @@ Two badges for a repository's README: how the **last deploy** went (`deploy | pa
 In the same section, under **Link «Deploy su RunPanel»**, there is a README button that opens this panel's new project wizard with repository, branch and runtime already filled in (starting from the project's own, and editable). Whoever opens it needs an account on the panel, and the link creates nothing: it opens the wizard to check, see [Creating a project](deploy.md#creating-a-project). In a public README it makes the panel's address known.
 
 Switching the badges on or off and renewing their address go to the activity log; the badges' requests do not, and write nothing.
+
+The project's configuration backup carries the badges' settings, never their address. A restore that switches them back on, on a project that had them all off, makes a new address; when a badge is already on, the address stays the same.

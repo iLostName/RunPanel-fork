@@ -31,6 +31,9 @@ import { projectFileRoots } from "../project-releases";
 import { sealContract } from "../build-env";
 import { restoreDesign } from "../maintenance";
 import { restoreNotes } from "../project-notes";
+import { readBadgeSettings } from "@/lib/badge";
+import { restoreBadges } from "../badges/store";
+import { invalidateBadges } from "../badges/serve";
 import { replaceVars } from "../env-writes";
 import { applyProxySoon } from "../proxy";
 import {
@@ -1055,6 +1058,8 @@ interface ProjectConfigPayload {
   maintenanceDesign?: string | null;
   /** The project's notes, rows of `project_notes`. Absent from archives made before notes existed. */
   notes?: unknown[];
+  /** The README badges' settings, null for none. Never their secret. Absent from archives made before badges existed. */
+  badges?: unknown;
 }
 
 async function readProjectConfig(
@@ -1188,6 +1193,18 @@ async function restoreProjectConfig(
       if (restored > 0) emit(`  ${restored} ${restored === 1 ? "appunto ripristinato" : "appunti ripristinati"}`);
     } catch (err) {
       emit(`  appunti non ripristinati: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  // The badges' switches and words; the address is this panel's to make.
+  // Never fatal, like the page above.
+  const badges = payload.badges === null ? null : readBadgeSettings(payload.badges);
+  if (payload.badges === null || badges) {
+    try {
+      const { freshAddress } = await restoreBadges(targetId, badges);
+      invalidateBadges();
+      emit(freshAddress ? "  badge ripristinati, con un indirizzo nuovo" : "  badge ripristinati");
+    } catch (err) {
+      emit(`  badge non ripristinati: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (missingGroups.length > 0) {

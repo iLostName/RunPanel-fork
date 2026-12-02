@@ -60,6 +60,56 @@ export function isUptimePeriod(value: unknown): value is UptimePeriod {
   return typeof value === "string" && (UPTIME_PERIODS as readonly string[]).includes(value);
 }
 
+// --- The settings ----------------------------------------------------------------------------
+
+export interface BadgeSettings {
+  deploy: boolean;
+  uptime: boolean;
+  uptimePeriod: UptimePeriod;
+  lang: BadgeLang;
+}
+
+/** No row: every badge off, in Italian, over 30 days. */
+export const DEFAULT_BADGE_SETTINGS: BadgeSettings = { deploy: false, uptime: false, uptimePeriod: "30d", lang: "it" };
+
+/**
+ * A row's settings, and nothing else of it: the four fields, never the
+ * address's secret or its hash. Also what a project's configuration backup
+ * carries, so an archive cannot hand out a working address.
+ */
+export function badgeSettingsOf(
+  row: { deploy: number; uptime: number; uptime_period: string; lang: string } | null | undefined
+): BadgeSettings {
+  if (!row) return { ...DEFAULT_BADGE_SETTINGS };
+  return {
+    deploy: row.deploy === 1,
+    uptime: row.uptime === 1,
+    uptimePeriod: isUptimePeriod(row.uptime_period) ? row.uptime_period : DEFAULT_BADGE_SETTINGS.uptimePeriod,
+    lang: isBadgeLang(row.lang) ? row.lang : DEFAULT_BADGE_SETTINGS.lang,
+  };
+}
+
+/** An archive's settings, rebuilt field by field; null for anything that is not them. */
+export function readBadgeSettings(raw: unknown): BadgeSettings | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.deploy !== "boolean" || typeof value.uptime !== "boolean") return null;
+  if (!isUptimePeriod(value.uptimePeriod) || !isBadgeLang(value.lang)) return null;
+  return { deploy: value.deploy, uptime: value.uptime, uptimePeriod: value.uptimePeriod, lang: value.lang };
+}
+
+/**
+ * Whether a restore putting `restored` over `current` makes a fresh address.
+ * The archive carries none, so a restore that switches the badges on, from
+ * none or from all off, gets a new one: an address retired by switching
+ * everything off is never brought back by a backup. While a badge is already
+ * on, the address its README carries stays as it is.
+ */
+export function restoreNeedsFreshToken(current: Pick<BadgeSettings, "deploy" | "uptime"> | null, restored: Pick<BadgeSettings, "deploy" | "uptime">): boolean {
+  const wasOn = current !== null && (current.deploy || current.uptime);
+  return (restored.deploy || restored.uptime) && !wasOn;
+}
+
 /**
  * The newest deploy row's status, as the badge says it. `pending` and
  * `building` are under way; `running` is the live one and `superseded` one
