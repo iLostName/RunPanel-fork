@@ -59,7 +59,8 @@ import type { HeartbeatCause, HeartbeatPingKind, HeartbeatScheduleKind, Heartbea
 import type { ColumnType } from "kysely";
 
 export type BackupDestinationType = "local" | "telegram" | "s3" | "webdav" | "sftp" | "rclone" | "peer";
-export type BackupTrigger = "schedule" | "manual" | "pre-restore";
+/** `move`: the archive a move to another server carries (services/project-move). */
+export type BackupTrigger = "schedule" | "manual" | "pre-restore" | "move";
 export type BackupRunStatus = "running" | "success" | "partial" | "failed";
 export type BackupArtifactKind =
   | "service-db"
@@ -218,6 +219,12 @@ export interface ProjectsTable {
    * the whole table skips it (`trash-coverage-unit`).
    */
   trashed_at: string | null;
+  /**
+   * The move to another server under way (migration 074, lib/project-move.ts),
+   * on the server it leaves and on the one it arrives at; NULL otherwise.
+   * While it is set the guards answer 409 to everything but reading it.
+   */
+  move_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1413,6 +1420,35 @@ export interface SecurityAcksTable {
 }
 
 /**
+ * A move of a project to another server of the cluster (migration 074,
+ * lib/project-move.ts): `out` on the server it leaves, `in` on the one it
+ * arrives at. `journal` is sealed with the panel's key ("project-move").
+ */
+export interface ProjectMovesTable {
+  id: string;
+  /** `'out'` | `'in'` */
+  direction: string;
+  project_id: string;
+  project_name: string;
+  member_id: string;
+  member_name: string;
+  /** `MoveStep` in lib/project-move.ts */
+  step: string;
+  /** `MoveState` in lib/project-move.ts */
+  state: string;
+  journal: string | null;
+  bytes_total: number | null;
+  bytes_sent: number | null;
+  downtime_started_at: string | null;
+  downtime_ended_at: string | null;
+  error: string | null;
+  started_by: string | null;
+  started_at: string;
+  heartbeat_at: string;
+  finished_at: string | null;
+}
+
+/**
  * One entry of the trash (migration 072): a project with what went in with
  * it, or a database. See `lib/trash.ts` for the rules and `services/trash/`
  * for the work.
@@ -1733,6 +1769,7 @@ export interface Database {
   heartbeat_pings: HeartbeatPingsTable;
   security_acks: SecurityAcksTable;
   trash_items: TrashItemsTable;
+  project_moves: ProjectMovesTable;
   error_sources: ErrorSourcesTable;
   error_issues: ErrorIssuesTable;
   error_events: ErrorEventsTable;

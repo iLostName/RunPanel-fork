@@ -62,6 +62,7 @@ import * as envCheck from "./068-env-check";
 import * as deployNotes from "./069-deploy-notes";
 import * as envHistory from "./070-env-history";
 import * as trash from "./072-trash";
+import * as projectMoves from "./074-project-moves";
 
 /**
  * Migrations are registered statically rather than read from disk with
@@ -134,6 +135,7 @@ export const migrations: Record<string, Migration> = {
   "069-deploy-notes": deployNotes,
   "070-env-history": envHistory,
   "072-trash": trash,
+  "074-project-moves": projectMoves,
 };
 
 export class StaticMigrationProvider implements MigrationProvider {
