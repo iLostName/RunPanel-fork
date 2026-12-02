@@ -41,6 +41,11 @@ export interface Project {
   github_account_id?: string | null;
   /** Notes still waiting, and how many of them on an answer (the Appunti tab). */
   notes?: { pending: number; question: number };
+  /**
+   * A move to another server under way (lib/project-move.ts): `out` leaving
+   * this server, `in` arriving at it. Null otherwise; absent from older servers.
+   */
+  move?: { id: string; direction: "out" | "in"; memberId: string; memberName: string; step: string; state: string } | null;
   /** The app's errors (the Errori tab): collected or not, and how many to look at. Absent from older servers. */
   errors?: { enabled: boolean; open: number; regressed: number };
   /** Whether a failed deploy opens a note (lib/deploy-notes.ts); absent from older servers. */

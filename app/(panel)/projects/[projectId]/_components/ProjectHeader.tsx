@@ -11,9 +11,11 @@ import { phaseLabel } from "@/lib/deploy-phases";
 import { runtimeLabel } from "@/lib/labels";
 import { isAsleep } from "@/lib/sleep";
 import { displayStatus } from "@/lib/status";
-import { useServerHref } from "@/lib/hooks/useNode";
+import { useNode, useServerHref } from "@/lib/hooks/useNode";
+import { incomingLabel } from "@/lib/project-move";
 import { exportProjectConfig, projectHasSource } from "./project-facts";
 import { DuplicateDialog } from "./DuplicateDialog";
+import { MoveDialog } from "./MoveDialog";
 import { StagingDialog } from "./StagingDialog";
 import { useCan } from "@/lib/hooks/useMe";
 import { useIsPhone } from "@/lib/hooks/useMediaQuery";
@@ -38,6 +40,7 @@ export const ProjectHeader = memo(function ProjectHeader({
   onOpenVersions,
   onReleasePin,
   onGoTo,
+  onMoveStarted,
 }: {
   project: Project;
   /** Production, its staging and its previews, when it has any. */
@@ -51,11 +54,15 @@ export const ProjectHeader = memo(function ProjectHeader({
   onOpenVersions: () => void;
   onReleasePin: () => void;
   onGoTo: (tab: TabId, section?: SettingsSectionId) => void;
+  /** A move to another server started from the menu: the page follows it. */
+  onMoveStarted: () => void;
 }) {
   const href = useServerHref();
   const [stopOpen, setStopOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [stagingOpen, setStagingOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const { isSolo } = useNode();
   // The copy is a new project running the same code: both permissions, as the server checks.
   const canCreate = useCan("projects.create");
   const canHost = useCan("host");
@@ -64,10 +71,13 @@ export const ProjectHeader = memo(function ProjectHeader({
   const phone = useIsPhone();
 
   const deploying = project.status === "deploying";
+  // A move to another server holds it (lib/project-move.ts): the server
+  // refuses every control meanwhile, so none is offered.
+  const moving = Boolean(project.move);
   // Read-only accounts see the state, not the controls: the server refuses
   // them anyway, and a row of buttons that only error is worse than none.
-  const canOperate = project.permission?.level !== "read";
-  const canManage = (project.permission?.level ?? "manage") === "manage";
+  const canOperate = project.permission?.level !== "read" && !moving;
+  const canManage = (project.permission?.level ?? "manage") === "manage" && !moving;
   const hasSource = projectHasSource(project);
   const running = project.status === "running";
   // Asleep (lib/sleep.ts): "Sveglia" starts it, "Ferma" stops it for real, so no visit wakes it.
@@ -120,6 +130,10 @@ export const ProjectHeader = memo(function ProjectHeader({
                 ? [{ id: "duplicate", label: "Duplica", icon: "solar:copy-linear", onAction: () => setDuplicateOpen(true) }]
                 : []),
               { id: "export", label: "Esporta configurazione", icon: "solar:download-minimalistic-linear", onAction: () => exportProjectConfig(project) },
+              // To another server of the cluster, with its data and its names: the same level as deleting it.
+              ...(!isSolo && !isEnvironment
+                ? [{ id: "move", label: "Sposta su un altro server…", icon: "solar:server-2-linear", onAction: () => setMoveOpen(true) }]
+                : []),
               { id: "delete", label: "Elimina il progetto", icon: "solar:trash-bin-minimalistic-linear", danger: true, onAction: () => onGoTo("settings", "danger") },
             ]
           : []),
@@ -154,6 +168,13 @@ export const ProjectHeader = memo(function ProjectHeader({
               >
                 <Icon icon="solar:pin-linear" width={12} aria-hidden />
                 Fermo su <span className="font-mono">{project.pinned_sha.slice(0, 7)}</span>
+              </span>
+            )}
+            {/* A move to another server under way, either way: nothing here is to be pressed meanwhile. */}
+            {project.move && (
+              <span className="border-accent/35 text-accent text-meta inline-flex items-center gap-1 rounded-[var(--radius)] border px-1.5 py-0.5">
+                <Icon icon="solar:server-2-linear" width={12} aria-hidden />
+                {project.move.direction === "in" ? incomingLabel(project.move.memberName) : `In trasloco verso «${project.move.memberName}»`}
               </span>
             )}
             {/* A push waiting for its CI: the app online stays as it is until
@@ -283,6 +304,17 @@ export const ProjectHeader = memo(function ProjectHeader({
 
       {duplicateOpen && <DuplicateDialog project={project} isOpen={duplicateOpen} onOpenChange={setDuplicateOpen} />}
       {stagingOpen && <StagingDialog project={project} isOpen={stagingOpen} onOpenChange={setStagingOpen} />}
+      {moveOpen && (
+        <MoveDialog
+          project={project}
+          isOpen={moveOpen}
+          onOpenChange={setMoveOpen}
+          onStarted={() => {
+            setMoveOpen(false);
+            onMoveStarted();
+          }}
+        />
+      )}
 
       <ConfirmDialog
         isOpen={stopOpen}
