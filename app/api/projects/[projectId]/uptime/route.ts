@@ -9,6 +9,7 @@ import { HDR_MEMBER } from "@/lib/cluster-sign";
 import { panelBaseUrl } from "@/lib/panel-url";
 import { statusPagePath } from "@/lib/status-page";
 import { readStatusPageConfig } from "@/services/status-page/store";
+import { chartMarks } from "@/services/metrics/marks";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -20,7 +21,9 @@ type Params = { params: Promise<{ projectId: string }> };
  * instead of showing an empty chart. `tz` is the browser's
  * `getTimezoneOffset()`, so the thirty bars of the strip are the reader's days
  * rather than the server's. `publicPage` is the public status page the
- * project appears on, if any.
+ * project appears on, if any. `marks=1` adds the deploys, crashes and
+ * scheduled restarts of the response-time chart's day, as the metrics
+ * history does.
  */
 export async function GET(request: NextRequest, { params }: Params) {
   const { projectId } = await params;
@@ -41,6 +44,10 @@ export async function GET(request: NextRequest, { params }: Params) {
   const plan = planFor(project, await runningContract(project.id));
   const now = Date.now();
   const [summary, page] = await Promise.all([uptimeSummary(project.id, now, tz), readStatusPageConfig()]);
+  const marks =
+    request.nextUrl.searchParams.get("marks") === "1"
+      ? await chartMarks("project", project.id, summary.series.from, summary.series.to, denied.principal)
+      : null;
 
   // On this server's public status page, under the name the owner chose: the
   // card links to it. Only while the page is on — a link to a page that is off
@@ -73,6 +80,7 @@ export async function GET(request: NextRequest, { params }: Params) {
         checking: checkerInfo().checking,
       },
       ...summary,
+      ...(marks ? { marks: marks.marks, marksOmitted: marks.omitted } : {}),
     },
     { headers: { "Cache-Control": "no-store" } }
   );
