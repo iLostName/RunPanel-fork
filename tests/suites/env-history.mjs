@@ -3,6 +3,7 @@ import { createDecipheriv, hkdfSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /**
  * The history of the variables over HTTP (lib/env-history.ts,
@@ -15,7 +16,8 @@ import { join } from "node:path";
  * through MCP is a version signed with the token's name; the previews'
  * variables have a history of their own. On SQLite, the store holds no value
  * in clear and a version opens only with the key derived for the history.
- * On Postgres too when configured.
+ * On Postgres too when configured, where migration 070 also runs a second
+ * time over the store the server migrated (on SQLite: `env-history-unit`).
  *
  * A group's history is in `shared-vars`.
  */
@@ -45,7 +47,7 @@ function open(keyBytes, encoded) {
   return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8");
 }
 
-export async function run({ base, dataDir }) {
+export async function run({ base, dataDir, repoRoot }) {
   const r = createReporter("env-history");
   const owner = client(base);
   await owner.call("/api/auth/login", json("POST", { setup: true, email: "owner@runpanel.test", setupToken: SETUP_TOKEN, password: "env-history-pw-1" }));
@@ -284,6 +286,30 @@ export async function run({ base, dataDir }) {
       r.check("nor a variable as a version", open(baseKey, variable.value) === SECRET && !asVersion);
     } finally {
       sqlite.close();
+    }
+  }
+
+  // --- migration 070 again, on Postgres --------------------------------------------------------------
+  // The server ran it at boot; run once more over the same store, with rows in it.
+  const pgUrl = process.env.RUNPANEL_TEST_PG_URL;
+  if (!existsSync(dbFile) && pgUrl) {
+    const require = createRequire(join(repoRoot, "package.json"));
+    const { Kysely, PostgresDialect } = require("kysely");
+    const { Pool } = require("pg");
+    const db = new Kysely({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: pgUrl, max: 1 }) }) });
+    try {
+      const m070 = await import(pathToFileURL(join(repoRoot, "lib", "db", "migrations", "070-env-history.ts")).href);
+      let again = true;
+      try {
+        await m070.up(db);
+      } catch (err) {
+        again = String(err);
+      }
+      r.check("migration 070 runs again over a Postgres store that has it", again === true, String(again));
+      const kept = await db.selectFrom("env_versions").select(db.fn.countAll().as("n")).executeTakeFirst();
+      r.check("and keeps the versions it holds", Number(kept?.n) > 0, JSON.stringify(kept));
+    } finally {
+      await db.destroy();
     }
   }
 
