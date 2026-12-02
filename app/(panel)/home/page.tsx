@@ -26,7 +26,7 @@ import { ClusterOverview } from "@/components/ClusterOverview";
 import { FolderDialogs, type FolderDialogRequest } from "@/components/folders/FolderDialogs";
 import { MoveMenu } from "@/components/folders/MoveMenu";
 import { useFolderMove } from "@/components/folders/useFolderMove";
-import { statusMeta, TONE_DOT } from "@/lib/status";
+import { displayStatus, statusMeta, TONE_DOT } from "@/lib/status";
 import { formatBytes, formatUptime } from "@/lib/format";
 import {
   distinctFolderNames,
@@ -75,6 +75,8 @@ interface Project {
   source_url: string | null;
   runtime_type: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts): `status` stays `stopped`. Absent from older servers. */
+  asleepSince?: string | null;
   port: number | null;
   deploy_count: number;
   folder_id: string | null;
@@ -174,7 +176,7 @@ const ProjectCard = memo(function ProjectCard({
             {/* Wraps for the same reason as a row of /services: the name must not be what gives way. */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h3 className="text-foreground max-w-full truncate text-sm font-medium">{project.name}</h3>
-              <StatusBadge status={project.status} />
+              <StatusBadge status={displayStatus(project)} />
               {project.environment && (
                 <Badge tone="accent" icon="solar:test-tube-linear">
                   {ENVIRONMENT_LABEL[project.environment]}

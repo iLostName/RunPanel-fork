@@ -7,7 +7,7 @@
  * asserted without a browser (`tests/suites/project-folders-unit.mjs`).
  */
 
-import { statusMeta, type StatusTone } from "./status";
+import { displayStatus, statusMeta, type StatusTone } from "./status";
 
 // --- Colour ------------------------------------------------------------------
 
@@ -57,10 +57,11 @@ const TONE_ORDER: readonly StatusTone[] = ["success", "warning", "danger", "neut
  * nothing knows all read "Sconosciuto", so they are one slice and not several
  * with the same name.
  */
-export function statusBreakdown(rows: ReadonlyArray<{ status: string }>): StatusSlice[] {
+export function statusBreakdown(rows: ReadonlyArray<{ status: string; asleepSince?: string | null }>): StatusSlice[] {
   const byLabel = new Map<string, StatusSlice>();
   for (const row of rows) {
-    const meta = statusMeta(row.status);
+    // An app that sleeps is its own slice: "Dormiente", not "Fermo".
+    const meta = statusMeta(displayStatus(row));
     const slice = byLabel.get(meta.label);
     if (slice) slice.count++;
     else byLabel.set(meta.label, { tone: meta.tone, label: meta.label, count: 1 });

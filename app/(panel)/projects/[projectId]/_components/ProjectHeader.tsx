@@ -9,6 +9,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Technical } from "@/components/ui/Technical";
 import { phaseLabel } from "@/lib/deploy-phases";
 import { runtimeLabel } from "@/lib/labels";
+import { isAsleep } from "@/lib/sleep";
+import { displayStatus } from "@/lib/status";
 import { useServerHref } from "@/lib/hooks/useNode";
 import { exportProjectConfig, projectHasSource } from "./project-facts";
 import { DuplicateDialog } from "./DuplicateDialog";
@@ -65,7 +67,9 @@ export const ProjectHeader = memo(function ProjectHeader({
   const canManage = (project.permission?.level ?? "manage") === "manage";
   const hasSource = projectHasSource(project);
   const running = project.status === "running";
-  const canStop = running || project.status === "error";
+  // Asleep (lib/sleep.ts): "Sveglia" starts it, "Ferma" stops it for real, so no visit wakes it.
+  const asleep = isAsleep(project);
+  const canStop = running || project.status === "error" || asleep;
   const canStart = (project.status === "stopped" || project.status === "error") && Boolean(project.last_success_at);
   const canPickVersion = project.source_type === "github" && Boolean(project.source_url);
   const address = project.hosts?.[0] ?? null;
@@ -131,7 +135,7 @@ export const ProjectHeader = memo(function ProjectHeader({
         backLabel="Torna ai progetti"
         name={project.name}
         onRename={canManage ? onRename : undefined}
-        status={project.status}
+        status={displayStatus(project)}
         badges={
           <>
             {/* Next to the status because it qualifies it: the app is running,
@@ -231,8 +235,8 @@ export const ProjectHeader = memo(function ProjectHeader({
             )}
             {canOperate && canStart && (
               <Button variant="secondary" size="sm" onPress={() => onControl("start")}>
-                <Icon icon="solar:play-linear" width={16} aria-hidden />
-                Avvia
+                <Icon icon={asleep ? "solar:sun-linear" : "solar:play-linear"} width={16} aria-hidden />
+                {asleep ? "Sveglia" : "Avvia"}
               </Button>
             )}
             {canOperate && running && (
@@ -261,9 +265,11 @@ export const ProjectHeader = memo(function ProjectHeader({
         onOpenChange={setStopOpen}
         title={`Fermare ${project.name}?`}
         description={
-          address
-            ? `L'app smette di rispondere su ${address.hostname} finché non la riavvii.`
-            : "L'app smette di rispondere finché non la riavvii."
+          asleep
+            ? "Dorme già: fermata, non si sveglia più alla prima visita finché non la riavvii."
+            : address
+              ? `L'app smette di rispondere su ${address.hostname} finché non la riavvii.`
+              : "L'app smette di rispondere finché non la riavvii."
         }
         confirmLabel="Ferma"
         destructive

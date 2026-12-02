@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Code, Hint } from "@/components/ui/Hint";
 import { StatusBadge } from "@/components/StatusBadge";
+import { displayStatus } from "@/lib/status";
 import { ActionSheet, type SheetAction } from "@/components/ui/ActionSheet";
 import { useIsPhone } from "@/lib/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
@@ -134,7 +135,7 @@ export function PreviewsPanel({ project }: { project: Project }) {
                   <a href={preview.url} target="_blank" rel="noreferrer" className="text-foreground text-sm font-medium hover:underline">
                     #{preview.prNumber} {preview.title}
                   </a>
-                  {preview.project ? <StatusBadge status={preview.project.status} /> : <Badge tone="warning">Da approvare</Badge>}
+                  {preview.project ? <StatusBadge status={displayStatus(preview.project)} /> : <Badge tone="warning">Da approvare</Badge>}
                   {preview.fork && (
                     <Badge tone="warning" icon="solar:shield-warning-linear">
                       Da un fork

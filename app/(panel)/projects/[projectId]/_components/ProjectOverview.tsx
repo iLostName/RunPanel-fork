@@ -19,10 +19,11 @@ import { connectionEnvKey } from "@/lib/service-env";
 import { ROLLBACK_NOTE, deploymentActive, deploymentSucceeded, explainDeployError, type DeployFix } from "@/lib/deploy-explain";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { cn } from "@/lib/utils";
+import { isAsleep } from "@/lib/sleep";
 import { projectHasSource } from "./project-facts";
 import { ProjectHealth } from "@/components/metrics/ProjectHealth";
 import { TrafficSummary } from "@/components/traffic/TrafficSummary";
-import type { ProcessInfo, Project, SettingsSectionId, TabId } from "./types";
+import type { ProcessInfo, Project, SettingsSectionId, SleepResponse, TabId } from "./types";
 
 interface LinkedService {
   id: string;
@@ -94,6 +95,9 @@ export const ProjectOverview = memo(function ProjectOverview({
   const contract = useMemo(() => parseContractJson(project.builder_config), [project.builder_config]);
 
   const { data: servicesData } = useResource<LinkedService[]>(api("/api/services"));
+  // Asleep (lib/sleep.ts): after how long without visits, for the sentence that says so.
+  const asleep = isAsleep(project);
+  const { data: sleep } = useResource<SleepResponse>(asleep ? api(`/api/projects/${project.id}/sleep`) : null);
   const linked = useMemo(
     () => (Array.isArray(servicesData) ? servicesData : []).filter((s) => s.project_id === project.id),
     [servicesData, project.id]
@@ -126,7 +130,7 @@ export const ProjectOverview = memo(function ProjectOverview({
     );
 
   // --- the verdict ---------------------------------------------------------------
-  let verdict: { tone: "ok" | "busy" | "warn" | "danger" | "idle"; title: string; text: string; actions?: React.ReactNode };
+  let verdict: { tone: "ok" | "busy" | "warn" | "danger" | "idle" | "sleep"; title: string; text: string; actions?: React.ReactNode };
   if (project.status === "deploying" || (last && deploymentActive(last.status))) {
     verdict = { tone: "busy", title: "Deploy in corso", text: "La nuova versione si sta preparando: quella attuale, se c'è, resta online fino alla fine." };
   } else if (!hasSource) {
@@ -185,6 +189,20 @@ export const ProjectOverview = memo(function ProjectOverview({
         </>
       ) : undefined,
     };
+  } else if (asleep) {
+    const minutes = sleep?.settings.idleMinutes;
+    const since = project.asleepSince ?? project.asleep_since ?? null;
+    verdict = {
+      tone: "sleep",
+      title: "Dormiente",
+      text: `${minutes ? `Nessuna visita per ${minutes} minuti: si è messa a dormire` : "Si è messa a dormire"} ${formatRelative(since)}. Si sveglia da sola alla prima richiesta.`,
+      actions:
+        canOperate && project.last_success_at ? (
+          <Button variant="secondary" size="sm" onPress={() => onControl("start")}>
+            Sveglia ora
+          </Button>
+        ) : undefined,
+    };
   } else if (project.status === "stopped") {
     verdict = {
       tone: "warn",
@@ -216,6 +234,7 @@ export const ProjectOverview = memo(function ProjectOverview({
     warn: { icon: "solar:pause-circle-linear", className: "text-warning" },
     danger: { icon: "solar:danger-triangle-bold", className: "text-danger" },
     idle: { icon: "solar:rocket-2-linear", className: "text-muted" },
+    sleep: { icon: "solar:moon-sleep-linear", className: "text-muted" },
   }[verdict.tone];
 
   // --- the checklist -----------------------------------------------------------------

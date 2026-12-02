@@ -46,6 +46,7 @@ import { ServerBadge, ServerFilter, UnreachableServers } from "@/components/clus
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 import { ENVIRONMENT_LABEL } from "@/lib/environments";
+import { displayStatus } from "@/lib/status";
 
 interface Project {
   id: string;
@@ -53,6 +54,8 @@ interface Project {
   slug: string;
   runtime_type: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts): `status` stays `stopped`. Absent from older servers. */
+  asleepSince?: string | null;
   port: number | null;
   /** Absent from the last known copy of a server that stopped answering. */
   source_branch?: string;
@@ -113,7 +116,7 @@ const ProjectRow = memo(function ProjectRow({
         {/* Wraps instead of squeezing: the name must not be what gives way to the chips. */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-foreground max-w-full truncate text-sm font-medium">{project.name}</span>
-          <StatusBadge status={project.status} />
+          <StatusBadge status={displayStatus(project)} />
           {project.environment && (
             <Badge tone="accent" icon="solar:test-tube-linear">
               {ENVIRONMENT_LABEL[project.environment]}

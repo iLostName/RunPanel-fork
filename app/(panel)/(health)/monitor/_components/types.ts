@@ -35,6 +35,8 @@ export interface ProjectInfo {
   slug: string;
   runtimeType: string;
   status: string;
+  /** Asleep since then (lib/sleep.ts); absent from older servers. */
+  asleepSince?: string | null;
   port: number | null;
   process: ProcessInfo | null;
   services: ServiceInfo[];
