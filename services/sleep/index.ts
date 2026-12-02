@@ -338,6 +338,8 @@ async function runWake(projectId: string, trigger: WakeTrigger): Promise<WakeOut
   const db = await getDb();
   const before = await db.selectFrom("projects").selectAll().where("id", "=", projectId).executeTakeFirst();
   if (!before) return { ok: false, error: "Progetto non trovato" };
+  // A project in the trash never wakes (it is not asleep either: it went in stopped).
+  if (before.trashed_at) return { ok: false, error: "Il progetto è nel cestino" };
   if (!isAsleep(before)) return { ok: true, skipped: true };
 
   // Scanners knock on every name: a request may wake an app a dozen times an

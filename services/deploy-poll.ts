@@ -101,6 +101,8 @@ async function pollableProjects(): Promise<ProjectsTable[]> {
       decide whether polling is actually running.
     */
     .where("pinned_sha", "is", null)
+    // Its auto-deploy is off while it waits anyway: this does not even look.
+    .where("trashed_at", "is", null)
     .execute();
 }
 
@@ -134,6 +136,8 @@ async function previewProjects(): Promise<ProjectsTable[]> {
     .where("deploy_trigger", "=", "poll")
     .where("environment_of", "is", null)
     .where("preview_settings", "is not", null)
+    // A production in the trash makes no previews: they come back after its restore.
+    .where("trashed_at", "is", null)
     .execute();
   return rows.filter((row) => parsePreviewSettings(row.preview_settings).enabled);
 }

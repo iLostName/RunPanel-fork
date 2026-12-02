@@ -49,10 +49,13 @@ export async function injectLinkedServiceEnv(
 }> {
   const db = await getDb();
 
+  // A database in the trash gives nothing: as when it was deleted, the next
+  // start no longer carries its variable.
   const linkedServices = await db
     .selectFrom("services")
     .select(["name", "display_name", "type", "port", "credentials", "container_name", "inject_env", "env_key"])
     .where("project_id", "=", project.id)
+    .where("trashed_at", "is", null)
     .execute();
 
   // One rule for every runtime, in `lib/service-env.ts`: a container reaches

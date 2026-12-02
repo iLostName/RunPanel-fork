@@ -159,12 +159,26 @@ export async function forgetMissingSubjects(): Promise<number> {
   const projects = await db
     .deleteFrom("metric_samples")
     .where("scope", "in", ["project", "uptime"])
-    .where("subject_id", "not in", db.selectFrom("projects").select("id"))
+    .where(
+      "subject_id",
+      "not in",
+      db
+        .selectFrom("projects")
+        // The trash too: its history waits with it, and goes with its purge.
+        .select("id")
+    )
     .executeTakeFirst();
   const services = await db
     .deleteFrom("metric_samples")
     .where("scope", "=", "service")
-    .where("subject_id", "not in", db.selectFrom("services").select("id"))
+    .where(
+      "subject_id",
+      "not in",
+      db
+        .selectFrom("services")
+        // The trash too: as above.
+        .select("id")
+    )
     .executeTakeFirst();
   return Number(projects.numDeletedRows ?? 0) + Number(services.numDeletedRows ?? 0);
 }

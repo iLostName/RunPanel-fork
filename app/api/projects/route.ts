@@ -8,6 +8,7 @@ import { redactProject } from "@/lib/project-redact";
 import { grantCreator } from "@/lib/users";
 import { generateId, slugify } from "@/lib/utils";
 import { isReservedSlug } from "@/lib/project-slug";
+import { nameInTrashMessage } from "@/lib/trash";
 import { createProjectSchema } from "@/lib/validation";
 import crypto from "crypto";
 
@@ -25,7 +26,8 @@ export async function GET() {
       const ref = refs.get(id);
       return ref ? projectAccess(denied.principal, ref) : { level: null, terminal: false };
     };
-    const projects = (await db.selectFrom("projects").selectAll().orderBy("created_at", "desc").execute())
+    // Not the trash: it has its own page (GET /api/trash).
+    const projects = (await db.selectFrom("projects").selectAll().where("trashed_at", "is", null).orderBy("created_at", "desc").execute())
       .filter((p) => accessOf(p.id).level !== null)
       .map((p) => redactProject(p, accessOf(p.id).level === "manage"));
 
@@ -56,6 +58,7 @@ export async function GET() {
       .selectFrom("services")
       .selectAll()
       .where("project_id", "is not", null)
+      .where("trashed_at", "is", null)
       .execute();
 
     const servicesByProject = new Map<string, typeof allServices>();
@@ -140,13 +143,19 @@ export async function POST(request: NextRequest) {
 
     const existing = await db
       .selectFrom("projects")
-      .select("id")
+      // The trash too: a slug waiting there stays taken, and the answer says where it is.
+      .select(["id", "trashed_at"])
       .where("slug", "=", slug)
       .executeTakeFirst();
 
     if (existing) {
       return NextResponse.json(
-        { error: `Esiste già un progetto con il nome interno "${slug}": scegline un altro` },
+        {
+          error: existing.trashed_at
+            ? nameInTrashMessage("project")
+            : `Esiste già un progetto con il nome interno "${slug}": scegline un altro`,
+          ...(existing.trashed_at ? { code: "name_in_trash" } : {}),
+        },
         { status: 409 }
       );
     }

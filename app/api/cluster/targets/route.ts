@@ -50,8 +50,8 @@ export async function GET() {
     db.selectFrom("folders").select(["id", "name"]).orderBy("name").execute(),
     // Not the environments: their production's grants decide (lib/principal.ts),
     // so a grant on one would be a grant that does nothing.
-    db.selectFrom("projects").select(["id", "name"]).where("environment_of", "is", null).orderBy("name").execute(),
-    db.selectFrom("services").select(["id", "name", "display_name", "project_id"]).orderBy("name").execute(),
+    db.selectFrom("projects").select(["id", "name"]).where("environment_of", "is", null).where("trashed_at", "is", null).orderBy("name").execute(),
+    db.selectFrom("services").select(["id", "name", "display_name", "project_id"]).where("trashed_at", "is", null).orderBy("name").execute(),
     visibleFolderIds(denied.principal),
     visibleProjectIds(denied.principal),
     visibleServiceIds(denied.principal),

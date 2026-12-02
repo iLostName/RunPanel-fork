@@ -60,6 +60,10 @@ export async function autoDeploy(request: AutoDeployRequest): Promise<AutoDeploy
   const { project, trigger, commitMessage } = request;
   const commitSha = request.commitSha?.toLowerCase() ?? null;
 
+  // A project in the trash takes no push: its callers skip it already, and
+  // the queue would refuse it anyway. Not even a skipped row is written.
+  if (project.trashed_at) return { status: "not-found" };
+
   // --- the watched folders -------------------------------------------------------------
   let preface: string[] = [];
   const { rules } = compileWatch(parseContractJson(project.builder_config).repo.watch);

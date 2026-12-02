@@ -112,9 +112,10 @@ export function reconcileStatuses(): Promise<ReconcileStatusResult> {
 
 async function runSweep(): Promise<ReconcileStatusResult> {
   const db = await getDb();
+  // The trash is stopped on purpose: not a crash, and not a status to fix.
   const [projects, services] = await Promise.all([
-    db.selectFrom("projects").select(["id", "slug", "status", "runtime_type"]).execute(),
-    db.selectFrom("services").select(["id", "name", "display_name", "container_name", "status"]).execute(),
+    db.selectFrom("projects").select(["id", "slug", "status", "runtime_type"]).where("trashed_at", "is", null).execute(),
+    db.selectFrom("services").select(["id", "name", "display_name", "container_name", "status"]).where("trashed_at", "is", null).execute(),
   ]);
 
   const containers = await runningContainers();

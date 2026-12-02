@@ -393,6 +393,10 @@ async function evaluate(deploymentId: string, opts: { force?: boolean; now?: Dat
   const ctx: RowContext = { row, project, production, state, now };
   const automatic = row.trigger_type !== "manual";
 
+  // Gone into the trash while it waited (its waits are closed then too): no
+  // deploy ever starts for it, whatever the CI says.
+  if (project.trashed_at || production?.trashed_at) return close(ctx, "superseded", "Progetto nel cestino");
+
   // While it waited, the project may have changed under it. A preview is
   // always held at its pull request's head, which is the commit it waits for.
   // «Deploy adesso» was asked by a person, after those checks: it goes.
@@ -517,6 +521,7 @@ export async function spurCiWait(project: Pick<ProjectsTable, "id">, sha: string
     .select("id")
     .where("environment_of", "=", project.id)
     .where("environment", "=", "preview")
+    .where("trashed_at", "is", null)
     .execute();
   const rows = await db
     .selectFrom("deployments")

@@ -45,7 +45,10 @@ export async function badgesByToken(token: string): Promise<ProjectBadgesTable |
   if (!row) return null;
   const stored = Buffer.from(row.token_hash, "hex");
   const given = Buffer.from(hash, "hex");
-  return stored.length === given.length && crypto.timingSafeEqual(stored, given) ? row : null;
+  if (stored.length !== given.length || !crypto.timingSafeEqual(stored, given)) return null;
+  // A project in the trash shows nothing: the same 404 as badges switched off.
+  const project = await db.selectFrom("projects").select("trashed_at").where("id", "=", row.project_id).executeTakeFirst();
+  return project && !project.trashed_at ? row : null;
 }
 
 /**

@@ -394,6 +394,7 @@ export async function projectsPerAccount(): Promise<Record<string, number>> {
   const db = await getDb();
   const counted = await db
     .selectFrom("projects")
+    // The trash too: a project waiting there clones through the account again once restored.
     .select((eb) => ["github_account_id", eb.fn.count("id").as("n")])
     .where("github_account_id", "is not", null)
     .groupBy("github_account_id")

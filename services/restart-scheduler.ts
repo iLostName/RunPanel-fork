@@ -135,15 +135,18 @@ export async function tick(now = new Date()): Promise<RestartTickResult> {
     const db = await getDb();
     const zone = await panelTimeZone();
 
+    // The trash's schedules are off while it waits; this does not even look.
     const projects = await db
       .selectFrom("projects")
       .select(["id", "name", "status", "restart_cron", "restart_next_at", "crashed_at", "asleep_since"])
       .where("restart_cron", "!=", "")
+      .where("trashed_at", "is", null)
       .execute();
     const services = await db
       .selectFrom("services")
       .select(["id", "name", "display_name", "status", "restart_cron", "restart_next_at", "crashed_at", "container_name"])
       .where("restart_cron", "!=", "")
+      .where("trashed_at", "is", null)
       .execute();
 
     // The query already excluded empty and NULL expressions; `?? ""` only

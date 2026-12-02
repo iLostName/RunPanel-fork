@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
     const db = await getDb();
     const project = await db
       .selectFrom("projects")
+      // The trash too: its guard below answers 410, which says where it is.
       .select(["id", "status"])
       .where("slug", "=", projectSlug)
       .executeTakeFirst();

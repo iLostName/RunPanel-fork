@@ -548,6 +548,21 @@ async function resolveJobs(
       );
       return;
     }
+    // In the trash: skipped like one that is gone, and the run says why. Its
+    // last backups stay where they are.
+    if (service.trashed_at) {
+      push(
+        {
+          kind: "missing",
+          targetKind: "service-db",
+          refId: id,
+          refName: service.display_name || service.name,
+          reason: "Il database è nel cestino",
+        },
+        `missing:service:${id}`
+      );
+      return;
+    }
 
     if (!databases || databases.length === 0) {
       push({ kind: "service-db", service, database: null }, `service:${id}:*`);
@@ -609,7 +624,8 @@ async function resolveJobs(
         break;
 
       case "all-services": {
-        const services = await db.selectFrom("services").select("id").execute();
+        // All of them but the trash's, which is not one more database to dump.
+        const services = await db.selectFrom("services").select("id").where("trashed_at", "is", null).execute();
         for (const service of services) await addService(service.id);
         break;
       }
@@ -633,12 +649,25 @@ async function resolveJobs(
           );
           break;
         }
+        if (project.trashed_at) {
+          push(
+            {
+              kind: "missing",
+              targetKind: "project-config",
+              refId: target.id,
+              refName: project.name,
+              reason: "Il progetto è nel cestino",
+            },
+            `missing:project:${target.id}`
+          );
+          break;
+        }
         await addProject(project, target.include);
         break;
       }
 
       case "all-projects": {
-        const projects = await db.selectFrom("projects").selectAll().execute();
+        const projects = await db.selectFrom("projects").selectAll().where("trashed_at", "is", null).execute();
         for (const project of projects) await addProject(project, target.include);
         break;
       }

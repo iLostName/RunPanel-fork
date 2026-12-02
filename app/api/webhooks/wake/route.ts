@@ -141,10 +141,11 @@ async function answer(request: NextRequest): Promise<Response> {
   const db = await getDb();
   const project = await db
     .selectFrom("projects")
-    .select(["id", "status", "asleep_since", "environment", "environment_of"])
+    .select(["id", "status", "asleep_since", "environment", "environment_of", "trashed_at"])
     .where("id", "=", projectId)
     .executeTakeFirst();
-  if (!project) return notFound();
+  // In the trash: never woken — the same 404 as a token that names nothing.
+  if (!project || project.trashed_at) return notFound();
 
   const asleep = isAsleep(project);
   const waking = isWaking(projectId);

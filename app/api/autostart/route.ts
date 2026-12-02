@@ -24,8 +24,9 @@ export async function GET() {
     containerPolicies(),
     lastReport(),
     storedConfig(),
-    db.selectFrom("services").selectAll().orderBy("name", "asc").execute(),
-    db.selectFrom("projects").selectAll().orderBy("name", "asc").execute(),
+    // Not the trash: its autostart is off, and it is not on this page until its restore.
+    db.selectFrom("services").selectAll().where("trashed_at", "is", null).orderBy("name", "asc").execute(),
+    db.selectFrom("projects").selectAll().where("trashed_at", "is", null).orderBy("name", "asc").execute(),
   ]);
 
   const byContainer = new Map(policies.map((policy) => [policy.container, policy.actual]));

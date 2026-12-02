@@ -84,11 +84,23 @@ export async function resolveSubject(event: NotifyEvent): Promise<Subject> {
   const db = await getDb();
 
   const projectBy = async (column: "id" | "slug" | "name", value: string) => {
-    const rows = await db.selectFrom("projects").select("id").where(column, "=", value).limit(2).execute();
+    const rows = await db
+      .selectFrom("projects")
+      // The trash too: a notification about something in it («domani si elimina») is about it.
+      .select("id")
+      .where(column, "=", value)
+      .limit(2)
+      .execute();
     return rows.length === 1 ? rows[0].id : null;
   };
   const serviceBy = async (column: "id" | "container_name" | "name" | "display_name", value: string) => {
-    const rows = await db.selectFrom("services").select("id").where(column, "=", value).limit(2).execute();
+    const rows = await db
+      .selectFrom("services")
+      // The trash too: as above.
+      .select("id")
+      .where(column, "=", value)
+      .limit(2)
+      .execute();
     return rows.length === 1 ? rows[0].id : null;
   };
 

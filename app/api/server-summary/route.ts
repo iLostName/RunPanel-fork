@@ -29,8 +29,8 @@ export async function GET() {
   const [release, docker, projects, services, vp, vs] = await Promise.all([
     panelRelease(),
     isDockerAvailable().catch(() => false),
-    db.selectFrom("projects").select(["id", "status"]).execute(),
-    db.selectFrom("services").select(["id", "status"]).execute(),
+    db.selectFrom("projects").select(["id", "status"]).where("trashed_at", "is", null).execute(),
+    db.selectFrom("services").select(["id", "status"]).where("trashed_at", "is", null).execute(),
     visibleProjectIds(principal),
     visibleServiceIds(principal),
   ]);

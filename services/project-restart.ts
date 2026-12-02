@@ -81,6 +81,9 @@ async function restart(projectId: string): Promise<{ success: true } | { error: 
     .executeTakeFirst();
 
   if (!project) return { error: "Progetto non trovato" };
+  // Nothing starts a project in the trash: autostart, the scheduled restart, a
+  // wake, an access change. Its restore takes it out of the trash first.
+  if (project.trashed_at) return { error: `«${project.name}» è nel cestino` };
   if (project.status === "deploying") return { error: DEPLOYING_MESSAGE };
 
   const lastDeploy = await db

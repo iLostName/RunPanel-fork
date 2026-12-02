@@ -184,15 +184,23 @@ export async function targetNames(entries: ReadonlyArray<{ scope: string | null;
   }
   const projects = ids("project");
   if (projects.length) {
-    for (const p of await db.selectFrom("projects").select(["id", "name"]).where("id", "in", projects).execute()) {
-      names.set(`project:${p.id}`, p.name);
-    }
+    const rows = await db
+      .selectFrom("projects")
+      // The trash too: the log names what an entry is about, wherever it is now.
+      .select(["id", "name"])
+      .where("id", "in", projects)
+      .execute();
+    for (const p of rows) names.set(`project:${p.id}`, p.name);
   }
   const services = ids("service");
   if (services.length) {
-    for (const s of await db.selectFrom("services").select(["id", "name", "display_name"]).where("id", "in", services).execute()) {
-      names.set(`service:${s.id}`, s.display_name || s.name);
-    }
+    const rows = await db
+      .selectFrom("services")
+      // The trash too: as above.
+      .select(["id", "name", "display_name"])
+      .where("id", "in", services)
+      .execute();
+    for (const s of rows) names.set(`service:${s.id}`, s.display_name || s.name);
   }
   const folders = ids("folder");
   if (folders.length) {

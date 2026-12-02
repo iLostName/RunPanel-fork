@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
       .selectFrom("projects")
       .select(["id", "name", "slug", "source_url", "environment_of", "created_at"])
       .where("environment_of", "is", null)
+      .where("trashed_at", "is", null)
       .orderBy("name", "asc")
       .execute(),
     projectRefs(),

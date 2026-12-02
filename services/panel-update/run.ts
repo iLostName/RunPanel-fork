@@ -829,6 +829,8 @@ export async function updateBlockers(): Promise<UpdateBlocker | null> {
     .selectFrom("projects")
     .select(["slug"])
     .where("status", "=", "deploying")
+    // A row in the trash deploys nothing, whatever status it was left with.
+    .where("trashed_at", "is", null)
     .execute();
 
   if (deploying.length > 0) {

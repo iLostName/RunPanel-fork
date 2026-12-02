@@ -60,6 +60,8 @@ export async function sweepSleep(now = Date.now()): Promise<number> {
       "in",
       targets.map((target) => target.projectId)
     )
+    // A project in the trash is stopped already, and never put to sleep.
+    .where("trashed_at", "is", null)
     .execute();
   const running = projects.filter((project) => project.status === "running");
 

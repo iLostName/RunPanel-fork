@@ -134,7 +134,15 @@ export async function removePreview(record: ProjectPreviewsTable): Promise<{ ok:
 
 async function createPreviewProject(production: ProjectsTable, record: ProjectPreviewsTable, settings: PreviewSettings, sha: string) {
   const db = await getDb();
-  const taken = new Set((await db.selectFrom("projects").select("slug").execute()).map((row) => row.slug));
+  const taken = new Set(
+    (
+      await db
+        .selectFrom("projects")
+        // The trash too: a slug waiting there stays taken.
+        .select("slug")
+        .execute()
+    ).map((row) => row.slug)
+  );
   const project = await insertProjectCopy({
     source: production,
     name: previewName(production.name, record.pr_number),
@@ -413,7 +421,7 @@ export async function previewsView(production: ProjectsTable): Promise<PreviewsV
   const ids = records.map((r) => r.project_id).filter((id): id is string => id !== null);
   const [projects, hosts, samples] = ids.length
     ? await Promise.all([
-        db.selectFrom("projects").select(["id", "name", "status", "pinned_sha", "asleep_since"]).where("id", "in", ids).execute(),
+        db.selectFrom("projects").select(["id", "name", "status", "pinned_sha", "asleep_since"]).where("id", "in", ids).where("trashed_at", "is", null).execute(),
         db
           .selectFrom("project_hosts")
           .select(["project_id", "hostname", "status"])
@@ -563,7 +571,8 @@ export async function sweepIdlePreviews(now = new Date()): Promise<number> {
   for (const record of await db.selectFrom("project_previews").selectAll().where("state", "=", "closing").execute()) {
     await removePreview(record);
   }
-  const productions = await db.selectFrom("projects").selectAll().where("preview_settings", "is not", null).execute();
+  // A production in the trash has no previews left: they were deleted with it.
+  const productions = await db.selectFrom("projects").selectAll().where("preview_settings", "is not", null).where("trashed_at", "is", null).execute();
   let stopped = 0;
   for (const production of productions) {
     const settings = previewSettingsOf(production);

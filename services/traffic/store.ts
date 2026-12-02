@@ -213,7 +213,10 @@ export async function writeTick(db: Db, batch: TickBatch): Promise<void> {
   ];
   if (ids.length === 0) return;
   await db.transaction().execute(async (trx) => {
-    const alive = new Set((await trx.selectFrom("projects").select("id").where("id", "in", ids).execute()).map((row) => row.id));
+    // Not the trash: what its old names still log is nobody's visits now.
+    const alive = new Set(
+      (await trx.selectFrom("projects").select("id").where("id", "in", ids).where("trashed_at", "is", null).execute()).map((row) => row.id)
+    );
     for (const sample of batch.samples) if (alive.has(sample.projectId)) await addSample(trx, sample);
     for (const top of batch.tops) if (alive.has(top.projectId)) await replaceTop(trx, top);
     for (const sketch of batch.sketches) if (alive.has(sketch.projectId)) await saveSketch(trx, sketch);

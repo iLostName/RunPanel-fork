@@ -100,7 +100,8 @@ export async function exportProjectConfig(
       .where("project_env_groups.project_id", "=", project.id)
       .orderBy("project_env_groups.position")
       .execute(),
-    db.selectFrom("services").selectAll().where("project_id", "=", project.id).execute(),
+    // A database of the project in the trash is not part of its configuration now.
+    db.selectFrom("services").selectAll().where("project_id", "=", project.id).where("trashed_at", "is", null).execute(),
     db
       .selectFrom("deployments")
       .selectAll()

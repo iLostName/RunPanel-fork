@@ -28,6 +28,7 @@ export async function sealStoredBuildEnv(): Promise<number> {
 
   const projects = await db
     .selectFrom("projects")
+    // The trash too: its contract is sealed like any other, ready for a restore.
     .select(["id", "builder_config"])
     .where("builder_config", "like", "%buildEnv%")
     .execute();

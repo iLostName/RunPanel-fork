@@ -210,12 +210,14 @@ export async function collectOnce(): Promise<number> {
   // --- projects and services -------------------------------------------------------
   const db = await getDb();
   const [projects, services] = await Promise.all([
+    // What runs: never the trash, which is stopped.
     db
       .selectFrom("projects")
       .select(["id", "name", "slug", "runtime_type", "status"])
       .where("status", "in", ["running", "deploying"])
+      .where("trashed_at", "is", null)
       .execute(),
-    db.selectFrom("services").select(["id", "container_name"]).where("status", "=", "running").execute(),
+    db.selectFrom("services").select(["id", "container_name"]).where("status", "=", "running").where("trashed_at", "is", null).execute(),
   ]);
 
   const containerized = services.length > 0 || projects.some((p) => p.runtime_type === "docker" || p.runtime_type === "compose");

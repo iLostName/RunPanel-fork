@@ -264,6 +264,7 @@ export async function reconcileProjectApplies(): Promise<number> {
   const db = await getDb();
   const rows = await db
     .selectFrom("projects")
+    // The trash too: a journal left open there would refuse every apply after its restore.
     .select(["id", "mount_apply"])
     .where("mount_apply", "is not", null)
     .execute();

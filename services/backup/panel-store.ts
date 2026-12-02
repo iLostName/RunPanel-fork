@@ -271,6 +271,7 @@ async function matchManagedService(connection: PgConnection) {
   const db = await getDb();
   const services = await db
     .selectFrom("services")
+    // The trash too: one in it is still the container the store may live in.
     .selectAll()
     .where("type", "=", "postgresql")
     .where("port", "=", connection.port)

@@ -77,6 +77,8 @@ export async function tick(now = new Date()): Promise<TaskTickResult> {
       .selectAll()
       .where("enabled", "=", 1)
       .where("cron", "!=", "")
+      // A project in the trash runs no task: they are switched off with it, and this does not even look.
+      .where("project_id", "not in", db.selectFrom("projects").select("id").where("trashed_at", "is not", null))
       .orderBy("next_run_at")
       .execute();
 

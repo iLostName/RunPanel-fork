@@ -34,8 +34,12 @@ export async function alignServiceNames(
   log: (line: string) => void
 ): Promise<void> {
   const db = await getDb();
-  const all = await db.selectFrom("services").selectAll().execute();
-  const renamed = all.filter((service) => service.project_id === project.id && service.display_name);
+  const all = await db
+    .selectFrom("services")
+    // The trash too: its names stay taken. Its own container is left as it is (below).
+    .selectAll()
+    .execute();
+  const renamed = all.filter((service) => service.project_id === project.id && service.display_name && service.trashed_at === null);
 
   for (const service of renamed) {
     const label = serviceDisplayName(service);

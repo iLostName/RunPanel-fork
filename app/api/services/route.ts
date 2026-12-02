@@ -21,6 +21,7 @@ import { describeInjection } from "@/services/service-injection";
 import { parseContractJson } from "@/lib/deploy-contract";
 import { allocateLoopbackPort } from "@/services/access-gate";
 import { firstFreePort, portsInUse } from "@/lib/ports";
+import { nameInTrashMessage } from "@/lib/trash";
 
 export async function GET() {
   const denied = await requireUser();
@@ -30,7 +31,8 @@ export async function GET() {
   // Only what this account can at least read, and the stored credentials only
   // where it may see them.
   const refs = await serviceRefs();
-  const services = (await db.selectFrom("services").selectAll().orderBy("created_at", "desc").execute())
+  // Not the trash: it has its own page (GET /api/trash).
+  const services = (await db.selectFrom("services").selectAll().where("trashed_at", "is", null).orderBy("created_at", "desc").execute())
     .map((service) => {
       const ref = refs.get(service.id);
       const access = ref ? serviceAccess(denied.principal, ref) : { level: null, terminal: false };
@@ -54,6 +56,7 @@ export async function GET() {
           .selectFrom("projects")
           .select(["id", "slug", "runtime_type", "builder_config"])
           .where("id", "in", projectIds)
+          .where("trashed_at", "is", null)
           .execute();
   const byId = new Map(
     projects.map((p) => [
@@ -136,16 +139,20 @@ export async function POST(request: NextRequest) {
     // database while the panel listed two.
     const clash = await db
       .selectFrom("services")
-      .select("name")
+      // The trash too: its name stays taken until it is emptied, and the answer says where it is.
+      .select(["name", "trashed_at"])
       .where("container_name", "=", containerName)
       .executeTakeFirst();
 
     if (clash) {
       return NextResponse.json(
         {
-          error: projectSlug
-            ? `Il progetto ha già un database chiamato "${name}".`
-            : `Esiste già un database "${name}". I database senza progetto condividono un unico spazio di nomi.`,
+          error: clash.trashed_at
+            ? nameInTrashMessage("service")
+            : projectSlug
+              ? `Il progetto ha già un database chiamato "${name}".`
+              : `Esiste già un database "${name}". I database senza progetto condividono un unico spazio di nomi.`,
+          ...(clash.trashed_at ? { code: "name_in_trash" } : {}),
         },
         { status: 409 }
       );
@@ -155,8 +162,16 @@ export async function POST(request: NextRequest) {
     // refuse the container halfway through, in Docker's own words. Said here,
     // with a free port to use instead.
     const [servicePorts, projectPorts] = await Promise.all([
-      db.selectFrom("services").select(["name", "port", "access_port"]).execute(),
-      db.selectFrom("projects").select(["name", "port", "access_port", "live_port"]).execute(),
+      db
+        .selectFrom("services")
+        // The trash too: its ports stay taken until it is emptied.
+        .select(["name", "port", "access_port"])
+        .execute(),
+      db
+        .selectFrom("projects")
+        // The trash too: as above.
+        .select(["name", "port", "access_port", "live_port"])
+        .execute(),
     ]);
     const portOwner = [...servicePorts, ...projectPorts].find(
       (row) => row.port === port || row.access_port === port || ("live_port" in row && row.live_port === port)
@@ -182,6 +197,8 @@ export async function POST(request: NextRequest) {
         .selectFrom("services")
         .select(["name", "type", "env_key", "inject_env"])
         .where("project_id", "=", projectId)
+        // One in the trash gives no variable: its restore says if another took it meanwhile.
+        .where("trashed_at", "is", null)
         .execute();
 
       const taken = new Set(
