@@ -121,6 +121,22 @@ Si gestiscono nella scheda **Variabili** e sono cifrate a riposo. Valgono dal de
 
 RunPanel aggiunge `NODE_ENV=production` e, per i runtime nativi, `PORT` (3000 se non indicata). Le variabili di un [servizio collegato](databases.md) prevalgono su quelle con lo stesso nome: la scheda le elenca in sola lettura sotto **Dai database collegati**, con il database da cui arrivano, e segna la tua variabile che verrebbe sostituita.
 
+### Cronologia delle variabili
+
+Ogni salvataggio che cambia qualcosa lascia una versione. **Cronologia**, in alto nella scheda Variabili, dice chi ha cambiato cosa e quando: "anna@esempio.it · 3 ore fa · 2 aggiunte, 1 tolta, 3 cambiate". Una modifica arrivata con un token API porta il nome del token, per esempio "Claude Code (anna@esempio.it)". Vale per ogni modo di scrivere le variabili: la scheda, l'API e l'MCP, la copia di un progetto, la creazione dello staging, il catalogo e il ripristino da un backup. Un salvataggio che non cambia niente non crea versioni.
+
+- Una versione aperta mostra i nomi aggiunti, tolti e cambiati, con il valore di prima e di dopo, nascosti. **Mostra i valori** c'è solo per chi può già vederli: chi gestisce il progetto.
+- **Ripristina questa versione** mostra prima cosa cambia rispetto ad adesso. Le variabili tornano come dopo quella modifica, dal prossimo deploy o riavvio. Il ripristino è una versione nuova e passa dagli stessi controlli di un salvataggio: un riferimento che non potresti scrivere a mano viene rifiutato, e un progetto che gira sull'host chiede **Accesso all'host**.
+- Alla prima modifica, se il progetto aveva già delle variabili, il pannello registra prima com'erano (**Stato iniziale**): si può tornare anche a prima di quella.
+- Restano le ultime 50 versioni, meno se insieme superano 10 MB. Sono cifrate con una chiave del pannello che serve solo a questo.
+- Un valore tolto resta nelle versioni vecchie. **Svuota la cronologia** le cancella tutte: serve quando hai tolto un segreto che non deve restare da nessuna parte. Le variabili restano come sono.
+- Ripristini e svuotamenti finiscono nel registro attività, con il numero della versione e i nomi, mai i valori.
+- In modalità esperto ogni versione mostra il suo numero, il motivo (modifica, ripristino, copia, catalogo, backup, stato iniziale) e, per un ripristino, la versione di partenza.
+
+La stessa cronologia c'è per le **Variabili delle anteprime** (Impostazioni › Anteprime) e per ogni gruppo condiviso, dove leggerla, vederne i valori e ripristinare richiedono il permesso **Variabili condivise**. Collegare o scollegare un gruppo da un progetto non crea versioni: lo dice il registro attività.
+
+Via API: `GET`/`DELETE /api/projects/<id>/env/history`, `GET /api/projects/<id>/env/history/<versione>` (con `?reveal=true` e `?against=current`) e `POST …/<versione>/restore`; le stesse sotto `/api/projects/<id>/previews/env/history` e `/api/env-groups/<id>/history`.
+
 ### Variabili condivise
 
 Le **Variabili condivise** (nel menu, accanto a Database) sono gruppi di variabili cifrate, con un nome, che più progetti ricevono: le credenziali SMTP, una chiave di Stripe, un dominio comune. Un gruppo si cambia in un posto solo e ogni progetto che lo usa riceve la modifica al suo prossimo deploy o riavvio; dopo una modifica la pagina del gruppo offre **Ridistribuisci i progetti interessati**, che fa il deploy di quelli in esecuzione e lascia fermi quelli fermi. La stessa pagina elenca quali progetti usano il gruppo, collegato o tramite un riferimento.

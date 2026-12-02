@@ -61,7 +61,7 @@ Impostazioni: quante anteprime possono essere accese insieme (3 di default), dop
 
 - **Una pull request aperta, riaperta o con un nuovo push** verso il branch della produzione: la sua anteprima viene creata o ridistribuita, ferma sul commit di testa della pull request, come `<nome> · PR #12`.
 - **Indirizzo**: `pr-12.<dominio>` su un dominio del pannello con il record jolly (vedi [Domini](domains.md)), altrimenti un indirizzo di prova `pr-12-<progetto>.<ip>.sslip.io` (solo HTTP).
-- **Variabili**: quelle dello staging se la produzione ne ha uno, altrimenti quelle della produzione, più le **Variabili delle anteprime** (nella stessa sezione), sopra tutto ciò che è ereditato. Mai i database della produzione, come sopra.
+- **Variabili**: quelle dello staging se la produzione ne ha uno, altrimenti quelle della produzione, più le **Variabili delle anteprime** (nella stessa sezione), sopra tutto ciò che è ereditato. Mai i database della produzione, come sopra. Le Variabili delle anteprime hanno la loro **Cronologia**, come quelle di un progetto (vedi [Cronologia delle variabili](deploy.md#cronologia-delle-variabili)).
 - **Chiusa o unita**: l'anteprima viene eliminata con i suoi container, le sue cartelle, il suo indirizzo e i suoi database.
 - **Limiti**: oltre il massimo si ferma l'anteprima inattiva da più tempo, e l'elenco lo dice. Quella senza attività per i giorni impostati viene fermata da un controllo orario. Le anteprime girano su questo server accanto alla produzione: l'elenco mostra quante sono accese e quanta memoria e CPU usano in tutto.
 - **Le pull request da un fork non partono mai da sole**: eseguirebbero codice di altri su questo server, con le variabili delle anteprime. L'elenco le mostra come **Da approvare**; **Approva** distribuisce esattamente il commit mostrato, e ogni nuovo push va approvato di nuovo.
@@ -77,4 +77,4 @@ La pagina del progetto elenca le anteprime sotto la **Panoramica** della produzi
 
 ## API
 
-`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. I dettagli sono nel catalogo che legge un client MCP ([AI e MCP](mcp.md)).
+`GET/POST /api/projects/{id}/environments`, `GET/POST /api/projects/{id}/promote`, `GET/PUT /api/projects/{id}/previews`, `GET/PUT /api/projects/{id}/previews/env`, `GET/DELETE /api/projects/{id}/previews/env/history`, `GET /api/projects/{id}/previews/env/history/{versionId}`, `POST /api/projects/{id}/previews/env/history/{versionId}/restore`, `POST/DELETE /api/projects/{id}/previews/{previewId}`. I dettagli sono nel catalogo che legge un client MCP ([AI e MCP](mcp.md)).

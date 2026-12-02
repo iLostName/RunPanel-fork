@@ -3,13 +3,10 @@ import { isDenied, requireProject } from "@/lib/auth-guard";
 import { audit } from "@/lib/audit";
 import { PROJECT_ACTIONS, satisfies } from "@/lib/authz";
 import { requireHostIfReaching } from "@/lib/host-guard";
-import { getDb, nowIso } from "@/lib/db";
-import { encrypt } from "@/lib/crypto";
-import { generateId } from "@/lib/utils";
 import { envVarsIssueText, envVarsSchema } from "@/lib/validation";
+import { actorOf } from "@/services/actor-label";
 import { loadPreviewVars } from "@/services/env-groups";
-import { checkReferences, issuesResponse } from "@/services/env-ref-access";
-import { loadSnapshot } from "@/services/project-env";
+import { savePreviewVars } from "@/services/env-writes";
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -52,32 +49,15 @@ export async function PUT(request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: envVarsIssueText(body, parsed.error.issues), details: parsed.error.issues }, { status: 400 });
   }
 
-  const db = await getDb();
-  if (!(await db.selectFrom("projects").select("id").where("id", "=", projectId).executeTakeFirst())) {
-    return NextResponse.json({ error: "Progetto non trovato" }, { status: 404 });
-  }
-  const stored = await loadPreviewVars(projectId);
-  const issues = await checkReferences({
+  // The checks on references, the write and its version: services/env-writes.ts.
+  const saved = await savePreviewVars({
     principal: denied.principal,
-    values: parsed.data.vars,
-    before: stored.vars.map((v) => v.value),
-    snap: await loadSnapshot(projectId),
+    actor: await actorOf(denied.session),
+    projectId,
+    vars: parsed.data.vars,
+    reason: "edit",
   });
-  if (issues.length > 0) {
-    const { status, body: out } = issuesResponse(issues);
-    return NextResponse.json(out, { status });
-  }
-
-  const now = nowIso();
-  await db.transaction().execute(async (trx) => {
-    await trx.deleteFrom("preview_env_vars").where("project_id", "=", projectId).execute();
-    if (parsed.data.vars.length > 0) {
-      await trx
-        .insertInto("preview_env_vars")
-        .values(parsed.data.vars.map((v) => ({ id: generateId(), project_id: projectId, key: v.key, value: encrypt(v.value), created_at: now })))
-        .execute();
-    }
-  });
+  if (!saved.ok) return saved.response;
   await audit({
     userId: denied.session.user.id,
     category: "config",

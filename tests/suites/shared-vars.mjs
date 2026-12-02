@@ -308,6 +308,42 @@ export async function run({ base, dataDir }) {
     `${res.status} ${JSON.stringify(res.body)}`
   );
 
+  // --- a group's history ----------------------------------------------------
+  res = await owner.call("/api/env-groups", json("POST", { name: "storia", vars: [{ key: "TOKEN", value: "primo" }] }));
+  const storiaId = res.body?.id;
+  await owner.call(`/api/env-groups/${storiaId}/vars`, json("PUT", { vars: [{ key: "TOKEN", value: "secondo" }, { key: "EXTRA", value: "1" }] }));
+  const groupHistory = `/api/env-groups/${storiaId}/history`;
+  res = await owner.call(groupHistory);
+  const groupVersions = res.body?.versions ?? [];
+  r.check(
+    "a group keeps a version of its creation and of each change, names only",
+    res.status === 200 && groupVersions.map((v) => v.seq).join() === "2,1" && groupVersions[1].added.join() === "TOKEN" && groupVersions[0].changed.join() === "TOKEN" && groupVersions[0].added.join() === "EXTRA" && !JSON.stringify(groupVersions).includes("secondo"),
+    `${res.status} ${JSON.stringify(groupVersions)}`
+  );
+  res = await dev.account.call(groupHistory);
+  r.check("without the Variabili condivise permission a group's history is not read", res.status === 403, String(res.status));
+  res = await ops.account.call(`${groupHistory}/${groupVersions[0].id}?reveal=true`);
+  const tokenChange = res.body?.changes?.find((c) => c.key === "TOKEN");
+  r.check("with it, a version opens with its values", res.status === 200 && tokenChange?.before === "primo" && tokenChange?.after === "secondo", `${res.status} ${JSON.stringify(res.body)}`);
+
+  res = await owner.call("/api/projects", json("POST", { name: "Lettore" }));
+  const reader = res.body;
+  await owner.call(`/api/projects/${reader.id}`, json("PATCH", { runtimeType: "docker" }));
+  await owner.call(`/api/projects/${reader.id}/env`, json("PUT", { vars: [{ key: "X", value: "${{ shared.storia.EXTRA }}" }] }));
+  res = await ops.account.call(`${groupHistory}/${groupVersions[1].id}/restore`, { method: "POST" });
+  r.check("a restore that takes away a name a project reads is refused, like a save", res.status === 409 && res.body?.code === "var_referenced" && /EXTRA/.test(res.body?.error ?? ""), `${res.status} ${JSON.stringify(res.body)}`);
+  await owner.call(`/api/projects/${reader.id}/env`, json("PUT", { vars: [] }));
+  res = await ops.account.call(`${groupHistory}/${groupVersions[1].id}/restore`, { method: "POST" });
+  r.check("once nothing reads it, the version comes back as a new one", res.status === 200 && res.body?.version === 3 && res.body?.changed === true, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call(`/api/env-groups/${storiaId}?reveal=true`);
+  r.check("with the values it had", JSON.stringify(res.body?.vars) === JSON.stringify([{ key: "TOKEN", value: "primo" }]), JSON.stringify(res.body?.vars));
+  res = await owner.call(groupHistory);
+  r.check("saying which it restored", res.body?.versions?.[0]?.reason === "restore" && res.body.versions[0].restoredFrom === 1 && res.body.versions[0].author === "ops@runpanel.test", JSON.stringify(res.body?.versions?.[0]));
+  res = await ops.account.call(groupHistory, { method: "DELETE" });
+  r.check("a group's history is emptied", res.status === 200 && res.body?.removed === 3 && (await owner.call(groupHistory)).body?.versions?.length === 0, `${res.status} ${JSON.stringify(res.body)}`);
+  res = await owner.call("/api/env-groups/nope/history");
+  r.check("a group that is not there has no history", res.status === 404, String(res.status));
+
   sqlite?.close();
   return r.result();
 }

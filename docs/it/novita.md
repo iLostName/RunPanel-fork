@@ -63,6 +63,14 @@ La pagina **GitHub** collega più account (personale, di lavoro, di un'organizza
 - **Riferimenti**: un valore può leggerne un altro — `${{ shared.smtp.HOST }}`, `${{ db.cache.url }}`, `${{ project.api.url }}` — risolto a ogni deploy e riavvio. Uno che non si risolve ferma il deploy prima che tocchi qualcosa, nominando la variabile: all'app non arriva mai un valore vuoto.
 - Un nuovo permesso, **Variabili condivise**, legge, modifica e collega i gruppi; un riferimento può portare solo a cose che chi lo scrive potrebbe leggere. I gruppi appartengono a un server: un progetto usa quelli del server su cui gira. Vedi [Variabili condivise](deploy.md#variabili-condivise).
 
+## Cronologia delle variabili
+
+- Ogni salvataggio che cambia le variabili di un progetto, delle sue anteprime o di un gruppo condiviso lascia una versione. **Cronologia**, nella scheda Variabili (e nella pagina di un gruppo, e in Impostazioni › Anteprime), dice chi ha cambiato cosa e quando; una modifica fatta da un assistente con un token porta il nome del token.
+- Una versione aperta mostra i nomi aggiunti, tolti e cambiati, con i valori di prima e di dopo nascosti; **Mostra i valori** solo per chi può già vederli.
+- **Ripristina questa versione** mostra cosa cambia rispetto ad adesso e diventa una versione nuova, con gli stessi controlli di un salvataggio. Vale dal prossimo deploy o riavvio.
+- Restano le ultime 50 versioni, cifrate. **Svuota la cronologia** toglie da lì anche un segreto che hai cancellato dalle variabili.
+- Niente da fare dopo l'aggiornamento: alla prima modifica il pannello registra anche le variabili com'erano. Vedi [Cronologia delle variabili](deploy.md#cronologia-delle-variabili).
+
 ## La pagina del database
 
 Stesso header della pagina progetto e schede Panoramica, Connessione, Console, **Dati**, Database interni, Backup, Impostazioni. In **Dati** si guardano tabelle e righe (PostgreSQL, MySQL), chiavi (Redis) e documenti (MongoDB), e si scrivono query: sempre in sola lettura, con un limite di righe e di tempo, e ogni lettura finisce nel registro attività. Alla creazione nome e porta libera vengono proposti dal pannello. Le card Nginx, Apache e Caddy, che non facevano niente, sono state tolte.

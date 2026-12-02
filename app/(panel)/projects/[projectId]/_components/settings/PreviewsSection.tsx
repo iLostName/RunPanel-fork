@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Input, Label, TextArea, TextField } from "@heroui/react";
+import { Button, Input, Label, TextArea, TextField } from "@heroui/react";
+import { Icon } from "@iconify/react";
 import { toast } from "@/lib/toast";
 import { useResource } from "@/lib/hooks/useResource";
 import { useNodeApi } from "@/lib/hooks/useNode";
@@ -15,6 +16,7 @@ import { CheckboxField } from "@/components/ui/CheckboxField";
 import { FieldHint, Hint } from "@/components/ui/Hint";
 import { LoadError } from "@/components/ui/LoadError";
 import { SkeletonText } from "@/components/ui/Skeletons";
+import { EnvHistoryDialog } from "@/components/EnvHistoryDialog";
 import { usePendingSave, type RegisterPendingSave } from "../pending-saves";
 import type { PreviewsResponse, Project } from "../types";
 
@@ -50,6 +52,7 @@ export function PreviewsSection({ project, registerPending }: { project: Project
 
   const storedText = (overrides?.vars ?? []).map((v) => `${v.key}=${v.value}`).join("\n");
   const [text, setText] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const envText = text ?? storedText;
 
   const dirty = Boolean(form && stored && JSON.stringify(form) !== JSON.stringify(stored));
@@ -193,6 +196,12 @@ export function PreviewsSection({ project, registerPending }: { project: Project
         <PanelHeader
           title="Variabili delle anteprime"
           description="Ricevute da ogni anteprima sopra quelle dello staging, o di produzione se non c'è. Nessuna anteprima riceve i database di produzione."
+          actions={
+            <Button variant="ghost" size="sm" onPress={() => setHistoryOpen(true)}>
+              <Icon icon="solar:history-linear" width={16} aria-hidden />
+              Cronologia
+            </Button>
+          }
         />
         <TextField value={envText} onChange={setText} aria-label="Variabili delle anteprime, una per riga">
           <TextArea rows={4} className="font-mono text-sm" placeholder={"PAYMENTS_KEY=sk_test_…\nBANNER=anteprima"} />
@@ -205,6 +214,22 @@ export function PreviewsSection({ project, registerPending }: { project: Project
           <FieldHint className="mt-0">Una per riga, come in un file .env. Valgono dal prossimo deploy di ogni anteprima.</FieldHint>
         )}
       </Panel>
+
+      {/* Only who manages the project reaches its settings: the values are theirs to see. */}
+      {historyOpen && (
+        <EnvHistoryDialog
+          title="Cronologia delle variabili delle anteprime"
+          base={`/api/projects/${project.id}/previews/env/history`}
+          canReveal
+          canWrite
+          unsaved={envDirty}
+          onRestored={async () => {
+            setText(null);
+            await refreshOverrides();
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
     </div>
   );
 }

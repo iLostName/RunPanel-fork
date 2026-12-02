@@ -27,6 +27,7 @@ import {
 // The project tab's table and paste dialog: one way to edit variables in the panel.
 import { EnvTable, type EnvRowContext } from "@/app/(panel)/projects/[projectId]/_components/EnvTable";
 import { EnvPasteDialog } from "@/app/(panel)/projects/[projectId]/_components/EnvPasteDialog";
+import { EnvHistoryDialog, type RestoreResult } from "@/components/EnvHistoryDialog";
 
 let rowSeq = 0;
 const newRow = (pair: EnvPair): EnvRow => ({ id: ++rowSeq, key: pair.key, value: pair.value });
@@ -47,12 +48,17 @@ export interface SaveResult {
  */
 export function GroupVarsEditor({
   groupId,
+  groupName,
   initialVars,
   onSaved,
+  onRestored,
 }: {
   groupId: string;
+  groupName: string;
   initialVars: EnvPair[];
   onSaved: (result: SaveResult) => void;
+  /** After a version is restored from the history: the page reads the group again. */
+  onRestored: (result: RestoreResult) => void | Promise<void>;
 }) {
   const api = useNodeApi();
   const [saved, setSaved] = useState<EnvPair[]>(() => initialVars);
@@ -65,6 +71,7 @@ export function GroupVarsEditor({
   const [focusId, setFocusId] = useState<number | null>(null);
   const [paste, setPaste] = useState<number | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const sent = useMemo(() => rowsToPairs(rows), [rows]);
   const changes = useMemo(() => countChanges(saved, sent.pairs), [saved, sent]);
@@ -189,6 +196,10 @@ export function GroupVarsEditor({
         description={sent.pairs.length === 0 ? "Nessuna variabile, per ora" : `${sent.pairs.length === 1 ? "1 variabile" : `${sent.pairs.length} variabili`}, cifrate nel pannello`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" size="sm" onPress={() => setHistoryOpen(true)}>
+              <Icon icon="solar:history-linear" width={16} aria-hidden />
+              Cronologia
+            </Button>
             {rows.length > 0 && (
               <Button variant="ghost" size="sm" onPress={() => setRevealed(allRevealed ? new Set() : new Set(rows.map((row) => row.id)))}>
                 <Icon icon={allRevealed ? "solar:eye-closed-linear" : "solar:eye-linear"} width={16} aria-hidden />
@@ -254,6 +265,19 @@ export function GroupVarsEditor({
           existing={sent.pairs}
           initialText=""
           onApply={applyPaste}
+        />
+      )}
+
+      {/* Whoever reaches this page holds the permission that reads a group's values. */}
+      {historyOpen && (
+        <EnvHistoryDialog
+          title={`Cronologia di «${groupName}»`}
+          base={`/api/env-groups/${groupId}/history`}
+          canReveal
+          canWrite
+          unsaved={changes > 0}
+          onRestored={onRestored}
+          onClose={() => setHistoryOpen(false)}
         />
       )}
 

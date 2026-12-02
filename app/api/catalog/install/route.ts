@@ -3,6 +3,7 @@ import { isDenied, requirePermission } from "@/lib/auth-guard";
 import { requireHostFor } from "@/lib/host-guard";
 import { withAudit } from "@/lib/audit";
 import { catalogInstallSchema } from "@/lib/validation";
+import { actorLabel } from "@/services/actor-label";
 import { CatalogInstallError, installCatalogApp } from "@/services/catalog/install";
 
 /**
@@ -46,6 +47,7 @@ export async function POST(request: NextRequest) {
     try {
       const result = await installCatalogApp(parsed.data, {
         userId: denied.session.user.id,
+        author: await actorLabel(denied.session),
         requestHost: request.headers.get("host"),
       });
       createdId = result.project.id;
