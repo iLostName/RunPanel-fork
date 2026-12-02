@@ -10,6 +10,7 @@ import { getDb, rowCount } from "./db";
 import { getSetting } from "./settings";
 import { generateId } from "./utils";
 import { authzEvents } from "@/services/events";
+import { revokeTelegramLinks } from "@/services/telegram-bot/links";
 
 export const SESSION_COOKIE = "runpanel_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
@@ -313,13 +314,17 @@ export async function revokeSession(sessionId: string): Promise<string | null> {
 
 /**
  * Sign a user out everywhere, except optionally the session doing it. Used
- * after a password change, a reset, or when an account is disabled.
+ * after a password change, a reset, «esci da tutti», or when an account is
+ * disabled. Everywhere includes the Telegram bot: a linked chat acts as the
+ * person just as a session does, so its link goes too, even when the session
+ * doing it is kept.
  */
 export async function destroyUserSessions(userId: string, exceptSessionId?: string): Promise<number> {
   const db = await getDb();
   let query = db.deleteFrom("sessions").where("user_id", "=", userId);
   if (exceptSessionId) query = query.where("id", "!=", exceptSessionId);
   const result = await query.executeTakeFirst();
+  await revokeTelegramLinks(userId);
   authzEvents.emit(userId, { type: "user-changed" });
   return rowCount(result);
 }

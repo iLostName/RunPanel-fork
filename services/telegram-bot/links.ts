@@ -124,6 +124,21 @@ export async function unlinkUser(userId: string): Promise<number> {
   return Number(result.numDeletedRows ?? 0);
 }
 
+/**
+ * Every link of a person and every code they asked for that is still unused,
+ * gone, because their sessions or their credentials were just revoked: a new
+ * password, «esci da tutti», two-step sign-in turned on or off, the account
+ * disabled. Whoever holds a linked Telegram account acts as them from the
+ * chat, and a link is no session: left alone, one made by someone who once had
+ * the password would outlive the change meant to shut them out, and a code
+ * they asked for would make another. How many links there were.
+ */
+export async function revokeTelegramLinks(userId: string): Promise<number> {
+  const db = await getDb();
+  await db.deleteFrom("notify_actions").where("kind", "=", "link").where("user_id", "=", userId).where("used_at", "is", null).execute();
+  return unlinkUser(userId);
+}
+
 export async function touchLink(id: string): Promise<void> {
   const db = await getDb();
   await db.updateTable("telegram_links").set({ last_used_at: nowIso() }).where("id", "=", id).execute();

@@ -103,6 +103,10 @@ export function TelegramLinkSection() {
               "Su questo server il bot ora non ascolta: i comandi tornano quando chi gestisce le notifiche riaccende «Comandi e bottoni». Intanto puoi scollegarti."
             )}
           </FieldHint>
+          <FieldHint>
+            Il collegamento si scioglie da solo quando cambi o reimposti la password, esci da tutti gli altri dispositivi, o attivi o
+            disattivi la verifica in due passaggi.
+          </FieldHint>
           <Technical>
             <p className="text-muted font-mono text-xs">id Telegram {linked.telegramId}</p>
           </Technical>
