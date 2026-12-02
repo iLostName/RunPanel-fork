@@ -333,7 +333,13 @@ export async function run({ repoRoot }) {
     r.check("the repository's file is the dev build", cli.BUILD === "dev");
     const stamped = protocol.stampBuild(source, "AbC-123_x");
     r.check("the panel writes its build into the build line only", stamped.includes('export const BUILD = "AbC-123_x"; // runpanel:build') && stamped.replace('"AbC-123_x"', '"dev"') === source);
-    r.check("also with Windows line endings", protocol.stampBuild(source.replace(/\n/g, "\r\n"), "z").includes('export const BUILD = "z"; // runpanel:build\r\n'));
+    // The checkout may have either: Windows with core.autocrlf writes CRLF.
+    const lf = source.replace(/\r\n/g, "\n");
+    r.check(
+      "with Unix and with Windows line endings",
+      protocol.stampBuild(lf, "z").includes('export const BUILD = "z"; // runpanel:build\n') &&
+        protocol.stampBuild(lf.replace(/\n/g, "\r\n"), "z").includes('export const BUILD = "z"; // runpanel:build\r\n')
+    );
     let unstamped = null;
     try {
       protocol.stampBuild("export const BUILD = 1;", "x");
