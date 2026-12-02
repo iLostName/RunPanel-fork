@@ -70,6 +70,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const patch: Partial<ProjectTasksTable> = { updated_at: nowIso() };
     if (data.name !== undefined) patch.name = data.name;
     if (data.timeoutSec !== undefined) patch.timeout_sec = data.timeoutSec;
+    if (data.watchMissed !== undefined) patch.watch_missed = data.watchMissed ? 1 : 0;
     if (data.command !== undefined) {
       patch.command = data.command;
       patch.runs_in = ctx.runsIn;

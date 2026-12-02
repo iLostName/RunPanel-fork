@@ -31,6 +31,7 @@ export const NOTIFY_EVENTS = [
   "uptime.down",
   "metrics.high",
   "task.failed",
+  "heartbeat.down",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -157,6 +158,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
         description:
           "Quando un'esecuzione a orario fallisce o supera il tempo massimo, e di nuovo quando torna a riuscire. Finché continua a fallire te lo ricorda al massimo ogni 12 ore. Le esecuzioni saltate non mandano niente, e nemmeno un «Esegui ora» che fallisce: lo stai guardando.",
       },
+      {
+        key: "heartbeat.down",
+        label: "Un cron non si fa sentire",
+        description:
+          "Quando un controllo dei cron (Salute › Cron) non riceve la chiamata in tempo, o la riceve con un errore, e di nuovo quando torna regolare: una volta sola per ogni interruzione. Anche per le attività pianificate con «Avvisami anche se non parte» acceso. Senza controlli non manda niente.",
+      },
     ],
   },
 ];
@@ -174,6 +181,7 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   "uptime.down",
   "metrics.high",
   "task.failed",
+  "heartbeat.down",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -260,6 +268,9 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "metrics.high": { permission: "monitor", href: "/monitor" },
   // Always about a project, named by id: only for one deleted since.
   "task.failed": { href: "/projects" },
+  // About a project when the check has one; a check of its own is the Cron
+  // page's, which the Monitor's holders read.
+  "heartbeat.down": { permission: "monitor", href: "/heartbeats" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";

@@ -47,6 +47,7 @@ import type { AccessMode } from "../access-columns";
 export type { EnvironmentKind } from "../environments";
 import type { EnvironmentKind } from "../environments";
 import type { TaskRunStatus, TaskRunsIn, TaskTrigger } from "../tasks-rules";
+import type { HeartbeatCause, HeartbeatPingKind, HeartbeatScheduleKind, HeartbeatStatus } from "../heartbeat-rules";
 import type { ColumnType } from "kysely";
 
 export type BackupDestinationType = "local" | "telegram" | "s3" | "webdav" | "sftp" | "rclone" | "peer";
@@ -1207,9 +1208,67 @@ export interface ProjectTasksTable {
   last_run_id: string | null;
   consecutive_failures: number;
   failure_notified_at: string | null;
+  /** 0 | 1 — «Avvisami anche se non parte»: a skipped or missed occurrence is announced (migration 062). */
+  watch_missed: number;
+  /** When a skip was last announced; cleared by the first run that starts after it. */
+  missed_notified_at: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * A cron watched from outside (migration 062): an address a periodic job
+ * calls at every run. See `lib/heartbeat-rules.ts`.
+ */
+export interface HeartbeatChecksTable {
+  id: string;
+  name: string;
+  /** SET NULL when the project goes: the address keeps answering. */
+  project_id: string | null;
+  /** sha256 hex of the address's secret: what a ping is looked up by. */
+  token_hash: string;
+  /** The secret, encrypted for "heartbeat", so the page can show the address again. */
+  token_sealed: string;
+  schedule_kind: HeartbeatScheduleKind;
+  period_sec: number | null;
+  cron: string | null;
+  /** NULL follows the panel's zone. */
+  timezone: string | null;
+  grace_sec: number;
+  /** What was last announced. */
+  status: HeartbeatStatus;
+  status_since: string;
+  down_cause: HeartbeatCause | null;
+  last_ping_at: string | null;
+  last_ping_kind: HeartbeatPingKind | null;
+  /** A `/start` whose end has not arrived. */
+  last_start_at: string | null;
+  last_duration_ms: number | null;
+  /** When the next ping is expected. */
+  due_at: string | null;
+  /** 0 | 1 */
+  notified_down: number;
+  /** 0 | 1 */
+  paused: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One ping of a check; the last hundred are kept. */
+export interface HeartbeatPingsTable {
+  id: string;
+  check_id: string;
+  at: string;
+  kind: HeartbeatPingKind;
+  exit_code: number | null;
+  duration_ms: number | null;
+  source_ip: string | null;
+  /** 200 characters at most. */
+  user_agent: string | null;
+  /** What a POST carried, 10 KB at most. */
+  body: string | null;
 }
 
 /** One occurrence of a task, skipped ones included. */
@@ -1383,4 +1442,6 @@ export interface Database {
   uptime_incidents: UptimeIncidentsTable;
   project_tasks: ProjectTasksTable;
   project_task_runs: ProjectTaskRunsTable;
+  heartbeat_checks: HeartbeatChecksTable;
+  heartbeat_pings: HeartbeatPingsTable;
 }

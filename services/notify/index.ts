@@ -94,10 +94,12 @@ function cooldownKey(event: NotifyEvent): string {
     case "metrics.high":
     case "uptime.down":
     case "task.failed":
-      // Never suppressed here. All three come in pairs — a warning and its
+    case "heartbeat.down":
+      // Never suppressed here. All four come in pairs — a warning and its
       // all-clear — and their senders damp flapping themselves (a hold and a
       // second threshold; a recovery announced only once it has lasted; a
-      // streak announced once and then at most twice a day). A cooldown per
+      // streak announced once and then at most twice a day; one «giù» per
+      // outage of a cron, `lib/heartbeat-rules.ts`). A cooldown per
       // direction on top could drop an all-clear whose warning went out, and
       // leave an alarm standing that is long over.
       return "";

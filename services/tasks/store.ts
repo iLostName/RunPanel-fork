@@ -119,6 +119,7 @@ export function taskView(row: ProjectTasksTable, lastRun: ProjectTaskRunsTable |
     reviewReason: review ? SKIP_REASONS[review] : null,
     nextRunAt: row.next_run_at,
     consecutiveFailures: row.consecutive_failures,
+    watchMissed: row.watch_missed === 1,
     lastRun: lastRun ? runSummary(lastRun) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

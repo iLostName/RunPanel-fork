@@ -98,6 +98,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       last_run_id: null,
       consecutive_failures: 0,
       failure_notified_at: null,
+      watch_missed: data.watchMissed ? 1 : 0,
+      missed_notified_at: null,
       created_by: denied.session.user.id,
       created_at: now,
       updated_at: now,

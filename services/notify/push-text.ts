@@ -132,6 +132,21 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
               event.failures > 1 ? `, ${event.failures} volte di fila` : ""
             }.`
           );
+
+    case "heartbeat.down": {
+      // The names and the panel's own words only: never what a ping carried.
+      const task = Boolean(event.taskId);
+      if (event.up) return text(message.title, task ? "L'attività è ripartita." : "Il cron è di nuovo regolare.");
+      const said =
+        event.cause === "skipped"
+          ? "Non è partita all'orario previsto."
+          : event.cause === "stuck"
+            ? "È partito ma non ha mai finito."
+            : event.cause === "failed"
+              ? `Ha segnalato un errore${event.exitCode !== null && event.exitCode !== undefined ? ` (codice di uscita ${event.exitCode})` : ""}.`
+              : `Non si è fatto sentire${event.expected ? `: atteso alle ${event.expected}` : ""}.`;
+      return text(message.title, `${said} Te lo dico di nuovo quando torna regolare.`);
+    }
   }
 }
 

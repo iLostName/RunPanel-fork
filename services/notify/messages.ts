@@ -249,6 +249,21 @@ export function bytes(value: number | null): Html | null {
 }
 
 /**
+ * "40 min", "2 h", "3 g 4 h": how long an outage lasted, where `duration`'s
+ * seconds would be noise. Digits and units only, like `duration`.
+ */
+export function spanWords(ms: number | null): Html | null {
+  if (ms === null || !Number.isFinite(ms) || ms < 0) return null;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "meno di un minuto" as Html;
+  if (minutes < 60) return `${minutes} min` as Html;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return (minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`) as Html;
+  const days = Math.floor(hours / 24);
+  return (hours % 24 ? `${days} g ${hours % 24} h` : `${days} g`) as Html;
+}
+
+/**
  * Assemble the final text.
  *
  * The title is repeated as the first line rather than relying on Telegram to
@@ -442,6 +457,34 @@ export type NotifyEvent =
       /** For the notification centre, which shows it to whoever can see this project. */
       projectId: string;
       taskId: string;
+    }
+  /**
+   * A cron that did not make itself heard in time, a run that started and
+   * never ended, a failure it reported, a scheduled task that did not start
+   * — and later the first ping that worked again. One «giù» per outage
+   * (`lib/heartbeat-rules.ts`). `up` is the way back.
+   */
+  | {
+      key: "heartbeat.down";
+      up: boolean;
+      /** The check's name, or the task's. */
+      name: string;
+      /** A task's project, by name. */
+      project?: string | null;
+      cause: "missing" | "stuck" | "failed" | "skipped" | null;
+      /** When the ping was expected and how late it may be, already in words: "03:00", "15 min". */
+      expected?: string | null;
+      grace?: string | null;
+      exitCode?: number | null;
+      /** Why a task did not start, in the scheduler's own words. */
+      reason?: string | null;
+      lastPingAt: string | null;
+      /** How long it was down, on the way back. */
+      durationMs: number | null;
+      /** For the notification centre: a check of a project, or a task, is shown to whoever can see the project. */
+      projectId?: string;
+      checkId?: string;
+      taskId?: string;
     };
 
 /**
@@ -906,5 +949,41 @@ export function describe(event: NotifyEvent): NotifyMessage {
               html`Il log completo è nella cronologia dell'attività, nelle impostazioni del progetto. Ti avviso quando torna a riuscire.`,
             ]),
           };
+
+    case "heartbeat.down": {
+      const task = Boolean(event.taskId);
+      const who = task
+        ? html`L'attività ${bold(event.name)}${event.project ? html` di ${bold(event.project)}` : null}`
+        : html`Il cron ${bold(event.name)}`;
+      if (event.up) {
+        const after = spanWords(event.durationMs);
+        return {
+          level: "ok",
+          title: `Di nuovo regolare — ${event.name}`,
+          body: task
+            ? html`${who} è ripartita${after ? html`, dopo ${after}` : null}.`
+            : html`${who} è di nuovo regolare${after ? html`, dopo ${after}` : null}.`,
+        };
+      }
+      const grace = event.grace ? html`, tolleranza ${escapeHtml(event.grace)}` : null;
+      const sentence =
+        event.cause === "skipped"
+          ? html`${who} non è partita${event.reason ? html`: ${escapeHtml(event.reason)}` : null}.`
+          : event.cause === "stuck"
+            ? html`${who} è partito ma non ha mai finito${grace ? html`: nessuna fine entro la tolleranza di ${escapeHtml(event.grace ?? "")}` : null}.`
+            : event.cause === "failed"
+              ? html`${who} ha segnalato un errore${event.exitCode !== null && event.exitCode !== undefined ? html` (codice di uscita ${event.exitCode})` : null}.`
+              : html`${who} non si è fatto sentire${event.expected ? html`: atteso alle ${escapeHtml(event.expected)}` : null}${grace}.`;
+      return {
+        level: "danger",
+        title: task ? `Attività non partita — ${event.name}` : `Cron fermo — ${event.name}`,
+        body: join([
+          sentence,
+          task
+            ? html`Te lo dico di nuovo quando riparte.`
+            : html`Te lo dico di nuovo quando torna regolare. Lo storico delle chiamate è in Salute › Cron.`,
+        ]),
+      };
+    }
   }
 }

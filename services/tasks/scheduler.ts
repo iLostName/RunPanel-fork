@@ -4,6 +4,7 @@ import type { ProjectTasksTable } from "@/lib/db/schema";
 import { MAX_PARALLEL_SCHEDULED_RUNS, planTick, SKIP_REASONS } from "@/lib/tasks-rules";
 import { isTaskRunning, scheduledRunsInFlight, startRun } from "./runner";
 import { panelTimeZone, recordSkip, zoneOf } from "./store";
+import { taskSkipped } from "../heartbeats/tasks";
 
 /**
  * The tick that makes a scheduled task happen.
@@ -140,7 +141,11 @@ async function consider(task: ProjectTasksTable, now: Date, panelZone: string, r
     });
     console.log(`[tasks] "${task.name}": esecuzione delle ${task.next_run_at} persa, registrata come saltata`);
     result.missed++;
-    if (plan.catchUp === null) return;
+    // «Avvisami anche se non parte»: unless a later occurrence runs right now.
+    if (plan.catchUp === null) {
+      await taskSkipped(task.id, SKIP_REASONS.missed);
+      return;
+    }
   }
 
   const scheduledFor = new Date(plan.kind === "run" ? plan.scheduledFor : (plan.catchUp as number)).toISOString();
@@ -152,12 +157,9 @@ async function consider(task: ProjectTasksTable, now: Date, panelZone: string, r
     // The occurrence is claimed: whatever went wrong, it leaves a record.
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[tasks] "${task.name}": avvio non riuscito:`, message);
-    await recordSkip(task, {
-      trigger: "schedule",
-      reason: `non è partita per un errore del pannello: ${message.slice(0, 200)}`,
-      scheduledFor,
-      keepLast: isTaskRunning(task.id),
-    }).catch(() => {});
+    const reason = `non è partita per un errore del pannello: ${message.slice(0, 200)}`;
+    await recordSkip(task, { trigger: "schedule", reason, scheduledFor, keepLast: isTaskRunning(task.id) }).catch(() => {});
+    await taskSkipped(task.id, "non è partita per un errore del pannello");
     result.skipped++;
   }
 }
