@@ -217,6 +217,8 @@ export async function withAudit(
     action: string;
     scope?: AuditScope | null;
     scopeId?: string | null | (() => Promise<string | null>);
+    /** Read once the handler has run, so it can say what the request turned out to be. */
+    detail?: () => string | null;
   },
   run: () => Promise<Response>
 ): Promise<Response> {
@@ -230,6 +232,7 @@ export async function withAudit(
       action: meta.action,
       scope: meta.scope ?? null,
       scopeId,
+      detail: meta.detail?.() ?? null,
       request,
     });
   }

@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 import { hasPermission, type Principal } from "@/lib/authz";
 import { normalizeExcludeList } from "@/lib/backup-settings";
 import { decrypt } from "@/lib/crypto";
@@ -14,6 +15,14 @@ import { requireHostIfReaching } from "@/lib/host-guard";
 import { configRestoreProblem } from "@/lib/restore-gate";
 import { stripRemoteCredentials } from "@/lib/git-remote";
 import { mongoToolCall, postgresRestoreCommand } from "@/lib/service-exec";
+import {
+  RDB_HEADER_BYTES,
+  canRestoreInto,
+  clientAuthEnv,
+  engineImage,
+  rdbIntoValkeyProblem,
+  serviceEngine,
+} from "@/lib/service-versions";
 import { docker, dockerFromFile, dockerTry } from "../docker/cli";
 import { opsEvents } from "../events";
 import { processManager } from "../process-manager";
@@ -317,6 +326,7 @@ async function execute(restoreId: string, request: RestoreRequest): Promise<void
     // Before the safety copy and before anything is stopped: a restore that is
     // not theirs must leave every service exactly as it found it.
     await refuseBeyondPermissions(request.principal, planned, artifacts, archive, staging);
+    await refuseUnloadableDumps(planned, artifacts, archive, staging);
     await holdTargets(planned, artifacts, stopped);
 
     // The single most valuable step: a copy of exactly what is about to be
@@ -642,6 +652,59 @@ async function refuseBeyondPermissions(
   }
 }
 
+/**
+ * A Redis dump on its way into a Valkey, read before the safety copy and before
+ * anything is stopped.
+ *
+ * Valkey reads Redis's format only up to 7.2's, and it says so when it starts —
+ * that is, after the restore has replaced its data. The format is in the
+ * dump's first nine bytes, so they are read here, while every service is still
+ * exactly as it was.
+ */
+async function refuseUnloadableDumps(
+  planned: RestoreMapping[],
+  artifacts: Map<string, RestorableArtifact>,
+  archive: ArchiveHandle,
+  staging: string
+): Promise<void> {
+  const db = await getDb();
+
+  for (const mapping of planned) {
+    const artifact = artifacts.get(mapping.artifactId);
+    if (artifact?.kind !== "service-db" || artifact.meta.engine !== "redis") continue;
+
+    const targetId = mapping.targetId ?? artifact.refId;
+    if (!targetId) continue;
+    const target = await db.selectFrom("services").select("type").where("id", "=", targetId).executeTakeFirst();
+    if (target?.type !== "valkey") continue;
+
+    const file = await extract(archive, artifact.entryPath, staging);
+    const problem = rdbIntoValkeyProblem(gunzipHead(file, RDB_HEADER_BYTES));
+    if (problem) throw new Error(problem);
+  }
+}
+
+/**
+ * The first bytes of a gzipped file, without reading it all: a dump can be
+ * gigabytes. A sync flush hands back what the start inflates to; a file that
+ * is not gzip at all reads as nothing, which no header matches.
+ */
+function gunzipHead(file: string, bytes: number): Uint8Array {
+  const head = Buffer.alloc(64 * 1024);
+  const fd = fs.openSync(file, "r");
+  let read = 0;
+  try {
+    read = fs.readSync(fd, head, 0, head.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    return zlib.gunzipSync(head.subarray(0, read), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).subarray(0, bytes);
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
 // --- The safety copy ---------------------------------------------------------
 
 async function takeSafetyBackup(
@@ -757,9 +820,10 @@ async function requireService(id: string, expectedType: string): Promise<Service
     .executeTakeFirst();
 
   if (!service) throw new Error("Il database di destinazione non esiste più");
-  if (expectedType && service.type !== expectedType) {
+  if (expectedType && !canRestoreInto(expectedType, service.type)) {
     // Checked here and not only in the browser: a mismatched engine would
-    // either fail confusingly or, worse, half-apply.
+    // either fail confusingly or, worse, half-apply. MySQL into MariaDB too:
+    // their full dumps carry system tables of their own.
     throw new Error(
       `Il backup è di un ${expectedType}, la destinazione è un ${service.type}`
     );
@@ -840,17 +904,22 @@ async function restoreDatabase(
       file,
       { env, decompress: true, onStderr: (line) => emit(`  ${line}`) }
     );
-  } else if (engine === "mysql") {
-    const env = { MYSQL_PWD: target.credentials.password };
+  } else if (serviceEngine(engine)?.family === "mysql") {
+    // MySQL or MariaDB, through the destination's own client: MariaDB 11 has
+    // no `mysql`. Only ever the same engine as the dump: see `canRestoreInto`.
+    const tools = serviceEngine(service.type);
+    if (!tools) throw new Error(`Motore "${service.type}" non supportato per il ripristino`);
+    const client = tools.binaries.client;
+    const env = clientAuthEnv(service.type, target.credentials.password);
     await dockerFromFile(
-      [...execArgs(target, env, { interactive: true }), "mysql", "-u", "root"],
+      [...execArgs(target, env, { interactive: true }), client, "-u", "root"],
       file,
       { env, decompress: true, onStderr: (line) => emit(`  ${line}`) }
     );
     // Some versions' --all-databases includes the `mysql` schema itself, and
     // the grants it just rewrote are not live until this runs.
     await dockerTry(
-      [...execArgs(target, env), "mysql", "-u", "root", "-e", "FLUSH PRIVILEGES"],
+      [...execArgs(target, env), client, "-u", "root", "-e", "FLUSH PRIVILEGES"],
       { env, timeout: 30_000 }
     );
   } else if (engine === "mongodb") {
@@ -862,7 +931,9 @@ async function restoreDatabase(
       // that — decompressing on our side would hand it the wrong thing.
       { env, decompress: false, onStderr: (line) => emit(`  ${line}`) }
     );
-  } else if (engine === "redis") {
+  } else if (serviceEngine(engine)?.family === "redis") {
+    // Redis into Redis or Valkey into Valkey, or a Redis dump into a Valkey
+    // whose format `refuseUnloadableDumps` has already read.
     await restoreRedis(service, file, emit);
   } else {
     throw new Error(`Motore "${engine}" non supportato per il ripristino`);
@@ -871,7 +942,8 @@ async function restoreDatabase(
   // A full MySQL or Mongo dump carries its server's users. On another service
   // they replace the ones the panel and the linked apps know: said here, because
   // a run ending in success would leave them all locked out with no explanation.
-  if (!(await canSignIn(target, engine))) {
+  // Asked with the destination's own client.
+  if (!(await canSignIn(target, service.type))) {
     throw new Error(
       "I dati sono stati ripristinati, ma il dump ha sostituito gli utenti del database: " +
         "le credenziali salvate nel pannello non funzionano più. Servono quelle del database di origine."
@@ -888,16 +960,24 @@ async function restoreDatabase(
 
 /**
  * Redis is genuinely different: an RDB cannot be loaded into a running server.
+ * Valkey the same, file for file.
  *
  * The order matters and the AOF is the trap — a Redis with append-only enabled
  * rebuilds from the AOF at boot and ignores the RDB entirely, so a restore that
  * only replaced dump.rdb would appear to do nothing at all.
+ *
+ * The throwaway container runs the service's own image, from the template. It
+ * used to be `"redis:" + version`, which for a Redis is the same thing and for a
+ * Valkey 8 would have pulled Redis 8 to write a file.
  */
 async function restoreRedis(
   service: ServicesTable,
   file: string,
   emit: (line: string) => void
 ): Promise<void> {
+  const image = engineImage(service.type, service.version);
+  if (!image) throw new Error(`Motore "${service.type}" sconosciuto`);
+
   // Asked, not re-derived. This used to rebuild the volume name from the
   // service name with `projectSlug: null`, so for a Redis inside a project it
   // named `runpanel-redis-<nome>` while the data was in
@@ -909,7 +989,7 @@ async function restoreRedis(
   const mounts = await containerMounts(service.container_name);
   const data = mounts.find((mount) => mount.destination === "/data");
   const source = data?.name || data?.source;
-  if (!source) throw new Error("Non riesco a determinare dove questo Redis tiene i dati");
+  if (!source) throw new Error(`Non riesco a determinare dove questo ${serviceEngine(service.type)?.label ?? "Redis"} tiene i dati`);
 
   emit(`  dati in ${source}`);
   emit("  fermo il servizio…");
@@ -920,7 +1000,7 @@ async function restoreRedis(
       [
         "run", "--rm", "-i",
         "-v", `${source}:/data`,
-        "redis:" + service.version,
+        image,
         "sh", "-c",
         "rm -f /data/appendonly.aof; rm -rf /data/appendonlydir; cat > /data/dump.rdb",
       ],

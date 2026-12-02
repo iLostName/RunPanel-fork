@@ -18,7 +18,12 @@
 
 export type DetectedRuntime = "node" | "static" | "docker" | "compose" | "custom";
 
-export type DatabaseKind = "postgresql" | "mysql" | "mongodb" | "redis";
+/**
+ * An engine of `SERVICE_TYPES` (lib/service-versions.ts). MariaDB and Valkey
+ * only for their own drivers: an app on `mysql2` or `ioredis` gets the engine
+ * it was written for.
+ */
+export type DatabaseKind = "postgresql" | "mysql" | "mongodb" | "redis" | "mariadb" | "valkey";
 
 export interface Detection {
   /** False when nothing recognisable was found: the wizard then lets the operator choose. */
@@ -119,11 +124,14 @@ const NODE_DATABASES: [string, DatabaseKind][] = [
   ["@neondatabase/serverless", "postgresql"],
   ["mysql2", "mysql"],
   ["mysql", "mysql"],
+  ["mariadb", "mariadb"],
   ["mongoose", "mongodb"],
   ["mongodb", "mongodb"],
   ["ioredis", "redis"],
   ["redis", "redis"],
   ["bullmq", "redis"],
+  ["iovalkey", "valkey"],
+  ["@valkey/valkey-glide", "valkey"],
 ];
 
 const PYTHON_DATABASES: [string, DatabaseKind][] = [
@@ -133,9 +141,11 @@ const PYTHON_DATABASES: [string, DatabaseKind][] = [
   ["asyncpg", "postgresql"],
   ["mysqlclient", "mysql"],
   ["pymysql", "mysql"],
+  ["mariadb", "mariadb"],
   ["pymongo", "mongodb"],
   ["motor", "mongodb"],
   ["redis", "redis"],
+  ["valkey-glide", "valkey"],
 ];
 
 /** Python package names from requirements.txt or pyproject.toml, lower-cased. */

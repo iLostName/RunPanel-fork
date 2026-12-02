@@ -2,6 +2,7 @@ import { docker, dockerTry, lines } from "./docker/cli";
 import { decrypt } from "@/lib/crypto";
 import type { ServicesTable } from "@/lib/db/schema";
 import { execArgs, mongoShellCall, type ServiceTarget } from "@/lib/service-exec";
+import { SERVICE_ENGINES, clientAuthEnv, isServiceType, serviceEngine, type ServiceType } from "@/lib/service-versions";
 
 export { execArgs };
 export type { ServiceTarget };
@@ -39,11 +40,17 @@ export interface DatabaseAdmin {
   drop(target: ServiceTarget, name: string): Promise<void>;
 }
 
-/** Whether the credentials the panel holds still open this engine. */
+/**
+ * Whether the credentials the panel holds still open this engine.
+ *
+ * With the engine's own client: MariaDB 11 has no `mysql`, and asking it would
+ * fail on every restore and read as «the dump replaced the users».
+ */
 export async function canSignIn(target: ServiceTarget, engine: string): Promise<boolean> {
-  if (engine === "mysql") {
-    const env = { MYSQL_PWD: target.credentials.password };
-    const result = await dockerTry([...execArgs(target, env), "mysql", "-u", "root", "-e", "SELECT 1"], {
+  const tools = serviceEngine(engine);
+  if (tools?.family === "mysql") {
+    const env = clientAuthEnv(engine, target.credentials.password);
+    const result = await dockerTry([...execArgs(target, env), tools.binaries.client, "-u", "root", "-e", "SELECT 1"], {
       env,
       timeout: EXEC_TIMEOUT,
     });
@@ -123,41 +130,45 @@ const postgresqlAdmin: DatabaseAdmin = {
   },
 };
 
-const mysqlAdmin: DatabaseAdmin = {
-  supported: true,
-  system: ["information_schema", "mysql", "performance_schema", "sys"],
+/** MySQL's and MariaDB's: the same statements, each through its own client. */
+function mysqlFamilyAdmin(type: "mysql" | "mariadb"): DatabaseAdmin {
+  return {
+    supported: true,
+    system: ["information_schema", "mysql", "performance_schema", "sys"],
 
-  async list(target) {
-    const env = { MYSQL_PWD: target.credentials.password };
-    const result = await dockerTry(
-      [...execArgs(target, env), "mysql", "-u", "root", "-N", "-B", "-e", "SHOW DATABASES"],
-      { env, timeout: EXEC_TIMEOUT }
-    );
-    return result ? lines(result.stdout) : [];
-  },
+    async list(target) {
+      const env = clientAuthEnv(type, target.credentials.password);
+      const result = await dockerTry(
+        [...execArgs(target, env), SERVICE_ENGINES[type].binaries.client, "-u", "root", "-N", "-B", "-e", "SHOW DATABASES"],
+        { env, timeout: EXEC_TIMEOUT }
+      );
+      return result ? lines(result.stdout) : [];
+    },
 
-  async create(target, name) {
-    // utf8mb4 explicitly: MySQL 5.7 still defaults to latin1, and a database
-    // that cannot store an emoji is discovered much later than it is created.
-    await mysqlExec(
-      target,
-      `CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
+    async create(target, name) {
+      // utf8mb4 explicitly: MySQL 5.7 still defaults to latin1, and a database
+      // that cannot store an emoji is discovered much later than it is created.
+      await mysqlExec(
+        type,
+        target,
+        `CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
 
-    // The service's URL uses MYSQL_USER, not root — without a grant the app
-    // would authenticate and then fail on its first query, which reads as a
-    // broken database rather than a missing permission.
-    const user = target.credentials.user;
-    if (user && /^[a-z][a-z0-9_]*$/.test(user)) {
-      await mysqlExec(target, `GRANT ALL PRIVILEGES ON \`${name}\`.* TO '${user}'@'%'`);
-      await mysqlExec(target, "FLUSH PRIVILEGES");
-    }
-  },
+      // The service's URL uses MYSQL_USER, not root — without a grant the app
+      // would authenticate and then fail on its first query, which reads as a
+      // broken database rather than a missing permission.
+      const user = target.credentials.user;
+      if (user && /^[a-z][a-z0-9_]*$/.test(user)) {
+        await mysqlExec(type, target, `GRANT ALL PRIVILEGES ON \`${name}\`.* TO '${user}'@'%'`);
+        await mysqlExec(type, target, "FLUSH PRIVILEGES");
+      }
+    },
 
-  async drop(target, name) {
-    await mysqlExec(target, `DROP DATABASE \`${name}\``);
-  },
-};
+    async drop(target, name) {
+      await mysqlExec(type, target, `DROP DATABASE \`${name}\``);
+    },
+  };
+}
 
 const mongodbAdmin: DatabaseAdmin = {
   supported: true,
@@ -180,17 +191,19 @@ const mongodbAdmin: DatabaseAdmin = {
   },
 };
 
-const admins: Record<string, DatabaseAdmin> = {
+const admins: Record<ServiceType, DatabaseAdmin> = {
   postgresql: postgresqlAdmin,
-  mysql: mysqlAdmin,
+  mysql: mysqlFamilyAdmin("mysql"),
+  mariadb: mysqlFamilyAdmin("mariadb"),
   mongodb: mongodbAdmin,
-  // Redis has sixteen numbered databases and no way to name one. Offering a
-  // form that cannot work is worse than saying so.
+  // Redis has sixteen numbered databases and no way to name one, and so has
+  // Valkey. Offering a form that cannot work is worse than saying so.
   redis: unsupported,
+  valkey: unsupported,
 };
 
 export function databaseAdmin(type: string): DatabaseAdmin {
-  return admins[type] ?? unsupported;
+  return isServiceType(type) ? admins[type] : unsupported;
 }
 
 /**
@@ -222,10 +235,10 @@ async function psql(target: ServiceTarget, statement: string): Promise<void> {
   );
 }
 
-async function mysqlExec(target: ServiceTarget, statement: string): Promise<void> {
-  const env = { MYSQL_PWD: target.credentials.password };
+async function mysqlExec(type: "mysql" | "mariadb", target: ServiceTarget, statement: string): Promise<void> {
+  const env = clientAuthEnv(type, target.credentials.password);
   await docker(
-    [...execArgs(target, env), "mysql", "-u", "root", "-e", statement],
+    [...execArgs(target, env), SERVICE_ENGINES[type].binaries.client, "-u", "root", "-e", statement],
     { env, timeout: EXEC_TIMEOUT }
   );
 }

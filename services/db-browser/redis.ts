@@ -1,4 +1,5 @@
 import { execArgs, type ServiceTarget } from "@/lib/service-exec";
+import { SERVICE_ENGINES, clientAuthEnv } from "@/lib/service-versions";
 import { parseRedisKeyspace } from "@/lib/db-browser/output";
 import {
   REDIS_FULL_CAP,
@@ -20,10 +21,15 @@ import { BrowseError, missingClient, runFailure } from "./errors";
  * Redis, through `redis-cli` in its own container and the one script in
  * `lib/db-browser/redis-wire.ts`. Never KEYS, which walks the whole keyspace
  * in one go and stops the server for everyone while it does; SCAN, a bounded
- * slice at a time, with the cursor handed back to the page.
+ * slice at a time, with the cursor handed back to the page. Valkey the same
+ * way, through `valkey-cli`: `engine` says which, and the engine table names
+ * the program.
  *
  * The password travels as REDISCLI_AUTH, like the console's and the backup's.
  */
+
+/** Redis or Valkey. */
+export type RedisEngine = "redis" | "valkey";
 
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -36,32 +42,28 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const globalRef = globalThis as typeof globalThis & { __runpanelBrowseEval?: Map<string, string> };
 const evalCommand = (globalRef.__runpanelBrowseEval ??= new Map<string, string>());
 
-function authEnv(target: ServiceTarget): Record<string, string> {
-  return target.credentials.password ? { REDISCLI_AUTH: target.credentials.password } : {};
-}
-
-function failure(run: EngineRun): BrowseError {
+function failure(engine: RedisEngine, run: EngineRun): BrowseError {
   const said = `${run.stdout.toString("utf8")}\n${run.stderr}`.trim();
-  if (missingClient(run)) return new BrowseError("redis-cli non è disponibile nel container.", 501);
+  if (missingClient(run)) return new BrowseError(`${SERVICE_ENGINES[engine].binaries.client} non è disponibile nel container.`, 501);
   return runFailure(run, said.replace(/^\(error\)\s*/, ""), TIMEOUT_MS / 1000);
 }
 
-export async function redisKeyspace(target: ServiceTarget): Promise<RedisKeyspaceEntry[]> {
-  const env = authEnv(target);
-  const args = [...execArgs(target, env), "redis-cli", "--no-auth-warning", "--raw", "INFO", "keyspace"];
+export async function redisKeyspace(target: ServiceTarget, engine: RedisEngine): Promise<RedisKeyspaceEntry[]> {
+  const env = clientAuthEnv(engine, target.credentials.password);
+  const args = [...execArgs(target, env), SERVICE_ENGINES[engine].binaries.client, "--no-auth-warning", "--raw", "INFO", "keyspace"];
   const run = await runInContainer(args, { env, timeoutMs: TIMEOUT_MS, maxBytes: 256 * 1024 });
   const text = run.stdout.toString("utf8");
-  if (run.code !== 0 || run.timedOut || run.overflow || !text.includes("# Keyspace")) throw failure(run);
+  if (run.code !== 0 || run.timedOut || run.overflow || !text.includes("# Keyspace")) throw failure(engine, run);
   return parseRedisKeyspace(text);
 }
 
-async function evalScript(target: ServiceTarget, database: string, payload: Buffer): Promise<Record<string, unknown>> {
-  const env = authEnv(target);
+async function evalScript(target: ServiceTarget, engine: RedisEngine, database: string, payload: Buffer): Promise<Record<string, unknown>> {
+  const env = clientAuthEnv(engine, target.credentials.password);
   const known = evalCommand.get(target.containerName);
   for (const command of known ? [known] : ["EVAL_RO", "EVAL"]) {
     const args = [
       ...execArgs(target, env, { interactive: true }),
-      "redis-cli", "-n", database, "--no-auth-warning", "--raw",
+      SERVICE_ENGINES[engine].binaries.client, "-n", database, "--no-auth-warning", "--raw",
       // The payload is the last argument, read from stdin: on no command line.
       "-x", command, REDIS_SCRIPT, "0",
     ];
@@ -73,15 +75,21 @@ async function evalScript(target: ServiceTarget, database: string, payload: Buff
     }
     const said = `${run.stdout.toString("utf8")} ${run.stderr}`;
     if (command === "EVAL_RO" && !known && /unknown command/i.test(said)) continue;
-    throw failure(run);
+    throw failure(engine, run);
   }
-  throw new BrowseError("Redis non ha risposto come previsto.", 502);
+  throw new BrowseError(`${SERVICE_ENGINES[engine].label} non ha risposto come previsto.`, 502);
 }
 
 const toNumber = (value: unknown, fallback: number): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 
-export async function redisScan(target: ServiceTarget, database: string, pattern: string, cursor: string): Promise<RedisKeyPage> {
-  const reply = await evalScript(target, database, scanPayload({ cursor, pattern: pattern || "*" }));
+export async function redisScan(
+  target: ServiceTarget,
+  engine: RedisEngine,
+  database: string,
+  pattern: string,
+  cursor: string
+): Promise<RedisKeyPage> {
+  const reply = await evalScript(target, engine, database, scanPayload({ cursor, pattern: pattern || "*" }));
   const keys: RedisKeyItem[] = asList(reply.k).map((entry) => {
     const [key, type, ttl, size] = asList(entry);
     const n = toNumber(size, -1);
@@ -91,10 +99,16 @@ export async function redisScan(target: ServiceTarget, database: string, pattern
   return { cursor: next, done: next === "0", keys, dbSize: toNumber(reply.n, 0), examined: toNumber(reply.e, 0) };
 }
 
-export async function redisKey(target: ServiceTarget, database: string, raw: string, full: boolean): Promise<RedisKeyDetail> {
+export async function redisKey(
+  target: ServiceTarget,
+  engine: RedisEngine,
+  database: string,
+  raw: string,
+  full: boolean
+): Promise<RedisKeyDetail> {
   const key = decodeKey(raw);
   if (!key) throw new BrowseError("Chiave non valida: ricarica l'elenco.", 400);
-  const reply = await evalScript(target, database, keyPayload(key, full));
+  const reply = await evalScript(target, engine, database, keyPayload(key, full));
   const type = String(reply.t ?? "none");
   const size = toNumber(reply.n, -1);
   const items = asList(reply.v);

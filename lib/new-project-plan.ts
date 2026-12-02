@@ -8,11 +8,18 @@
  * them run and with what body, so the order and the bodies can be tested
  * without a browser.
  *
- * Zero imports: the unit suite loads this file directly.
+ * Zero imports but a type, which the loader erases: the unit suite loads this
+ * file directly.
  */
 
+import type { ServiceType } from "./service-versions";
+
 export type WizardRuntime = "node" | "static" | "docker" | "compose" | "custom";
-export type WizardDatabase = "postgresql" | "mysql" | "redis" | "mongodb";
+/**
+ * Any engine: the wizard offers the four everyone knows, and MariaDB or Valkey
+ * only when the repository's driver asks for them (lib/app-detect.ts).
+ */
+export type WizardDatabase = ServiceType;
 
 export interface NewProjectChoices {
   /** `accountId`: the GitHub account to go through, null or absent for automatic. */
@@ -63,11 +70,14 @@ export const LAUNCH_STEP_LABEL: Record<LaunchStep, string> = {
   deploy: "Avvio il primo deploy",
 };
 
+/** The engine table's labels (lib/service-versions.ts), written again because this file imports nothing. */
 export const DATABASE_LABEL: Record<WizardDatabase, string> = {
   postgresql: "PostgreSQL",
   mysql: "MySQL",
   redis: "Redis",
   mongodb: "MongoDB",
+  mariadb: "MariaDB",
+  valkey: "Valkey",
 };
 
 /** Runtimes whose app the panel starts itself and hands a PORT to. */

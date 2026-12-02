@@ -8,7 +8,7 @@ import { deployPhases } from "./deploy-phases";
 import { MAX_DISPLAY_NAME } from "./service-name";
 import { GROUP_NAME_PATTERN, GROUP_NAME_RULE } from "./env-refs";
 import { isContractInput } from "./deploy-contract";
-import { versionsFor } from "./service-versions";
+import { SERVICE_TYPES, versionsFor } from "./service-versions";
 import {
   COMPOSE_SERVICE_PATTERN,
   EXCLUDE_PATH_RULE,
@@ -1084,7 +1084,7 @@ export const serviceCredentialsSchema = z.object({
 export const createServiceSchema = z
   .object({
     name: serviceNameSchema,
-    type: z.enum(["postgresql", "mysql", "redis", "mongodb"]),
+    type: z.enum(SERVICE_TYPES),
     version: z.string().min(1).max(32),
     port: z.number().int().min(1).max(65535),
     projectId: z.string().optional(),

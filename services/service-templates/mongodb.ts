@@ -1,4 +1,4 @@
-import { IServiceTemplate, ServiceConfig, DockerRunConfig } from "./types";
+import { engineRunBase, type DockerRunConfig, type IServiceTemplate, type ServiceConfig } from "./types";
 import { buildConnectionString } from "@/lib/service-env";
 import { defaultVersionFor } from "@/lib/service-versions";
 
@@ -8,14 +8,12 @@ export const mongodbTemplate: IServiceTemplate = {
 
   getDockerConfig(config: ServiceConfig): DockerRunConfig {
     return {
-      image: `mongo:${config.version}`,
+      ...engineRunBase("mongodb", config),
       env: {
         MONGO_INITDB_ROOT_USERNAME: config.credentials.user,
         MONGO_INITDB_ROOT_PASSWORD: config.credentials.password,
         MONGO_INITDB_DATABASE: config.credentials.database,
       },
-      volumes: [`runpanel-mongo-${config.projectSlug ? config.projectSlug + "-" : ""}${config.name}:/data/db`],
-      port: 27017,
     };
   },
 

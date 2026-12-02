@@ -33,7 +33,8 @@ export type TriggerType = "manual" | "webhook" | "poll";
  * behind NAT or on a private network does not have.
  */
 export type DeployTrigger = "webhook" | "poll";
-export type ServiceType = "postgresql" | "mysql" | "redis" | "mongodb";
+/** One of `SERVICE_TYPES` (lib/service-versions.ts). Free text in the store: no constraint to change for a new engine. */
+export type ServiceType = ServiceTypeName;
 export type WebhookStatus = "accepted" | "rejected" | "ignored";
 
 /**
@@ -50,6 +51,7 @@ export type OneTimeCommandStatus = "queued" | "claimed" | "done" | "failed";
 // Declared where the column semantics live, so the two cannot disagree.
 export type { AccessMode } from "../access-columns";
 import type { AccessMode } from "../access-columns";
+import type { ServiceType as ServiceTypeName } from "../service-versions";
 export type { EnvironmentKind } from "../environments";
 import type { EnvironmentKind } from "../environments";
 import type { TaskRunStatus, TaskRunsIn, TaskTrigger } from "../tasks-rules";

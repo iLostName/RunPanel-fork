@@ -201,15 +201,28 @@ export function myBytes(hex: string): string | null {
   return /^(?:[0-9a-fA-F]{2})*$/.test(hex) ? `X'${hex}'` : null;
 }
 
+/** MySQL's, or MariaDB's: the same statements but for the time limit and one variable. */
+export type MysqlDialect = "mysql" | "mariadb";
+
+/**
+ * The time limit of every read in the session. MariaDB has no
+ * `max_execution_time`, and an unknown variable would stop the script at its
+ * first line: its own is `max_statement_time`, in seconds.
+ */
+function sessionTimeLimit(timeoutMs: number, dialect: MysqlDialect): string {
+  if (dialect === "mariadb") return `SET SESSION max_statement_time = ${Math.floor(timeoutMs) / 1000};`;
+  return `SET SESSION max_execution_time = ${Math.floor(timeoutMs)};`;
+}
+
 /**
  * The session around every statement: read-only twice — for the session, so
  * that nothing after an implicit commit is writable either, and for the
  * transaction — and a time limit for reads and for locks.
  */
-export function mysqlScript(statements: string[], timeoutMs: number): string {
+export function mysqlScript(statements: string[], timeoutMs: number, dialect: MysqlDialect = "mysql"): string {
   return [
     "SET SESSION TRANSACTION READ ONLY;",
-    `SET SESSION max_execution_time = ${Math.floor(timeoutMs)};`,
+    sessionTimeLimit(timeoutMs, dialect),
     "SET SESSION lock_wait_timeout = 5;",
     "SET SESSION innodb_lock_wait_timeout = 5;",
     "START TRANSACTION READ ONLY;",
@@ -242,15 +255,29 @@ export function mysqlDirect(sql: string): string {
   return `${sql}\n;`;
 }
 
+const TABLES_SELECT = [
+  "SELECT JSON_ARRAY(TABLE_NAME, TABLE_TYPE, TABLE_ROWS, DATA_LENGTH + INDEX_LENGTH)",
+  "FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()",
+  `ORDER BY TABLE_NAME LIMIT ${MAX_TABLES + 1};`,
+];
+
 export const MYSQL_TABLES_SQL = [
   // Fresh estimates on 8.0 and later, which otherwise cache them for a day: a
   // table loaded this morning would read as empty. Inside a statement that
   // still sets something on 5.7, where an empty one would be an error.
   "SET SESSION /*!80000 information_schema_stats_expiry = 0, */ lock_wait_timeout = 5;",
-  "SELECT JSON_ARRAY(TABLE_NAME, TABLE_TYPE, TABLE_ROWS, DATA_LENGTH + INDEX_LENGTH)",
-  "FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()",
-  `ORDER BY TABLE_NAME LIMIT ${MAX_TABLES + 1};`,
+  ...TABLES_SELECT,
 ].join("\n");
+
+/**
+ * MariaDB's: without the 8.0 comment. Its versions are numbered 10 and 11, past
+ * 8.0 by the comment's arithmetic, and it has no such variable to set.
+ */
+export const MARIADB_TABLES_SQL = ["SET SESSION lock_wait_timeout = 5;", ...TABLES_SELECT].join("\n");
+
+export function mysqlTablesSql(dialect: MysqlDialect): string {
+  return dialect === "mariadb" ? MARIADB_TABLES_SQL : MYSQL_TABLES_SQL;
+}
 
 /** `[name, columnType, dataType, keyPosition, tableType]` per column. */
 export function mysqlTableMetaSql(table: string): string {

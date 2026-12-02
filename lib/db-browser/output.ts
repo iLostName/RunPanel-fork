@@ -348,12 +348,12 @@ export function cleanPgError(stderr: string): string {
   return kept.join("\n");
 }
 
-/** mysql's: `ERROR 1146 (42S02) at line 8: Table 'app.x' doesn't exist`, without the line. */
+/** mysql's and mariadb's: `ERROR 1146 (42S02) at line 8: Table 'app.x' doesn't exist`, without the line. */
 export function cleanMysqlError(stderr: string): string {
   const kept: string[] = [];
   for (const raw of stderr.split("\n")) {
     const line = raw.replace(/\r$/, "").trim();
-    if (!line || /^mysql: \[Warning\]/.test(line)) continue;
+    if (!line || /^(?:mysql|mariadb): \[Warning\]/.test(line)) continue;
     kept.push(line.replace(/^ERROR (\d+) \(([0-9A-Z]+)\)(?: at line \d+)?:\s*/, "$1 ($2): "));
   }
   return kept.join("\n");
@@ -362,7 +362,13 @@ export function cleanMysqlError(stderr: string): string {
 /** The engine's own words turned into the panel's, where there is something to add. */
 export function explainEngineError(message: string): string | null {
   const text = message.toLowerCase();
-  if (text.includes("statement timeout") || text.includes("maximum statement execution time exceeded") || text.includes("operation exceeded time limit")) {
+  if (
+    text.includes("statement timeout") ||
+    text.includes("maximum statement execution time exceeded") ||
+    // MariaDB's: «Query execution was interrupted (max_statement_time exceeded)».
+    text.includes("max_statement_time exceeded") ||
+    text.includes("operation exceeded time limit")
+  ) {
     return "La lettura ha superato il tempo massimo ed è stata interrotta. Restringi la query, per esempio con un WHERE.";
   }
   if (text.includes("lock timeout") || text.includes("lock wait timeout")) {
