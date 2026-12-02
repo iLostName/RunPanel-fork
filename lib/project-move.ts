@@ -368,6 +368,8 @@ export interface AddressSet {
 }
 
 const join = (values: readonly string[]) => values.join(", ");
+/** «a», «a e b», «a, b e c». */
+const andList = (values: readonly string[]) => (values.length <= 1 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} e ${values[values.length - 1]}`);
 
 /**
  * What to change by hand at the DNS provider, one sentence per record:
@@ -619,6 +621,8 @@ export interface SourceHost {
    * the record: the server the project leaves drives the move, and changes it.
    */
   cloudflare: boolean;
+  /** Every address it has now is one of Cloudflare's proxies (the orange cloud). */
+  proxied: boolean;
 }
 
 export interface SourceFacts {
@@ -678,6 +682,11 @@ export interface TargetFacts {
   /** The account may give a project the host there. */
   canHost: boolean;
   policies: readonly { id: string; name: string }[];
+  /**
+   * The domains asked about that the server's own Cloudflare account covers:
+   * there its certificates are proved through Cloudflare's DNS, and renewed so.
+   */
+  cloudflareDomains: readonly string[];
 }
 
 export interface MovePlan {
@@ -806,8 +815,10 @@ export function planMove(input: { source: SourceFacts; target: TargetFacts; from
 
   // Names.
   const takenNames = new Set(target.hostnames);
+  const targetCloudflare = new Set([...target.cloudflareDomains, ...target.domains.filter((domain) => domain.cloudflare).map((domain) => domain.name)]);
   const domains = new Map(target.domains.map((domain) => [domain.name, domain]));
   const newDomains: string[] = [];
+  const uncovered = new Map<string, { all: string[]; proxied: string[] }>();
   let cloudflare = 0;
   let manual = 0;
   for (const host of source.hosts) {
@@ -840,6 +851,31 @@ export function planMove(input: { source: SourceFacts; target: TargetFacts; from
       add(`dns:${host.hostname}`, "ok", `${host.domain} è su Cloudflare: il record di ${host.hostname} lo cambia il pannello.`);
     } else {
       manual++;
+    }
+    // The record is this server's to change; the certificate there, the other's to get and renew.
+    if (host.cloudflare && !targetCloudflare.has(host.domain)) {
+      const names = uncovered.get(host.domain) ?? { all: [], proxied: [] };
+      names.all.push(host.hostname);
+      if (host.proxied) names.proxied.push(host.hostname);
+      uncovered.set(host.domain, names);
+    }
+  }
+  // Behind the orange cloud, without the token the other server may never prove the name is its own.
+  for (const [domain, names] of uncovered) {
+    if (names.proxied.length > 0) {
+      const many = names.proxied.length > 1;
+      add(
+        `certificate:${domain}`,
+        "block",
+        `${andList(names.proxied)} ${many ? "passano" : "passa"} dal proxy di Cloudflare: senza il token Cloudflare di ${domain}, su «${to}» ${many ? "i certificati potrebbero" : "il certificato potrebbe"} non arrivare mai. Aggiungilo in Domini su «${to}», poi rifai il controllo.`
+      );
+    } else {
+      const many = names.all.length > 1;
+      add(
+        `certificate:${domain}`,
+        "confirm",
+        `${domain} è su Cloudflare qui, ma su «${to}» manca il suo token: ${many ? "i certificati" : "il certificato"} di ${andList(names.all)} ${many ? "arriveranno" : "arriverà"} solo dopo il cambio del DNS e si ${many ? "rinnoveranno" : "rinnoverà"} via HTTP. Per ${many ? "averli" : "averlo"} subito, aggiungi il token in Domini su «${to}».`
+      );
     }
   }
   if (manual > 0) {

@@ -10,7 +10,8 @@ import { projectReachesHost } from "@/lib/host-guard";
 import { openMovePayload } from "@/lib/move-seal";
 import { firstFreePort, portsInUse } from "@/lib/ports";
 import { MOVE_PROTOCOL, freeSlug, instantHostFor, type MaintenanceBefore } from "@/lib/project-move";
-import { instantDomainFor } from "@/lib/proxy-names";
+import { instantDomainFor, zoneFor } from "@/lib/proxy-names";
+import { cloudflareToken, cloudflareZones } from "../proxy/cloudflare";
 import { DEFAULT_IDLE_MINUTES, isSleepMinutes } from "@/lib/sleep";
 import { generateId } from "@/lib/utils";
 import { panelVersion } from "@/lib/version";
@@ -167,6 +168,8 @@ export interface FactsAnswer {
   slugsTaken: string[];
   hostnamesTaken: string[];
   domains: { name: string; cloudflare: boolean }[];
+  /** The asked domains this server's own Cloudflare account covers, linked here already or not yet added. */
+  cloudflareDomains: string[];
   groups: string[];
   addresses: { v4: string[]; v6: string[] };
   instantDomain: string | null;
@@ -204,6 +207,11 @@ export async function answerFacts(principal: Principal, question: FactsQuestion)
   ]);
   const addresses = await serverAddresses().catch(() => ({ v4: [] as string[], v6: [] as string[] }));
   const instant = [...addresses.v4, ...addresses.v6].map((address) => instantDomainFor(address)).find((domain): domain is string => domain !== null) ?? null;
+  // Which of them this server proves through Cloudflare: its certificates and renewals.
+  const token = domains.length > 0 ? await cloudflareToken().catch(() => null) : null;
+  const zones = token ? await cloudflareZones(token).catch(() => null) : null;
+  const activeZones = zones?.zones?.filter((zone) => zone.status === "active").map((zone) => zone.name) ?? [];
+  const cloudflareDomains = domains.filter((name) => domainRows.some((row) => row.name === name && row.cloudflare === 1) || zoneFor(name, activeZones) !== null);
   const active = await store.activeMoves();
   const busy = activeBackupRunId()
     ? "È in corso un backup: aspetta che finisca."
@@ -222,6 +230,7 @@ export async function answerFacts(principal: Principal, question: FactsQuestion)
     slugsTaken: slugRows.map((row) => row.slug),
     hostnamesTaken: [...new Set([...hostRows, ...panelRows].map((row) => row.hostname))],
     domains: domainRows.map((row) => ({ name: row.name, cloudflare: row.cloudflare === 1 })),
+    cloudflareDomains,
     groups: groupRows.map((row) => row.name),
     addresses: { v4: [...addresses.v4], v6: [...addresses.v6] },
     instantDomain: instant,

@@ -66,6 +66,7 @@ function target(overrides = {}) {
     canCreateDomains: true,
     canHost: true,
     policies: [],
+    cloudflareDomains: [],
     ...overrides,
   };
 }
@@ -140,7 +141,7 @@ export async function run({ repoRoot }) {
     r.check("the host permission missing there blocks a project that reaches the host", plan({ needsHost: true }, { canHost: false }).blocked && !plan({ needsHost: false }, { canHost: false }).blocked);
 
     // Names.
-    const host = (hostname, domain, extra = {}) => ({ hostname, domain, instant: false, current: { v4: ["203.0.113.7"], v6: [] }, wildcard: null, cloudflare: false, ...extra });
+    const host = (hostname, domain, extra = {}) => ({ hostname, domain, instant: false, current: { v4: ["203.0.113.7"], v6: [] }, wildcard: null, cloudflare: false, proxied: false, ...extra });
     const cf = plan({ hosts: [host("shop.esempio.it", "esempio.it", { cloudflare: true })] }, { domains: [{ name: "esempio.it", cloudflare: false }] });
     r.check("a domain on this server's Cloudflare: the panel changes the record", cf.dns === "cloudflare" && item(cf, "dns:shop.esempio.it")?.text === "esempio.it è su Cloudflare: il record di shop.esempio.it lo cambia il pannello.");
     const byHand = plan({ hosts: [host("shop.esempio.it", "esempio.it")] }, { domains: [{ name: "esempio.it", cloudflare: false }] });
@@ -158,6 +159,41 @@ export async function run({ repoRoot }) {
         instant.confirms.length === 1 &&
         instant.dns === "none"
     );
+    // The certificate over there: its own Cloudflare token, or the HTTP check once the DNS has moved.
+    const cfHost = (extra = {}) => host("shop.esempio.it", "esempio.it", { cloudflare: true, ...extra });
+    const noToken = { domains: [{ name: "esempio.it", cloudflare: false }] };
+    const grey = plan({ hosts: [cfHost()] }, noToken);
+    r.check(
+      "on Cloudflare here, no token for it there: asks to be confirmed, with what to do",
+      !grey.blocked &&
+        grey.confirms.includes("certificate:esempio.it") &&
+        item(grey, "certificate:esempio.it")?.text ===
+          "esempio.it è su Cloudflare qui, ma su «or» manca il suo token: il certificato di shop.esempio.it arriverà solo dopo il cambio del DNS e si rinnoverà via HTTP. Per averlo subito, aggiungi il token in Domini su «or».",
+      item(grey, "certificate:esempio.it")?.text
+    );
+    const greys = plan({ hosts: [cfHost(), host("www.esempio.it", "esempio.it", { cloudflare: true })] }, noToken);
+    r.check(
+      "two names of that domain: one item, in the plural",
+      greys.items.filter((it) => it.id.startsWith("certificate:")).length === 1 &&
+        item(greys, "certificate:esempio.it")?.text ===
+          "esempio.it è su Cloudflare qui, ma su «or» manca il suo token: i certificati di shop.esempio.it e www.esempio.it arriveranno solo dopo il cambio del DNS e si rinnoveranno via HTTP. Per averli subito, aggiungi il token in Domini su «or».",
+      item(greys, "certificate:esempio.it")?.text
+    );
+    const orange = plan({ hosts: [cfHost({ proxied: true }), host("www.esempio.it", "esempio.it", { cloudflare: true })] }, noToken);
+    r.check(
+      "behind Cloudflare's proxy with no token there: blocks, naming the proxied names, since the certificate might never come",
+      orange.blocked &&
+        item(orange, "certificate:esempio.it")?.level === "block" &&
+        item(orange, "certificate:esempio.it")?.text ===
+          "shop.esempio.it passa dal proxy di Cloudflare: senza il token Cloudflare di esempio.it, su «or» il certificato potrebbe non arrivare mai. Aggiungilo in Domini su «or», poi rifai il controllo.",
+      item(orange, "certificate:esempio.it")?.text
+    );
+    r.check(
+      "a token there for the domain, linked or not added yet: nothing to say",
+      !item(plan({ hosts: [cfHost({ proxied: true })] }, { domains: [{ name: "esempio.it", cloudflare: true }] }), "certificate:esempio.it") &&
+        !item(plan({ hosts: [cfHost({ proxied: true })] }, { cloudflareDomains: ["esempio.it"] }), "certificate:esempio.it")
+    );
+    r.check("a name not on Cloudflare here: nothing to say either", !item(plan({ hosts: [host("shop.esempio.it", "esempio.it")] }, noToken), "certificate:esempio.it"));
     r.check("instant names, one for one", m.instantHostFor("app.203-0-113-7.sslip.io", "203-0-113-7.sslip.io", "198-51-100-9.sslip.io") === "app.198-51-100-9.sslip.io");
 
     // The app.

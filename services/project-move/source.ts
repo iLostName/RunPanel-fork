@@ -71,7 +71,7 @@ import { lockHolder, tryLock, type ReleaseLock } from "../project-lock";
 import { appIsUp, restartFromLastDeployment } from "../project-restart";
 import { answersToken } from "../proxy";
 import { addressRecords, cloudflareToken, runCloudflareCalls, zoneOfName } from "../proxy/cloudflare";
-import { resolvePublicly } from "../proxy/dns";
+import { isCloudflareAddress, resolvePublicly } from "../proxy/dns";
 import { restartScheduleColumns } from "../restart-scheduler";
 import { trashProject } from "../trash";
 import { folderBytes, helperImage, volumeBytes } from "../trash/size";
@@ -214,7 +214,7 @@ async function readersOf(project: ProjectsTable, serviceNames: Map<string, strin
 /** The addresses a name has now, its wildcard if it goes through one. */
 async function hostFacts(hostname: string, domain: string, cloudflareLinked: boolean): Promise<SourceHost> {
   const instant = isInstantHostname(hostname);
-  if (instant) return { hostname, domain, instant, current: { v4: [], v6: [] }, wildcard: null, cloudflare: false };
+  if (instant) return { hostname, domain, instant, current: { v4: [], v6: [] }, wildcard: null, cloudflare: false, proxied: false };
   const addresses = (answer: { kind: string; addresses?: readonly string[] }) => (answer.kind === "found" ? [...(answer.addresses ?? [])] : []);
   const now = await resolvePublicly(hostname).catch(() => null);
   const current = { v4: now ? addresses(now.a) : [], v6: now ? addresses(now.aaaa) : [] };
@@ -225,7 +225,9 @@ async function hostFacts(hostname: string, domain: string, cloudflareLinked: boo
     const random = await resolvePublicly(probe).catch(() => null);
     if (random && viaWildcard([...current.v4, ...current.v6], [...addresses(random.a), ...addresses(random.aaaa)])) through = wildcard;
   }
-  return { hostname, domain, instant, current, wildcard: through, cloudflare: cloudflareLinked };
+  const all = [...current.v4, ...current.v6];
+  const proxied = all.length > 0 && all.every(isCloudflareAddress);
+  return { hostname, domain, instant, current, wildcard: through, cloudflare: cloudflareLinked, proxied };
 }
 
 async function localDestinationId(): Promise<string | null> {
@@ -360,6 +362,7 @@ export async function checkMove(project: ProjectsTable, userId: string, targetId
     slugsTaken: string[];
     hostnamesTaken: string[];
     domains: { name: string; cloudflare: boolean }[];
+    cloudflareDomains?: string[];
     groups: string[];
     addresses: AddressSet;
     instantDomain: string | null;
@@ -396,6 +399,8 @@ export async function checkMove(project: ProjectsTable, userId: string, targetId
     canCreateDomains: answer.canHost === true,
     canHost: answer.canHost === true,
     policies: Array.isArray(answer.policies) ? answer.policies : [],
+    // An older server does not say: the domains it has linked are the ones it covers.
+    cloudflareDomains: Array.isArray(answer.cloudflareDomains) ? answer.cloudflareDomains : [],
   };
   const plan = planMove({ source: facts, target, from: await selfName(), to: member.name, instantDomain: answer.instantDomain ?? null });
   if (answer.projectInTrash) {
