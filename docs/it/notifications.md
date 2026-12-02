@@ -141,7 +141,7 @@ Qualsiasi 2xx è un successo. Un reindirizzamento non viene seguito (conta come 
 | **Un progetto si è fermato da solo**, **Un servizio si è fermato da solo** | Il processo non c'è più e non l'ha fermato il pannello (due interruttori separati, conferma su due letture) |
 | **Riavvio programmato** | Un riavvio programmato eseguito, o il tentativo dopo un crash fallito |
 | **Docker non risponde** | Il daemon diventa irraggiungibile, e quando torna (non se era già giù all'avvio del pannello) |
-| **Deploy concluso** | Sempre per i deploy automatici; per quelli manuali solo se falliscono |
+| **Deploy concluso** | Sempre per i deploy automatici; per quelli manuali solo se falliscono, o se hanno aspettato la CI. Anche «Deploy non eseguito», un avviso, quando un push viene saltato perché la CI è rossa, non finisce in tempo o il token non la legge ([Aspettare la CI](automation.md#aspettare-la-ci)) |
 | **Backup concluso** | Riuscito, parziale o fallito, con artefatti, dimensione e durata |
 | **Aggiornamento del pannello disponibile** | Il controllo ha trovato commit nuovi |
 | **Il pannello è ripartito** | Dopo un riavvio o un aggiornamento; spento di default |

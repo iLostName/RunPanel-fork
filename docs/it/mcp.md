@@ -37,7 +37,7 @@ Un token smette di funzionare subito se viene revocato, se scade, se l'account v
 | `get_project_logs`, `get_deployment` | Output dell'app, storico e log di build |
 | `get_project_env` | Variabili d'ambiente (mascherate se non puoi vederle) |
 | `list_services`, `get_service` | Database e cache |
-| `deploy_project` | Deploy o rebuild, anche di un commit preciso |
+| `deploy_project` | Deploy o rebuild, anche di un commit preciso, o quando la CI è verde (`waitForCi`) |
 | `control_project`, `control_service` | Avvio, stop, riavvio |
 | `set_project_env` | Aggiunge, cambia o toglie singole variabili, tenendo le altre |
 | `list_notes`, `update_note`, `add_note` | Gli [appunti](#appunti) dei progetti: leggerli, dire a che punto sono, aggiungerne |

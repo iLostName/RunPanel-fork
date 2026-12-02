@@ -67,6 +67,19 @@ I **preset** sono punti di partenza per forme di repository comuni: Dockerfile, 
 
 La precedenza, dal basso: il preset, poi il `runpanel.json` del repository, poi le impostazioni del pannello.
 
+## Monorepo: la cartella dell'app
+
+Se l'app sta in una sottocartella del repository, scrivila in **Impostazioni › Build e avvio › Cartella dell'app**, per esempio `apps/web` (nel wizard del nuovo progetto è in **Personalizza**, con **Rileva in questa cartella** per un repository GitHub). Vuota vuol dire la radice, come sempre.
+
+- Install, build, avvio, il comando di release, i comandi una tantum e il file `.env` partono da quella cartella; il resto del repository resta sul disco per i workspace. Anche le attività pianificate dei progetti nativi partono da lì.
+- Il `runpanel.json` e il preset si leggono dalla cartella dell'app.
+- Il package manager si ricava dal lockfile della cartella o, se non ne ha uno, da quello della radice: quasi sempre il gestore dei workspace installa da solo dalla radice. Altrimenti usa il comando di installazione, per esempio `cd ../.. && pnpm install --frozen-lockfile`.
+- **Docker**: senza altre indicazioni il contesto della build è la cartella e il Dockerfile è `<cartella>/Dockerfile`. Se `docker.context` o `docker.dockerfile` sono impostati dal pannello (API o configurazione importata) restano relativi alla radice e vincono: è il caso del monorepo che costruisce con tutto il repository come contesto.
+- **Compose**: il file compose si cerca nella cartella, che diventa la cartella del progetto compose.
+- Il deploy controlla che la cartella esista nel commit e stia dentro il repository (anche un collegamento che porta fuori viene rifiutato); se manca, fallisce prima di costruire e lo dice. Dopo il salvataggio, una riga sotto il campo dice se la cartella c'è nella versione online.
+
+Per far partire il deploy automatico solo quando cambia l'app, vedi [Cartelle osservate](automation.md#cartelle-osservate).
+
 ## Dove stanno i file
 
 Il codice di un progetto sta in `data/repos/<slug>`. Per un progetto nativo, dalle impostazioni si può spostare la cartella su un altro disco con tutto dentro, `node_modules` e build compresi, così riparte senza ricostruire. Al vecchio posto resta un collegamento, e la copia di partenza resta finché non la cancelli tu.
@@ -89,6 +102,7 @@ Quello che a RunPanel serve sapere per distribuire un progetto. I campi sono neu
 | `runtime.memory` / `cpus` / `shmSize` | limiti del container | `max_memory_restart` dove applicabile |
 | `docker.network` / `hostname` / `capAdd` / `extraHosts` | flag di `docker run` | non applicabile |
 | `build.timeoutSec` / `nodeOptions` | tempo massimo del build (default 900 s) e opzioni di Node | identico |
+| `repo.root` / `repo.watch` | solo dal pannello: la [cartella dell'app](#monorepo-la-cartella-dellapp) (contesto e Dockerfile di serie) e le [cartelle osservate](automation.md#cartelle-osservate) | la cartella da cui partono install, build, avvio e release; le cartelle osservate |
 
 Per **Compose** valgono comandi, variabili e health check; policy di riavvio, limiti, rete e `envFile` li decide il compose file. `capAdd` ed `extraHosts` non hanno un campo nell'interfaccia.
 
@@ -108,7 +122,7 @@ Un repository può dichiarare come vuole essere distribuito:
 
 Dove entrambi indicano un valore vince il pannello. Un file non valido viene ignorato per intero.
 
-Alcuni campi sono **solo del pannello** e vengono scartati se arrivano dal repository, con una riga nel log del deploy: `docker.mounts`, `docker.capAdd`, `docker.network`, `docker.extraHosts`, `docker.context`, `docker.dockerfile`, `docker.target`, `envFile.path`, `healthcheck.path`, `healthcheck.port`, `rollback.native` e `zeroDowntime`. Decidono cosa il progetto raggiunge fuori dal proprio container, dove finiscono i segreti decifrati, cosa sonda il pannello, da quale cartella del server gira un'app nativa e come l'app è pubblicata sul server: un repository non deve poterli scegliere da sé. Per lo stesso motivo i [comandi una tantum](automation.md#comandi-una-tantum) stanno fuori dal contratto.
+Alcuni campi sono **solo del pannello** e vengono scartati se arrivano dal repository, con una riga nel log del deploy: `docker.mounts`, `docker.capAdd`, `docker.network`, `docker.extraHosts`, `docker.context`, `docker.dockerfile`, `docker.target`, `envFile.path`, `healthcheck.path`, `healthcheck.port`, `rollback.native`, `zeroDowntime`, `repo.root` e `repo.watch`. Decidono cosa il progetto raggiunge fuori dal proprio container, dove finiscono i segreti decifrati, cosa sonda il pannello, da quale cartella del server gira un'app nativa, come l'app è pubblicata sul server, cosa viene costruito e quali push fanno partire un deploy: un repository non deve poterli scegliere da sé. Per lo stesso motivo i [comandi una tantum](automation.md#comandi-una-tantum) stanno fuori dal contratto.
 
 ## Variabili d'ambiente
 

@@ -141,7 +141,7 @@ Any 2xx is a success. A redirect is not followed (it counts as a failure: use th
 | **Un progetto si è fermato da solo**, **Un servizio si è fermato da solo** | The process is gone and the panel did not stop it (two separate switches, confirmed over two readings) |
 | **Riavvio programmato** | A scheduled restart performed, or the attempt after a crash failed |
 | **Docker non risponde** | The daemon becomes unreachable, and when it is back (not if it was already down when the panel started) |
-| **Deploy concluso** | Always for automatic deploys; for manual ones only when they fail |
+| **Deploy concluso** | Always for automatic deploys; for manual ones only when they fail, or when they waited for the CI. Also "Deploy non eseguito", a warning, when a push is skipped because its CI is red, does not finish in time or cannot be read with the token ([Waiting for the CI](automation.md#waiting-for-the-ci)) |
 | **Backup concluso** | Succeeded, partial or failed, with artifacts, size and duration |
 | **Aggiornamento del pannello disponibile** | The check found new commits |
 | **Il pannello è ripartito** | After a restart or an update; off by default |

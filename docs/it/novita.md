@@ -50,6 +50,11 @@ Tre passi, e il progetto viene creato solo alla fine: sorgente (GitHub o ZIP tra
 
 La pagina **GitHub** collega più account (personale, di lavoro, di un'organizzazione): il wizard elenca i repository di tutti, e ogni progetto passa da quello scelto in **Impostazioni › Sorgente**, oppure in automatico da quello che possiede il repository, o dal predefinito. Il token che c'era già diventa l'account predefinito, senza fare niente. Vedi [Più account GitHub](deploy.md#più-account-github).
 
+## Deploy automatico: CI verde e monorepo
+
+- **Aspetta la CI, novità** (**Impostazioni › Automazioni › Deploy automatico**, spento di serie): un push si distribuisce solo quando i controlli di GitHub sul commit sono tutti verdi, e va online esattamente quel commit. Intanto la scheda Deploy lo mostra **In attesa della CI**, con **Deploy adesso** e **Annulla**; con la CI rossa o fuori tempo diventa **Saltato**, con i controlli falliti e una notifica «Deploy non eseguito». **Deploy quando la CI è verde**, nel menu **Altro**, fa aspettare anche un deploy a mano. Serve un token che legga la CI: la sezione dice se lo fa. Vedi [Aspettare la CI](automation.md#aspettare-la-ci).
+- **Monorepo, novità**: **Cartella dell'app** (**Impostazioni › Build e avvio**, e nel wizard in **Personalizza**) costruisce e avvia l'app da una sottocartella del repository, per esempio `apps/web`, con tutti i runtime. **Cartelle osservate** (in **Deploy automatico**) fa partire il deploy automatico solo quando il push cambia l'app: gli altri diventano righe **Saltato** con il motivo. Vuote, tutto resta come prima. Vedi [Monorepo](deploy.md#monorepo-la-cartella-dellapp) e [Cartelle osservate](automation.md#cartelle-osservate).
+
 ## Staging e anteprime delle pull request
 
 - **Staging** (**Altro › Crea staging**): una copia della produzione su un altro branch (`staging` o `develop`), creata in un passo con la sua porta, il suo indirizzo e le sue risorse. Eredita le variabili della produzione sotto le sue — mai quelle che leggono i database della produzione — e segue i permessi della produzione. La pagina del progetto mostra gli ambienti come un selettore in alto.

@@ -31,6 +31,39 @@ L'intervallo si imposta in **Impostazioni › Pannello** (solo il proprietario),
 
 Il primo giro dopo l'attivazione **registra** il commit attuale senza distribuirlo: si distribuisce quello che arriva dopo. Ogni commit nuovo ha un solo tentativo: se il deploy fallisce, non viene ritentato finché non arriva un altro commit. I deploy così avviati compaiono nello storico con trigger `poll`. Se l'ultimo controllo è più vecchio di tre intervalli, la sezione diventa gialla.
 
+## Aspettare la CI
+
+**Aspetta la CI**, sotto *Come parte il deploy*, è spento di serie. Acceso, un deploy automatico (webhook, controllo periodico) parte solo quando i controlli di GitHub sul commit sono tutti verdi: le GitHub Actions e le altre app (check run) e gli stati dei commit di una CI esterna. Il deploy a mano parte sempre subito.
+
+- Il push compare subito nella scheda **Deploy** come **In attesa della CI**, con «3 controlli su 5 finiti · scade alle 14:32», e l'intestazione del progetto lo dice accanto allo stato, che non cambia: l'app online resta quella di prima. **Deploy adesso** salta l'attesa, **Annulla** la chiude.
+- **CI verde**: la stessa riga diventa il deploy, di **esattamente quel commit**, anche se nel frattempo il branch è andato avanti. Il log mostra prima l'attesa e poi la build.
+- **CI rossa**: la riga diventa **Saltato**, con i controlli falliti («La CI non è passata (test, lint)»), il link a GitHub e una notifica «Deploy non eseguito». **Deploy comunque**, sull'ultimo push saltato, lo distribuisce lo stesso.
+- **Tempo scaduto** (*Tempo massimo*: 10, 30, 60 o 120 minuti, di serie 30): **Saltato**, con una notifica.
+- **Nessun controllo** sul commit dopo 2 minuti: il deploy parte, con una riga nel log.
+- Un push più recente supera quello in attesa. Un deploy che parte (anche a mano) chiude le attese del progetto; fermare il progetto su un commit o spegnere il deploy automatico le chiude anche loro, con il motivo.
+
+Decide la lettura dell'API di GitHub, ogni 20 secondi per push in attesa: funziona anche con il controllo periodico, dietro NAT, e dopo un riavvio del pannello l'attesa riprende da dove era. Con il webhook, GitHub manda anche gli eventi `check_suite` e `status`, che fanno solo arrivare prima la lettura; quelli che non riguardano un'attesa non finiscono nello storico. Gli stati scritti dal pannello (`runpanel/*`, quelli delle anteprime) non contano mai. Con il limite di richieste di GitHub esaurito l'attesa fa una pausa fino al reset, e il tempo massimo intanto continua a scorrere.
+
+Il token del progetto deve leggere la CI: permesso *Checks* e *Commit statuses* in lettura (token fine-grained) o lo scope `repo` (classico). Fra i controlli della sezione, **Il token legge la CI** lo verifica; se non la legge, accenderlo dà un avviso e ogni push finisce **Saltato** con il motivo dopo tre letture rifiutate, mai in un'attesa senza fine.
+
+Solo in modalità esperto: **Solo questi controlli** (un nome per riga; vuoto, tutti — per i controlli facoltativi che falliscono spesso), **Anche per le anteprime** (il push su una pull request aspetta la sua CI prima di aggiornare l'anteprima; lo stato `runpanel/preview` resta «In attesa della CI») e, su ogni riga in attesa, l'elenco dei controlli con il loro stato.
+
+Dal menu **Altro** del progetto, **Deploy quando la CI è verde** fa aspettare anche un deploy a mano: la testa del branch (o il commit su cui il progetto è fermo) aspetta i suoi controlli come un push, e l'esito arriva come notifica. Lo staging copia la scelta dalla produzione quando viene creato; **Promuovi** non aspetta.
+
+## Cartelle osservate
+
+In un monorepo, **Cartelle osservate** (sempre in **Deploy automatico**) fa partire il deploy automatico solo quando il push cambia almeno un file che corrisponde a una regola. Vuoto: ogni push, come sempre. Il deploy a mano parte sempre.
+
+Una regola per riga, dalla radice del repository: `apps/web/**`, `packages/ui/**`, `!**/*.md`. `**` vale qualsiasi numero di cartelle, `*` una parte del nome, `?` un carattere; una cartella o un file scritti senza asterischi valgono loro stessi e tutto quello che contengono; `!` davanti esclude. Decide l'ultima regola che corrisponde, come in un `.gitignore`. **Usa la cartella dell'app** aggiunge la [cartella dell'app](deploy.md#monorepo-la-cartella-dellapp). In modalità esperto, **Prova un percorso** dice se un file farebbe partire il deploy e con quale regola.
+
+- I file cambiati si confrontano con la **versione online**. Dal webhook vengono dal push stesso, quando parte dalla versione online, non è forzato e ha meno di 2048 commit; altrimenti, e sempre con il controllo periodico, dal confronto su GitHub (al massimo 300 file, i rinominati contano con tutti e due i nomi).
+- **Nel dubbio si fa il deploy**, con il motivo nel log: nessuna versione online, push forzato su una storia diversa, 300 file o più, 2048 commit o più, errore di GitHub.
+- Un push saltato è una riga **Saltato** nella scheda Deploy, con il motivo («Il push non tocca apps/web/** (14 file cambiati, es. apps/admin/src/x.ts)») e nel log le regole, il commit, quanti file e i primi 10; più push saltati di fila diventano una riga sola, «5 push saltati». Nello storico del webhook la consegna risulta ignorata, «no watched path changed». Non arriva nessuna notifica, e le righe più vecchie di 7 giorni si cancellano da sole, tranne l'ultima.
+- Viene prima dell'attesa della CI: un push che non tocca l'app non aspetta nessuna CI.
+- Anteprime: una pull request che non tocca le regole non crea l'anteprima (conta tutta la pull request, dal commit da cui parte); quelle già aperte restano.
+
+Se l'app usa pacchetti condivisi fuori dalla sua cartella, aggiungili alle regole, e anche il lockfile della radice se le dipendenze stanno lì. Le regole e la cartella dell'app sono solo del pannello: un `runpanel.json` non le può cambiare.
+
 ## Tornare a un commit
 
 Il pulsante accanto a **Deploy** apre la cronologia del repository: scegli branch e commit, poi **Distribuisci**. Serve quando l'ultimo commit ha rotto l'app.

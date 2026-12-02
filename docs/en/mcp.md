@@ -37,7 +37,7 @@ A token stops working at once when it is revoked or expires, when its account is
 | `get_project_logs`, `get_deployment` | App output, deploy history and build logs |
 | `get_project_env` | Environment variables (masked unless you may see them) |
 | `list_services`, `get_service` | Databases and caches |
-| `deploy_project` | Deploy or rebuild, also of a given commit |
+| `deploy_project` | Deploy or rebuild, also of a given commit, or once the CI is green (`waitForCi`) |
 | `control_project`, `control_service` | Start, stop, restart |
 | `set_project_env` | Add, change or remove single variables, keeping the rest |
 | `list_notes`, `update_note`, `add_note` | The projects' [notes](#notes): read them, say where each stands, add new ones |
