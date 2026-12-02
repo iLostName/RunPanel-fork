@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { LinkButton } from "@/components/ui/LinkButton";
 import { LiveDeploy } from "@/components/deploy/LiveDeploy";
 import { Technical } from "@/components/ui/Technical";
+import { useExpertMode } from "@/components/Providers";
 import { useResource } from "@/lib/hooks/useResource";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { formatBytes, formatDurationBetween, formatRelative, formatUptime } from "@/lib/format";
@@ -21,6 +22,7 @@ import { parseContractJson } from "@/lib/deploy-contract";
 import { cn } from "@/lib/utils";
 import { isAsleep } from "@/lib/sleep";
 import { projectHasSource } from "./project-facts";
+import { SleepDetails } from "./settings/SleepPanel";
 import { ProjectHealth } from "@/components/metrics/ProjectHealth";
 import { TrafficSummary } from "@/components/traffic/TrafficSummary";
 import type { ProcessInfo, Project, SettingsSectionId, SleepResponse, TabId } from "./types";
@@ -95,9 +97,14 @@ export const ProjectOverview = memo(function ProjectOverview({
   const contract = useMemo(() => parseContractJson(project.builder_config), [project.builder_config]);
 
   const { data: servicesData } = useResource<LinkedService[]>(api("/api/services"));
-  // Asleep (lib/sleep.ts): after how long without visits, for the sentence that says so.
+  // The sleep (lib/sleep.ts): for an app asleep, after how long without visits,
+  // for the sentence that says so; for the expert, what keeps it awake. Read
+  // only for an app that can have an address.
+  const { expert } = useExpertMode();
   const asleep = isAsleep(project);
-  const { data: sleep } = useResource<SleepResponse>(asleep ? api(`/api/projects/${project.id}/sleep`) : null);
+  const { data: sleep, refresh: refreshSleep } = useResource<SleepResponse>(
+    asleep || (expert && project.port) ? api(`/api/projects/${project.id}/sleep`) : null
+  );
   const linked = useMemo(
     () => (Array.isArray(servicesData) ? servicesData : []).filter((s) => s.project_id === project.id),
     [servicesData, project.id]
@@ -304,6 +311,24 @@ export const ProjectOverview = memo(function ProjectOverview({
 
       {/* The last day of visits, in one line, while the traffic statistics count them. */}
       {project.port ? <TrafficSummary projectId={project.id} onOpen={() => onGoTo("traffic")} /> : null}
+
+      {/* The sleep as the panel sees it, for the expert: what keeps the app awake, and the two buttons. */}
+      {expert && sleep?.settings.enabled && (
+        <Panel className="space-y-3">
+          <PanelHeader
+            title="Sonno"
+            description={`Si addormenta dopo ${sleep.settings.idleMinutes} minuti senza visite`}
+            actions={
+              canManage ? (
+                <Button variant="ghost" size="sm" onPress={() => onGoTo("settings", "resources")}>
+                  Impostazioni
+                </Button>
+              ) : undefined
+            }
+          />
+          <SleepDetails project={project} view={sleep} onChanged={() => void refreshSleep()} />
+        </Panel>
+      )}
 
       {/* Uptime and the resource history, once there is something running to measure. */}
       {project.last_success_at && <ProjectHealth projectId={project.id} />}

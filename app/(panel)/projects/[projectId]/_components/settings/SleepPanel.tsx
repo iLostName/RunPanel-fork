@@ -6,6 +6,7 @@ import { Icon } from "@iconify/react";
 import { useExpertMode } from "@/components/Providers";
 import { FieldHint, Hint } from "@/components/ui/Hint";
 import { KeyValue } from "@/components/ui/KeyValue";
+import { LinkButton } from "@/components/ui/LinkButton";
 import { LoadError } from "@/components/ui/LoadError";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { SelectField } from "@/components/ui/SelectField";
@@ -16,7 +17,6 @@ import { formatCount, formatRelative } from "@/lib/format";
 import { useCan } from "@/lib/hooks/useMe";
 import { useNodeApi, useServerHref } from "@/lib/hooks/useNode";
 import { useResource } from "@/lib/hooks/useResource";
-import { LinkButton } from "@/components/ui/LinkButton";
 import { SLEEP_MINUTES, formatWakeTime } from "@/lib/sleep";
 import { toast } from "@/lib/toast";
 import { usePendingSave, type RegisterPendingSave } from "../pending-saves";
@@ -35,6 +35,78 @@ const MINUTE_OPTIONS = SLEEP_MINUTES.map((minutes) => ({
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 /**
+ * What the expert reads about an app's sleep, and its two buttons: the
+ * connections open now, the last visit, when it would fall asleep and why
+ * not yet, the wakes of today, "Addormenta ora" and "Sveglia ora". In the
+ * settings under the switch, and on the overview.
+ */
+export function SleepDetails({ project, view, onChanged }: { project: Project; view: SleepResponse; onChanged: () => void }) {
+  const api = useNodeApi();
+  const [busy, setBusy] = useState(false);
+  const canOperate = project.permission?.level !== "read";
+
+  async function act(action: "sleep" | "wake") {
+    setBusy(true);
+    try {
+      const res = await fetch(api(`/api/projects/${project.id}/sleep`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) toast.error(body.error ?? MSG.saveFailed);
+      else toast.success(action === "sleep" ? "La sto addormentando." : "La sto svegliando.");
+    } catch {
+      toast.error(MSG.unreachable);
+    } finally {
+      setBusy(false);
+      // A stop or a start takes a moment: the GET says how it went.
+      setTimeout(onChanged, 2_000);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <KeyValue
+        items={[
+          ...(view.state.asleep
+            ? [{ label: "Dorme da", value: formatRelative(view.state.asleepSince) }]
+            : [
+                { label: "Connessioni aperte adesso", value: view.connections === null ? "non si possono contare qui" : formatCount(view.connections) },
+                {
+                  label: "Si addormenta",
+                  value:
+                    view.sleepAt !== null
+                      ? `tra circa ${formatRelative(iso(view.sleepAt)).replace(/^tra /, "")}`
+                      : view.wait
+                        ? `non ora: ${view.wait.text}`
+                        : "al prossimo controllo",
+                },
+              ]),
+          { label: "Ultima richiesta", value: view.lastRequestAt ? formatRelative(iso(view.lastRequestAt)) : "nessuna da quando contano le statistiche" },
+          { label: "Svegliata oggi", value: view.state.wakesToday === 1 ? "1 volta" : `${formatCount(view.state.wakesToday)} volte` },
+        ]}
+      />
+      {canOperate && (
+        <div className="flex flex-wrap gap-2">
+          {view.state.asleep ? (
+            <Button variant="secondary" size="sm" isPending={busy} onPress={() => void act("wake")}>
+              <Icon icon="solar:sun-linear" width={16} aria-hidden />
+              Sveglia ora
+            </Button>
+          ) : (
+            <Button variant="secondary" size="sm" isPending={busy} isDisabled={project.status !== "running"} onPress={() => void act("sleep")}>
+              <Icon icon="solar:moon-sleep-linear" width={16} aria-hidden />
+              Addormenta ora
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * Impostazioni › Risorse › "Mettila a dormire quando nessuno la usa": after
  * some minutes without visits the app is stopped and gives back its memory
  * and CPU; the first visit wakes it (lib/sleep.ts).
@@ -42,9 +114,7 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
  * One switch and one choice for everybody, saved with the tab's bar; when it
  * cannot go on, the switch stays off and says why. The warnings come only
  * with the switch on, the one about Compose only for a Compose stack. The
- * expert reads what the panel sees — the connections open now, the last
- * visit, when it would fall asleep, today's wakes — and can put it to sleep
- * by hand.
+ * expert reads what the panel sees (`SleepDetails`).
  */
 export function SleepPanel({
   project,
@@ -59,7 +129,6 @@ export function SleepPanel({
   const href = useServerHref();
   const { expert } = useExpertMode();
   const canHost = useCan("host");
-  const canOperate = project.permission?.level !== "read";
   const canManage = (project.permission?.level ?? "manage") === "manage";
   const { data, error: loadError, refresh } = useResource<SleepResponse>(api(`/api/projects/${project.id}/sleep`), { intervalMs: 30_000 });
   /** The answer of the last save, newer than the load until the next one. */
@@ -100,27 +169,6 @@ export function SleepPanel({
     setForm(storedJson ? (JSON.parse(storedJson) as SleepForm) : null);
     setProblem(null);
   });
-
-  async function act(action: "sleep" | "wake") {
-    setBusy(true);
-    try {
-      const res = await fetch(api(`/api/projects/${project.id}/sleep`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) toast.error(body.error ?? MSG.saveFailed);
-      else toast.success(action === "sleep" ? "La sto addormentando." : "La sto svegliando.");
-    } catch {
-      toast.error(MSG.unreachable);
-    } finally {
-      setBusy(false);
-      setLatest(null);
-      // The stop takes a moment: the GET says how it went.
-      setTimeout(() => void refresh(), 2_000);
-    }
-  }
 
   async function enableTraffic() {
     setBusy(true);
@@ -253,37 +301,15 @@ export function SleepPanel({
       )}
 
       {expert && view.settings.enabled && (
-        <div className="border-border space-y-3 border-t pt-4">
-          <KeyValue
-            items={[
-              ...(view.state.asleep
-                ? [{ label: "Dorme da", value: formatRelative(view.state.asleepSince) }]
-                : [
-                    { label: "Connessioni aperte adesso", value: view.connections === null ? "non si possono contare qui" : formatCount(view.connections) },
-                    {
-                      label: "Si addormenta",
-                      value: view.sleepAt !== null ? `tra circa ${formatRelative(iso(view.sleepAt)).replace(/^tra /, "")}` : view.wait ? `non ora: ${view.wait.text}` : "al prossimo controllo",
-                    },
-                  ]),
-              { label: "Ultima richiesta", value: view.lastRequestAt ? formatRelative(iso(view.lastRequestAt)) : "nessuna da quando contano le statistiche" },
-              { label: "Svegliata oggi", value: view.state.wakesToday === 1 ? "1 volta" : `${formatCount(view.state.wakesToday)} volte` },
-            ]}
+        <div className="border-border border-t pt-4">
+          <SleepDetails
+            project={project}
+            view={view}
+            onChanged={() => {
+              setLatest(null);
+              void refresh();
+            }}
           />
-          {canOperate && (
-            <div className="flex flex-wrap gap-2">
-              {view.state.asleep ? (
-                <Button variant="secondary" size="sm" isPending={busy} onPress={() => void act("wake")}>
-                  <Icon icon="solar:sun-linear" width={16} aria-hidden />
-                  Sveglia ora
-                </Button>
-              ) : (
-                <Button variant="secondary" size="sm" isPending={busy} isDisabled={project.status !== "running"} onPress={() => void act("sleep")}>
-                  <Icon icon="solar:moon-sleep-linear" width={16} aria-hidden />
-                  Addormenta ora
-                </Button>
-              )}
-            </div>
-          )}
         </div>
       )}
     </Panel>
