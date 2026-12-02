@@ -33,9 +33,25 @@ import {
  * at all. Setting `runtime` here is an error, so it is not set.
  */
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
+  // The trailing slash, as Next answered it before `skipTrailingSlashRedirect`
+  // (next.config.ts): a 308 to the same address without it, the query kept,
+  // before anything else is looked at. Everywhere but the address the SDKs of
+  // Sentry post to, which always ends in a slash and must not be redirected:
+  // the SDK of Node does not follow a redirect, and the error would be lost.
+  if (pathname.length > 1 && pathname.endsWith("/")) {
+    if (pathname.startsWith(INGEST_PREFIX)) return NextResponse.next();
+    return withoutTrailingSlash(request);
+  }
+
   // Not the API: the public status page, the one page matched here. It never
   // falls through to the checks below, and nothing under /api starts like it.
-  if (isStatusPagePath(request.nextUrl.pathname)) return gateStatusPage(request);
+  if (isStatusPagePath(pathname)) return gateStatusPage(request);
+
+  // Only a trailing slash brings any other page here (see `config` below), and
+  // that was answered above.
+  if (!pathname.startsWith("/api/")) return NextResponse.next();
 
   const refused = refuseCrossOrigin(request);
   if (refused) return refused;
@@ -108,6 +124,21 @@ async function gateStatusPage(request: NextRequest): Promise<NextResponse> {
   return NextResponse.rewrite(new URL(STATUS_PAGE_MISS, request.url));
 }
 
+/** Where the SDKs of Sentry post: public, and never redirected (services/errors/ingest.ts). */
+const INGEST_PREFIX = "/api/ingest/";
+
+/**
+ * The redirect Next made itself for a trailing slash: 308, so a POST stays a
+ * POST, to the same path without the slash and with the same query. Built on
+ * a plain `URL`: a `NextURL` remembers the slash it was made with and would
+ * put it back. Next makes the address relative before it leaves.
+ */
+function withoutTrailingSlash(request: NextRequest): NextResponse {
+  const url = new URL(request.url);
+  url.pathname = url.pathname.replace(/\/+$/, "") || "/";
+  return NextResponse.redirect(url, 308);
+}
+
 const BODYLESS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function hasBody(request: NextRequest): boolean {
@@ -147,9 +178,19 @@ export const config = {
    * route is covered the moment it exists. Adding a public endpoint is then a
    * deliberate edit here, which is the direction the mistake should have to run.
    *
+   * `ingest/` is where the SDKs of Sentry post an app's errors: public, with
+   * the project's key as the credential, read and limited by the route itself
+   * (services/errors/ingest.ts), and posted from browsers on other origins,
+   * which the cross-origin check here would refuse.
+   *
    * The second entry is no endpoint and opens nothing: the public status page
    * is a page, public by design, and is matched only so that `gateStatusPage`
    * can turn every address it does not answer into the ordinary 404.
+   *
+   * The third opens nothing either: every address that ends in a slash, but
+   * the ones under `/api/ingest/`, so the proxy can redirect it as Next did
+   * before `skipTrailingSlashRedirect` (next.config.ts). Matched by itself it
+   * never reaches a check: it is redirected first.
    */
-  matcher: ["/api/((?!auth/|webhooks/|cluster/join|upload$|nodes/).*)", "/status/:path*"],
+  matcher: ["/api/((?!auth/|webhooks/|cluster/join|upload$|nodes/|ingest/).*)", "/status/:path*", "/((?!api/ingest/).+/)"],
 };
