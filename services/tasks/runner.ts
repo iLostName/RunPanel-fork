@@ -17,7 +17,9 @@ import {
   type TaskTrigger,
 } from "@/lib/tasks-rules";
 import { generateId } from "@/lib/utils";
+import { formatWakeTime, isAsleep } from "@/lib/sleep";
 import { notify } from "../notify";
+import { wakeProject } from "../sleep";
 import { busyMessage, isPanelClosing, lockHolder } from "../project-lock";
 import { BACKSTOP_SEC, execInContainer, execOnHost, type ExecOutcome } from "./exec";
 import { insertRunningRow, newestRun, pruneRuns, recordSkip } from "./store";
@@ -92,6 +94,12 @@ export function scheduledRunsInFlight(): number {
 
 export function isTaskRunning(taskId: string): boolean {
   return state.running.has(taskId);
+}
+
+/** Whether any task of this project has a run in flight here: an app that sleeps never falls asleep under one. */
+export function projectHasRunningTask(projectId: string): boolean {
+  for (const handle of state.running.values()) if (handle.projectId === projectId) return true;
+  return false;
 }
 
 /** What a run in flight has printed so far, or null when it is not in flight here. */
@@ -212,6 +220,18 @@ export async function startRun(
 
   let target: ExecTarget;
   try {
+    // A container app that sleeps (lib/sleep.ts) is woken for its task: the
+    // command runs inside it. A native one runs on the host, awake or not.
+    if ((project.runtime_type === "docker" || project.runtime_type === "compose") && isAsleep(project)) {
+      handle.output.push("L'app dormiva: la sveglio per l'attività.\n");
+      const woke = await wakeProject(project.id, "task");
+      if (!woke.ok) {
+        release(handle);
+        return refuse("not-running", `l'app dormiva e non si è svegliata: ${woke.error ?? "motivo sconosciuto"}`);
+      }
+      const took = formatWakeTime(woke.ms);
+      handle.output.push(took ? `Svegliata in ${took}.\n` : "Svegliata.\n");
+    }
     const resolved = await resolveTarget(project, task);
     if (!resolved.ok) {
       release(handle);

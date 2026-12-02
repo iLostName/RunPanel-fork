@@ -43,6 +43,11 @@ export async function run({ repoRoot }) {
   r.check("anything out of range falls back, nothing is guessed", odd.enabled === false && odd.maxPreviews === 3 && odd.idleDays === 7 && odd.domainId === null, JSON.stringify(odd));
   const set = p.parsePreviewSettings(JSON.stringify({ enabled: true, maxPreviews: 5, idleDays: 14, domainId: "d1", commitStatus: true }));
   r.check("what was saved is read back", set.enabled && set.maxPreviews === 5 && set.idleDays === 14 && set.domainId === "d1" && set.commitStatus, JSON.stringify(set));
+  r.check("a configuration from before the sleep never sleeps", defaults.sleepMinutes === null && set.sleepMinutes === null);
+  r.check("the sleep's minutes are read back", p.parsePreviewSettings(JSON.stringify({ enabled: true, sleepMinutes: 15 })).sleepMinutes === 15);
+  r.check("minutes a project could not choose are never", p.parsePreviewSettings(JSON.stringify({ sleepMinutes: 7 })).sleepMinutes === null && p.parsePreviewSettings(JSON.stringify({ sleepMinutes: "15" })).sleepMinutes === null);
+  const sleepLib = await loadTs(repoRoot, "lib", "sleep.ts");
+  r.check("a preview chooses among a project's minutes", JSON.stringify(p.PREVIEW_SLEEP_CHOICES) === JSON.stringify(sleepLib.SLEEP_MINUTES) && sleepLib.PREVIEW_SLEEP_MINUTES === 15);
 
   // --- a pull request ---------------------------------------------------------------
   const pr = p.parsePullRequest(payload());
@@ -100,6 +105,10 @@ export async function run({ repoRoot }) {
   r.check("under the ceiling nothing stops", p.previewsToStop(running.slice(0, 2), 3).length === 0);
   r.check("at it, the one idle the longest makes room", JSON.stringify(p.previewsToStop(running, 3)) === JSON.stringify(["a"]));
   r.check("a lowered ceiling stops as many as it takes", JSON.stringify(p.previewsToStop(running, 1)) === JSON.stringify(["a", "b", "c"]));
+  const dozing = running.map((preview) => ({ ...preview, asleep: preview.id === "a" }));
+  r.check("a preview that sleeps does not count against the ceiling", p.previewsToStop(dozing, 3).length === 0);
+  r.check("and is never the one stopped to make room", JSON.stringify(p.previewsToStop(dozing, 2)) === JSON.stringify(["b"]));
+  r.check("but a week idle stops it all the same", p.idlePreviews(dozing, new Date("2026-11-19T10:00:00.000Z"), 7).includes("a"));
   const now = new Date("2026-11-19T10:00:00.000Z");
   r.check("idle past the days set is stopped", p.idlePreviews(running, now, 7).sort().join() === "a,b", JSON.stringify(p.idlePreviews(running, now, 7)));
   r.check("and nothing within them", p.idlePreviews(running, now, 30).length === 0);

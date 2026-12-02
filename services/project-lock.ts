@@ -27,7 +27,11 @@ export type ProjectOperation =
   | "upload"
   | "reset"
   /** Containers left by a deploy without downtime cut short, brought back to one at boot. */
-  | "settle";
+  | "settle"
+  /** An app that sleeps, being stopped by its sleep (lib/sleep.ts)… */
+  | "sleep"
+  /** …and started again by the first request after it. */
+  | "wake";
 
 export type ReleaseLock = () => void;
 
@@ -59,6 +63,8 @@ const BUSY_MESSAGES: Record<ProjectOperation, string> = {
   upload: "Si sta caricando una nuova versione di questo progetto: aspetta che finisca.",
   reset: "L'app di questo progetto si sta rimuovendo: aspetta che finisca.",
   settle: "Il pannello sta rimettendo in ordine i container di questo progetto: aspetta che finisca.",
+  sleep: "Il progetto si sta addormentando: aspetta che finisca.",
+  wake: "Il progetto si sta svegliando: aspetta che finisca.",
 };
 
 export const PANEL_CLOSING_MESSAGE =

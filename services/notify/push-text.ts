@@ -132,6 +132,11 @@ export function describePush(event: NotifyEvent, message: Pick<NotifyMessage, "t
               event.failures > 1 ? `, ${event.failures} volte di fila` : ""
             }.`
           );
+
+    case "project.wake_failed":
+      return event.up
+        ? text(message.title, "Si è svegliata di nuovo alla prima visita.")
+        : text(message.title, "Una visita ha provato a svegliarla e non è ripartita. Il pannello riprova da solo.");
   }
 }
 

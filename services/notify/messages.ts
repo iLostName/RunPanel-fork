@@ -442,6 +442,24 @@ export type NotifyEvent =
       /** For the notification centre, which shows it to whoever can see this project. */
       projectId: string;
       taskId: string;
+    }
+  /**
+   * An app that sleeps (lib/sleep.ts) that a request could not wake, once a
+   * series, and the first wake that worked after it. `up` is the way back.
+   */
+  | {
+      key: "project.wake_failed";
+      up: boolean;
+      /** The project's name. */
+      name: string;
+      /** Why, in the panel's words — never what a command printed. Null on the way back. */
+      error: string | null;
+      /** Wakes that failed in a row: this one, or on the way back how many there were. */
+      failures: number;
+      /** When the next request may try again. */
+      nextTryAt: string | null;
+      /** For the notification centre, which shows it to whoever can see this project. */
+      projectId: string;
     };
 
 /**
@@ -904,6 +922,27 @@ export function describe(event: NotifyEvent): NotifyMessage {
               event.failures > 1 ? html`Non riesce da ${event.failures} esecuzioni di fila.` : null,
               line("Durata", duration(event.durationMs)),
               html`Il log completo è nella cronologia dell'attività, nelle impostazioni del progetto. Ti avviso quando torna a riuscire.`,
+            ]),
+          };
+
+    case "project.wake_failed":
+      return event.up
+        ? {
+            level: "ok",
+            title: `L'app si sveglia di nuovo — ${event.name}`,
+            body: join([
+              html`${bold(event.name)} si è svegliata alla prima visita${
+                event.failures > 1 ? html`, dopo ${event.failures} tentativi non riusciti di fila` : null
+              }.`,
+            ]),
+          }
+        : {
+            level: "danger",
+            title: `Un'app dormiente non si è svegliata — ${event.name}`,
+            body: join([
+              html`${bold(event.name)} dormiva: una visita ha provato a svegliarla e non è ripartita.`,
+              textLine("Motivo", event.error),
+              html`Chi la apre vede la pagina di manutenzione. Il pannello riprova alla prossima visita, aspettando sempre di più, e ti avvisa quando torna a svegliarsi.`,
             ]),
           };
   }

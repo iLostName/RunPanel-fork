@@ -190,6 +190,8 @@ export async function run({ repoRoot }) {
       taskId: p,
     },
     { key: "task.failed", up: true, project: p, task: p, outcome: p, exitCode: 0, detail: null, failures: 2, durationMs: 1_000, projectId: p, taskId: p },
+    { key: "project.wake_failed", up: false, name: p, error: p, failures: 1, nextTryAt: "2026-12-02T10:01:00.000Z", projectId: p },
+    { key: "project.wake_failed", up: true, name: p, error: null, failures: 3, nextTryAt: null, projectId: p },
   ];
 
   const balanced = (s) => {

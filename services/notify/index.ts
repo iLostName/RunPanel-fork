@@ -94,6 +94,8 @@ function cooldownKey(event: NotifyEvent): string {
     case "metrics.high":
     case "uptime.down":
     case "task.failed":
+    // A failed wake is said once a series and its way back once (services/sleep).
+    case "project.wake_failed":
       // Never suppressed here. All three come in pairs — a warning and its
       // all-clear — and their senders damp flapping themselves (a hold and a
       // second threshold; a recovery announced only once it has lasted; a

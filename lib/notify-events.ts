@@ -31,6 +31,7 @@ export const NOTIFY_EVENTS = [
   "uptime.down",
   "metrics.high",
   "task.failed",
+  "project.wake_failed",
 ] as const;
 
 export type NotifyEventKey = (typeof NOTIFY_EVENTS)[number];
@@ -74,6 +75,12 @@ export const NOTIFY_GROUPS: NotifyEventGroup[] = [
         label: "Docker non risponde",
         description:
           "Il daemon è irraggiungibile: niente container, niente provisioning, niente dump. Ti avvisa anche quando torna.",
+      },
+      {
+        key: "project.wake_failed",
+        label: "Un'app dormiente non si è svegliata",
+        description:
+          "Una visita ha provato a svegliarla e non è ripartita. Il pannello riprova da solo, aspettando sempre di più: ti avvisa una volta sola, e di nuovo quando torna a svegliarsi.",
       },
     ],
   },
@@ -174,6 +181,7 @@ export const DEFAULT_NOTIFY_EVENTS: NotifyEventKey[] = [
   "uptime.down",
   "metrics.high",
   "task.failed",
+  "project.wake_failed",
 ];
 
 export function isNotifyEventKey(value: unknown): value is NotifyEventKey {
@@ -260,6 +268,7 @@ export const NOTIFY_EVENT_META: Partial<Record<NotifyEventKey, Partial<NotifyEve
   "metrics.high": { permission: "monitor", href: "/monitor" },
   // Always about a project, named by id: only for one deleted since.
   "task.failed": { href: "/projects" },
+  "project.wake_failed": { href: "/projects" },
 };
 
 export const DEFAULT_NOTIFY_AUDIENCE: GlobalPermission = "monitor";
